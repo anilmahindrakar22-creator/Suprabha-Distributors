@@ -9,7 +9,7 @@ export type PoPdfContent = {
   companyName: string; letterheadLines: string[]; title: 'Purchase order';
   poNumber: string; date: string; supplier: string; showRates: boolean;
   columns: string[]; rows: PoPdfRow[]; total?: string;
-  deliveryTo: string[]; signature: string; fileName: string;
+  deliveryTo: string[]; signatureNote: string; fileName: string;
   logo: PoPdfExtras['logo']; amountInWords?: string; gstNote: string | null; instructions: string[]; footer: string;
 };
 
@@ -50,7 +50,7 @@ export function buildPoPdfContent(po: PurchaseOrder, letterhead: Letterhead | nu
     companyName, letterheadLines, title: 'Purchase order', poNumber: po.poNumber, date,
     supplier: po.supplierName, showRates, columns, rows,
     deliveryTo: letterhead ? (lines(letterhead.deliveryAddress).length ? lines(letterhead.deliveryAddress) : lines(letterhead.address)) : [],
-    signature: `For ${companyName}`,
+    signatureNote: 'This is a computer-generated purchase order and does not need a signature.',
     fileName: `${po.poNumber.replaceAll('/', '-')}.pdf`,
     logo: extras?.logo ?? null,
     gstNote: showRates ? 'Rates are exclusive of GST; GST as applicable.' : null,
