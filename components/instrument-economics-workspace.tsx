@@ -612,6 +612,8 @@ function GroupItemsList({ groupId, groupLabel, members, startFrom, today, canEdi
   const areaSelectId = useId();
   const [pending, setPending] = useState<Map<string, boolean>>(() => new Map());
   const [areaCode, setAreaCode] = useState('');
+  const [areaPanelOpen, setAreaPanelOpen] = useState(false);
+  const [areaSelection, setAreaSelection] = useState<Set<string>>(() => new Set());
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const batchKey = useRef<string | null>(null);
@@ -640,11 +642,34 @@ function GroupItemsList({ groupId, groupLabel, members, startFrom, today, canEdi
     if (savingRef.current || locked || !shown.length || shown.length > 200) return;
     savingRef.current = true; setSaving(true);
     try {
-      await runCommand('set_item_areas', { companyId: scope.companyId, reason: `Area set in ${groupLabel} for ${targetName}`, areaCode: areaCode || null, items: shown.map(item => ({ productId: item.id, expectedLinkId: links.get(item.id)?.linkId ?? null })) }, crypto.randomUUID());
+      const result = await runCommand('set_item_areas', { companyId: scope.companyId, reason: `Area set in ${groupLabel} for ${targetName}`, areaCode: areaCode || null, items: shown.map(item => ({ productId: item.id, expectedLinkId: links.get(item.id)?.linkId ?? null })) }, crypto.randomUUID());
+      if (result) { setAreaPanelOpen(false); setAreaSelection(new Set()); }
     } finally { savingRef.current = false; setSaving(false); }
   };
   return <>
-    <ItemChecklist members={members} isCounted={id => pending.get(id) ?? countedItem(id)} setMany={setMany} toggle={toggle} locked={locked} canEdit={canEdit} groupLabel={groupLabel} groupId={groupId} areaOf={areaOf} labAreas={data.labAreas ?? []} rowNote={id => pending.has(id) ? `${pending.get(id) ? 'Will count from' : 'Will stop counting from'} ${displayDate(fromFor(id, pending.get(id)!))}` : null} tools={canEdit ? shown => <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2"><div className="grid min-w-0 gap-1 text-xs text-sf-muted"><label htmlFor={areaSelectId}>Set area for {shown.length} shown items</label><select id={areaSelectId} value={areaCode} onChange={event => setAreaCode(event.currentTarget.value)} disabled={locked} className="min-h-9 min-w-0 max-w-full rounded-lg border border-sf-line bg-white px-2"><option value="">No area</option>{(data.labAreas ?? []).map(area => <option key={area.code} value={area.code}>{area.name}</option>)}</select></div><button type="button" disabled={locked || !shown.length || shown.length > 200} onClick={() => void applyArea(shown)} className="min-h-9 rounded-lg border border-sf-line px-3 text-xs font-bold disabled:opacity-50">Apply area</button>{shown.length > 200 ? <span className="text-xs text-sf-warning">Narrow the list to 200 items or fewer.</span> : null}</div> : undefined} />
+    <ItemChecklist members={members} isCounted={id => pending.get(id) ?? countedItem(id)} setMany={setMany} toggle={toggle} locked={locked} canEdit={canEdit} groupLabel={groupLabel} groupId={groupId} areaOf={areaOf} labAreas={data.labAreas ?? []} rowNote={id => pending.has(id) ? `${pending.get(id) ? 'Will count from' : 'Will stop counting from'} ${displayDate(fromFor(id, pending.get(id)!))}` : null} tools={canEdit ? shown => {
+      const selected = shown.filter(item => areaSelection.has(item.id));
+      return <div className="mt-2 min-w-0">
+        <button type="button" disabled={locked} onClick={() => { setAreaSelection(new Set()); setAreaPanelOpen(true); }} className="min-h-11 rounded-lg border border-sf-line px-3 text-sm font-bold disabled:opacity-50">Set area…</button>
+        {areaPanelOpen ? <section aria-label="Set item areas" className="mt-2 grid min-w-0 gap-3 rounded-xl border border-sf-line p-3">
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={locked} onClick={() => setAreaSelection(new Set(shown.map(item => item.id)))} className="min-h-11 rounded-lg border border-sf-line px-3 text-sm font-bold disabled:opacity-50">Select all shown</button>
+            <button type="button" disabled={locked} onClick={() => setAreaSelection(new Set())} className="min-h-11 rounded-lg border border-sf-line px-3 text-sm font-bold disabled:opacity-50">Clear</button>
+          </div>
+          <div className="max-h-72 min-w-0 overflow-y-auto">{shown.map(item => <label key={item.id} className="flex h-11 min-w-0 items-center gap-3">
+            <input type="checkbox" aria-label={item.name} checked={areaSelection.has(item.id)} disabled={locked} onChange={event => { const checked = event.currentTarget.checked; setAreaSelection(current => { const next = new Set(current); if (checked) next.add(item.id); else next.delete(item.id); return next; }); }} className="size-5 shrink-0" />
+            <span className="min-w-0"><span className="block truncate text-sm">{item.name}</span><span className="block truncate text-xs text-sf-muted">{areaOf(item.id)?.name ?? 'No area'}</span></span>
+          </label>)}</div>
+          <div className="grid min-w-0 gap-1 text-sm"><label htmlFor={areaSelectId}>Area</label><select id={areaSelectId} value={areaCode} onChange={event => setAreaCode(event.currentTarget.value)} disabled={locked} className="min-h-11 w-full min-w-0 rounded-lg border border-sf-line bg-white px-2"><option value="">No area</option>{(data.labAreas ?? []).map(area => <option key={area.code} value={area.code}>{area.name}</option>)}</select></div>
+          <p className="text-sm">Set {(data.labAreas ?? []).find(area => area.code === areaCode)?.name ?? 'No area'} on {selected.length} selected items. Areas are shared by all instruments.</p>
+          {selected.length > 200 ? <p className="text-xs text-sf-warning">Select 200 items or fewer.</p> : null}
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={locked || !selected.length || selected.length > 200} onClick={() => void applyArea(selected)} className="min-h-11 rounded-lg bg-sf-brand px-3 text-sm font-bold text-white disabled:opacity-50">Confirm</button>
+            <button type="button" disabled={locked} onClick={() => { setAreaPanelOpen(false); setAreaSelection(new Set()); }} className="min-h-11 rounded-lg border border-sf-line px-3 text-sm font-bold disabled:opacity-50">Cancel</button>
+          </div>
+        </section> : null}
+      </div>;
+    } : undefined} />
     {pending.size ? <div className="mt-3 flex flex-wrap items-center gap-2" data-group-save={groupId}><span className="text-xs text-sf-muted">{pending.size} {pending.size === 1 ? 'change' : 'changes'} not saved</span>
       <button type="button" disabled={locked || pending.size > 200} onClick={() => void save()} className="min-h-11 rounded-lg bg-sf-brand px-3 text-sm font-bold text-white disabled:opacity-50">Save changes</button>{pending.size > 200 ? <span className="text-xs text-sf-warning">Save up to 200 changes at a time.</span> : null}
       <button type="button" disabled={locked} onClick={() => { batchKey.current = null; setPending(new Map()); }} className="min-h-11 rounded-lg border border-sf-line px-3 text-sm font-bold text-sf-brand disabled:opacity-50">Cancel</button></div> : null}
@@ -813,7 +838,7 @@ function AddGroupWithItems({ target, data, disabled, runCommand, onSuccess }: { 
   const group = catalog?.groups.find(row => row.id === groupId);
   const members = catalogGroupMembers(catalog, groupId);
   const { areaOf } = itemAreaLookup(data, target.companyId);
-  const isCounted = (id: string) => ticks.get(id) ?? (!testArea || !areaOf(id) || areaOf(id)?.code === testArea);
+  const isCounted = (id: string) => ticks.get(id) ?? (!testArea || areaOf(id)?.code === testArea);
   const unticked = members.filter(item => !isCounted(item.id)).map(item => item.id).sort();
   const counted = members.length - unticked.length;
   const locked = disabled || saving;
@@ -840,7 +865,7 @@ function AddGroupWithItems({ target, data, disabled, runCommand, onSuccess }: { 
     <div className="grid min-w-0 gap-1"><label htmlFor={`${formId}-group`} className="text-sm font-bold">Tally item group</label><select id={`${formId}-group`} required value={groupId} disabled={locked || !catalog} onChange={event => { setGroupId(event.currentTarget.value); setTicks(new Map()); batchKey.current = null; }} className={inputStyle}><option value="">{catalog ? 'Select an item group…' : 'No current item group catalog'}</option>{[...(catalog?.groups ?? [])].sort((a, b) => a.name.localeCompare(b.name)).map(row => <option key={row.id} value={row.id}>{row.name} · {row.itemCount} items</option>)}</select></div>
     <div className="grid min-w-0 gap-1"><label htmlFor={`${formId}-date`} className="text-sm font-bold">Counts from</label><input id={`${formId}-date`} type="date" required value={effectiveFrom} disabled={locked} onChange={event => { setEffectiveFrom(event.currentTarget.value); batchKey.current = null; }} className={inputStyle} /></div>
     <div className="grid min-w-0 gap-1"><label htmlFor={`${formId}-area`} className="text-sm font-bold">This instrument tests</label><select id={`${formId}-area`} value={testArea} disabled={locked} onChange={event => { setTestArea(event.currentTarget.value); setTicks(new Map()); batchKey.current = null; }} className={inputStyle}><option value="">Not set</option>{(data.labAreas ?? []).map(area => <option key={area.code} value={area.code}>{area.name}</option>)}</select></div>
-    {group ? <ItemChecklist key={groupId} members={members} isCounted={isCounted} setMany={setMany} toggle={(id, desired) => setMany([id], desired)} locked={locked} canEdit={data.canManage} groupLabel={group.name} groupId={`add-${target.id}-${groupId}`} areaOf={areaOf} labAreas={data.labAreas ?? []} rowNote={id => testArea && areaOf(id) && areaOf(id)?.code !== testArea ? `Other area: ${areaOf(id)!.name}` : null} /> : null}
+    {group ? <ItemChecklist key={groupId} members={members} isCounted={isCounted} setMany={setMany} toggle={(id, desired) => setMany([id], desired)} locked={locked} canEdit={data.canManage} groupLabel={group.name} groupId={`add-${target.id}-${groupId}`} areaOf={areaOf} labAreas={data.labAreas ?? []} rowNote={id => testArea && !areaOf(id) && !isCounted(id) ? 'No area set' : testArea && areaOf(id) && areaOf(id)?.code !== testArea ? `Other area: ${areaOf(id)!.name}` : null} /> : null}
     {group && !counted ? <p className="text-xs text-sf-warning">Tick at least one item, or don&apos;t add this group.</p> : null}
     {unticked.length > 200 ? <p className="text-xs text-sf-warning">Save up to 200 exclusions at a time.</p> : null}
     <button disabled={!group || locked || !counted || unticked.length > 200} className="min-h-11 w-full rounded-lg bg-sf-brand px-3 text-sm font-bold text-white disabled:opacity-50 sm:w-auto sm:justify-self-start">Add group · {counted} of {members.length} items</button>

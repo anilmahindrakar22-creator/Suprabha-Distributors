@@ -1616,9 +1616,9 @@ test('group checklist can search and untick all items in one batch', async ({ pa
 const areaProducts = Array.from({ length: 10 }, (_, index) => ({ id: `area-${index}`, name: `${index === 0 || index === 8 ? 'Pair' : 'Item'} ${index}`, groupId: index === 9 ? 'sysmex-child' : 'sysmex', unit: 'qty' }));
 const areaLabAreas = [{ code: 'HAEM', name: 'Haematology' }, { code: 'COAG', name: 'Coagulation' }];
 const areaLinks = areaProducts.slice(0, 8).map((product, index) => ({ companyId: target.companyId, productId: product.id, areaCode: index < 3 ? 'COAG' : 'HAEM', linkId: `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}` }));
-function areaWorkspace(existingGroup = true) {
+function areaWorkspace(existingGroup = true, products = areaProducts) {
   return economicsData({ targets: [{ ...target, salesFrom: '2026-07-23' }], sourceLines: [], labAreas: areaLabAreas, itemAreas: areaLinks,
-    itemGroupCatalogs: [{ id: 'area-catalog', companyId: target.companyId, current: true, sourceVersion: 'v1', observedAt: '2026-11-13T10:00:00Z', groups: [{ id: 'sysmex', name: 'Sysmex', parentId: null, itemCount: 10 }, { id: 'sysmex-child', name: 'Sysmex subgroup', parentId: 'sysmex', itemCount: 1 }], products: areaProducts }],
+    itemGroupCatalogs: [{ id: 'area-catalog', companyId: target.companyId, current: true, sourceVersion: 'v1', observedAt: '2026-11-13T10:00:00Z', groups: [{ id: 'sysmex', name: 'Sysmex', parentId: null, itemCount: products.length }, { id: 'sysmex-child', name: 'Sysmex subgroup', parentId: 'sysmex', itemCount: 1 }], products }],
     itemGroupMappings: existingGroup ? [{ id: 'area-group-map', companyId: target.companyId, modelId: target.modelId, groupId: 'sysmex', targetId: target.id, effect: 'include', effectiveFrom: '2026-05-01', effectiveTo: null, catalogId: 'area-catalog', reason: 'Included Sysmex' }] : [],
   });
 }
@@ -1660,22 +1660,63 @@ test('area chips filter the group list and untick-all-shown acts on the chip', a
   expect(posts[0].payload.items).toEqual(areaProducts.slice(0, 3).map(product => ({ productId: product.id, effect: 'exclude', effectiveFrom: '2026-05-01', effectiveTo: '' })));
 });
 
-test('bulk area tagging sends set_item_areas for shown items', async ({ page }) => {
+test('set area sends only the selected items after confirmation', async ({ page }) => {
+  await page.setViewportSize({ width: 412, height: 812 });
   const posts = await mockAreaWorkspace(page);
   const checklist = page.locator('details[data-group-items="sysmex"]');
   await checklist.locator('summary').click();
   await checklist.getByLabel('Find an item in Sysmex', { exact: true }).fill('Pair');
   await checklist.getByRole('button', { name: 'Untick all shown', exact: true }).click();
-  await checklist.getByLabel('Set area for 2 shown items', { exact: true }).selectOption('COAG');
-  await checklist.getByRole('button', { name: 'Apply area', exact: true }).click();
+  await checklist.getByRole('button', { name: 'Set area…', exact: true }).click();
+  const panel = checklist.getByRole('region', { name: 'Set item areas', exact: true });
+  await expect(checklist.getByLabel(/Set area for .* shown items/)).toHaveCount(0);
+  await expect(panel.getByRole('checkbox')).toHaveCount(2);
+  await expect(panel.getByRole('checkbox', { checked: true })).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Confirm', exact: true })).toBeDisabled();
+  await panel.getByRole('button', { name: 'Select all shown', exact: true }).click();
+  await expect(panel.getByRole('checkbox', { checked: true })).toHaveCount(2);
+  await panel.getByRole('button', { name: 'Clear', exact: true }).click();
+  await expect(panel.getByRole('checkbox', { checked: true })).toHaveCount(0);
+  await panel.getByRole('checkbox', { name: 'Pair 8', exact: true }).check();
+  await panel.getByLabel('Area', { exact: true }).selectOption('COAG');
+  await expect(panel.getByText(`Set ${areaLabAreas.find(area => area.code === 'COAG')!.name} on 1 selected items. Areas are shared by all instruments.`, { exact: true })).toBeVisible();
+  expect(posts).toHaveLength(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await panel.getByRole('button', { name: 'Confirm', exact: true }).click();
   await expect.poll(() => posts.length).toBe(1);
   expect(posts[0]).toMatchObject({ action: 'set_item_areas', payload: { companyId: target.companyId, reason: `Area set in Sysmex for ${target.name}`, areaCode: 'COAG' } });
-  expect(posts[0].payload.items).toEqual([{ productId: 'area-0', expectedLinkId: areaLinks[0].linkId }, { productId: 'area-8', expectedLinkId: null }]);
+  expect(posts[0].payload.items).toEqual([{ productId: 'area-8', expectedLinkId: null }]);
   await expect(page.getByText('Saved. Workspace refreshed with the latest records.', { exact: true })).toBeVisible();
   await expect(checklist.getByText('2 changes not saved', { exact: true })).toBeVisible();
   await expect(checklist.getByRole('checkbox', { checked: false })).toHaveCount(2);
   await expect(checklist.locator('[data-area-chip="COAG"]')).toHaveText('Coagulation · 4');
+  await expect(panel).toHaveCount(0);
+  expect(posts).toHaveLength(1);
   expect(posts.filter(post => post.action === 'set_mappings')).toHaveLength(0);
+  await checklist.getByRole('button', { name: 'Set area…', exact: true }).click();
+  await expect(panel.getByRole('checkbox', { checked: true })).toHaveCount(0);
+  await panel.getByRole('checkbox', { name: 'Pair 0', exact: true }).check();
+  await panel.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(panel).toHaveCount(0);
+  await checklist.getByRole('button', { name: 'Set area…', exact: true }).click();
+  await expect(panel.getByRole('checkbox', { checked: true })).toHaveCount(0);
+  expect(posts).toHaveLength(1);
+});
+
+test('This instrument tests pre-ticks only matching area items', async ({ page }) => {
+  const data = areaWorkspace(false, [areaProducts[0], areaProducts[8], areaProducts[3]]);
+  await mockWorkspace(page, data);
+  await page.getByRole('button', { name: 'Add reagents', exact: true }).click();
+  const form = page.getByRole('form', { name: 'Add group with items' });
+  await form.getByLabel('Tally item group', { exact: true }).selectOption('sysmex');
+  await expect(form.getByRole('checkbox', { checked: true })).toHaveCount(3);
+  await form.getByLabel('This instrument tests', { exact: true }).selectOption('COAG');
+  await expect(form.getByLabel('Count Pair 0 for this instrument', { exact: true })).toBeChecked();
+  await expect(form.getByLabel('Count Pair 8 for this instrument', { exact: true })).not.toBeChecked();
+  await expect(form.getByLabel('Count Item 3 for this instrument', { exact: true })).not.toBeChecked();
+  await expect(form.getByText('No area set', { exact: true })).toBeVisible();
+  await expect(form.getByText('Other area: Haematology', { exact: true })).toBeVisible();
+  await expect(form.getByRole('button', { name: 'Add group · 1 of 3 items', exact: true })).toBeEnabled();
 });
 
 test('adding a group opens its items and saves group and excludes in one command', async ({ page }) => {
@@ -1685,15 +1726,16 @@ test('adding a group opens its items and saves group and excludes in one command
   await form.getByLabel('Tally item group', { exact: true }).selectOption('sysmex');
   await expect(form.getByRole('checkbox')).toHaveCount(10);
   await form.getByLabel('This instrument tests', { exact: true }).selectOption('COAG');
-  await expect(form.getByRole('checkbox', { checked: false })).toHaveCount(5);
-  await expect(form.getByRole('checkbox', { checked: true })).toHaveCount(5);
+  await expect(form.getByRole('checkbox', { checked: false })).toHaveCount(7);
+  await expect(form.getByRole('checkbox', { checked: true })).toHaveCount(3);
   await expect(form.getByText('Other area: Haematology', { exact: true })).toHaveCount(5);
-  for (const product of areaProducts.slice(8)) await expect(form.getByLabel(`Count ${product.name} for this instrument`, { exact: true })).toBeChecked();
+  for (const product of areaProducts.slice(8)) await expect(form.getByLabel(`Count ${product.name} for this instrument`, { exact: true })).not.toBeChecked();
+  await expect(form.getByText('No area set', { exact: true })).toHaveCount(2);
   await expect(form.getByRole('button', { name: 'Apply area', exact: true })).toHaveCount(0);
-  await form.getByRole('button', { name: 'Add group · 5 of 10 items', exact: true }).click();
+  await form.getByRole('button', { name: 'Add group · 3 of 10 items', exact: true }).click();
   await expect.poll(() => posts.length).toBe(1);
   expect(posts[0]).toMatchObject({ action: 'set_mappings', payload: { companyId: target.companyId, modelId: target.modelId, targetId: target.id, reason: `Added Sysmex to ${target.name}`, group: { groupId: 'sysmex', expectedCatalogId: 'area-catalog', effectiveFrom: '2026-07-23', effectiveTo: '' } } });
-  expect(posts[0].payload.items).toEqual(areaProducts.slice(3, 8).map(product => ({ productId: product.id, effect: 'exclude', effectiveFrom: '2026-07-23', effectiveTo: '' })));
+  expect(posts[0].payload.items).toEqual(areaProducts.slice(3).map(product => ({ productId: product.id, effect: 'exclude', effectiveFrom: '2026-07-23', effectiveTo: '' })));
   await expect(form).toHaveCount(0);
   expect(posts).toHaveLength(1);
 });
@@ -1707,7 +1749,7 @@ test('Add group is disabled when nothing is ticked', async ({ page }) => {
   await expect(form.getByRole('button', { name: 'Add group · 0 of 10 items', exact: true })).toBeDisabled();
   await expect(form.getByText("Tick at least one item, or don't add this group.", { exact: true })).toBeVisible();
   await form.getByLabel('This instrument tests', { exact: true }).selectOption('COAG');
-  await expect(form.getByRole('button', { name: 'Add group · 5 of 10 items', exact: true })).toBeEnabled();
+  await expect(form.getByRole('button', { name: 'Add group · 3 of 10 items', exact: true })).toBeEnabled();
   expect(posts).toHaveLength(0);
 });
 
@@ -1718,10 +1760,10 @@ test('adding a group preserves selections and reuses the request key on retry', 
   await form.getByLabel('Tally item group', { exact: true }).selectOption('sysmex');
   await form.getByLabel('This instrument tests', { exact: true }).selectOption('COAG');
   await form.getByLabel('Counts from', { exact: true }).fill('2026-08-01');
-  await form.getByRole('button', { name: 'Add group · 5 of 10 items', exact: true }).click();
+  await form.getByRole('button', { name: 'Add group · 3 of 10 items', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Test conflict');
   await expect(form.getByLabel('Counts from', { exact: true })).toHaveValue('2026-08-01');
-  await form.getByRole('button', { name: 'Add group · 5 of 10 items', exact: true }).click();
+  await form.getByRole('button', { name: 'Add group · 3 of 10 items', exact: true }).click();
   await expect.poll(() => posts.length).toBe(2);
   expect(posts[1]).toEqual(posts[0]);
   await expect(form).toHaveCount(0);
