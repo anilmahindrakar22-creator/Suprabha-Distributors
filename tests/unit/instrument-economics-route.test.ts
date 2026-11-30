@@ -128,6 +128,20 @@ describe('instrument economics API', () => {
     expect(await stale.json()).toMatchObject({ error: expect.stringContaining('detail is not available') });
   });
 
+  it('reads the slim detail view and requires targetExtras', async () => {
+    mocks.gateway.mockResolvedValue({ readView: 'detail', targets: [], targetExtras: [] });
+    const response = await GET(new Request('https://test.local/api/instrument-economics', { headers: { 'x-stockflow-economics-view': 'detail_slim' } }));
+    expect(response.status).toBe(200);
+    expect(mocks.gateway).toHaveBeenLastCalledWith(expect.any(String), 'get_instrument_economics', { view: 'detail_slim' });
+    mocks.gateway.mockResolvedValue({ readView: 'detail', targets: [] });
+    const missing = await GET(new Request('https://test.local/api/instrument-economics', { headers: { 'x-stockflow-economics-view': 'detail_slim' } }));
+    expect(missing.status).toBe(503);
+    expect(await missing.json()).toMatchObject({ error: expect.stringContaining('detail_slim is not available') });
+    mocks.gateway.mockResolvedValue({ readView: 'summary', targets: [], targetExtras: [] });
+    const wrong = await GET(new Request('https://test.local/api/instrument-economics', { headers: { 'x-stockflow-economics-view': 'detail_slim' } }));
+    expect(wrong.status).toBe(503);
+  });
+
   it('defaults a request without a view header to the summary read', async () => {
     mocks.session.mockResolvedValue({ email: 'staff@example.com', roles: ['administrator'] });
     mocks.gateway.mockResolvedValue({ readView: 'summary', targets: [] });

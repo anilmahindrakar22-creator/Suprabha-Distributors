@@ -11,6 +11,7 @@ import { LeakageClassificationFields } from '@/components/leakage-classification
 import { buildLeakageClassification, leakageReasonLabels } from '@/lib/leakage-classification';
 import { Activity, AlertTriangle, CheckCircle2, CircleDollarSign, CircleAlert, CircleCheck, Info, TriangleAlert, RefreshCw, ShieldAlert } from 'lucide-react';
 import type { EconomicAction, EconomicException, EconomicTarget, EconomicsWorkspaceData as BaseEconomicsWorkspaceData, LeakageCase } from '@/lib/instrument-economics-types';
+import { mergeDetail } from '@/lib/instrument-economics-detail-merge';
 import { buildAllocationShares, buildPurchaseAllocations, costVerificationSaleLines, purchaseMatchKind } from '@/lib/instrument-economics-forms';
 import { CostReviewContext, useCostReview, useLineRefs } from './instrument-economics-evidence-forms';
 import { clearEconomicRecoveryReference, readEconomicRecoveryReference, writeEconomicRecoveryReference, type EconomicRecoveryReference } from '@/lib/instrument-economics-recovery';
@@ -940,13 +941,15 @@ export function InstrumentEconomicsWorkspace({ embedded = false }: { embedded?: 
   const measurementElement = useRef<HTMLElement>(null);
   const readView = useRef<Exclude<EconomicsReadView, 'full'>>('summary');
   const readSequence = useRef(0);
+  const lastSummary = useRef<EconomicsWorkspaceData | null>(null);
   const inFlightRead = useRef<{ view: EconomicsReadView; promise: Promise<boolean>; signal?: AbortSignal } | null>(null);
   const backgroundReadStarted = useRef(false);
   const loadRef = useRef<(signal?: AbortSignal, view?: Exclude<EconomicsReadView, 'full'>, quiet?: boolean) => Promise<boolean>>(async () => false);
   const loadMeasurement = useRef<{ data: EconomicsWorkspaceData; startedAt: number; parsedAt: number; signal?: AbortSignal; details: { serverTiming: string | null; responseBytes: number | null; targetCount: number; sourceLineCount: number | null } } | null>(null);
-  const load = useCallback((signal?: AbortSignal, view = readView.current, quiet = false) => {
+  const load = useCallback((signal?: AbortSignal, view: Exclude<EconomicsReadView, 'full'> = 'summary', quiet = false) => {
     const pending = inFlightRead.current;
     if (pending && !pending.signal?.aborted && viewRank[pending.view] >= viewRank[view]) return pending.promise;
+    let reloadSummaryAfter: number | null = null;
     const promise = (async () => {
       const sequence = ++readSequence.current;
       let accessRevoked = false;
@@ -957,17 +960,31 @@ export function InstrumentEconomicsWorkspace({ embedded = false }: { embedded?: 
       }
       const startedAt = quiet ? null : startLoadMeasurement();
       try {
-        const response = await fetch('/api/instrument-economics', { cache: 'no-store', signal, headers: { 'x-stockflow-economics-view': view } });
+        const response = await fetch('/api/instrument-economics', { cache: 'no-store', signal, headers: { 'x-stockflow-economics-view': view === 'detail' ? 'detail_slim' : view } });
         if (signal?.aborted || sequence !== readSequence.current) return false;
         if (response.status === 401 || response.status === 403) {
           accessRevoked = true;
+          lastSummary.current = null;
           setData(null); setSelectedId(''); setExpandedId(''); setNotice('');
           const body = await response.json().catch(() => ({})) as { error?: string };
           throw new Error(body.error || 'Financial access is no longer available. Sign in and refresh.');
         }
-        const body = await readJsonBody<EconomicsWorkspaceData & { error?: string }>(response);
+        let body = await readJsonBody<EconomicsWorkspaceData & { error?: string }>(response);
         if (signal?.aborted || sequence !== readSequence.current) return false;
         if (!response.ok) throw new Error(body.error || 'Unable to load instrument economics.');
+        if (view === 'detail') {
+          const merged = lastSummary.current && mergeDetail(lastSummary.current, body);
+          if (!merged) {
+            backgroundReadStarted.current = false;
+            // Return false so an awaiting form cannot proceed with summary-only data.
+            reloadSummaryAfter = sequence;
+            return false;
+          }
+          body = merged;
+        } else if (body.readView === 'summary') {
+          lastSummary.current = body;
+          backgroundReadStarted.current = false;
+        }
         readView.current = body.readView === 'summary' ? 'summary' : 'detail';
         if (startedAt !== null && !signal?.aborted) {
           try {
@@ -1006,6 +1023,10 @@ export function InstrumentEconomicsWorkspace({ embedded = false }: { embedded?: 
     const flight = { view, promise, signal };
     inFlightRead.current = flight;
     void promise.finally(() => { if (inFlightRead.current === flight) inFlightRead.current = null; });
+    // Retry only after this flight's cleanup, retaining abort and newer-read protections.
+    void promise.then(() => {
+      if (reloadSummaryAfter !== null && !signal?.aborted && reloadSummaryAfter === readSequence.current) void loadRef.current(signal, 'summary', false);
+    });
     return promise;
   }, []);
   useEffect(() => { loadRef.current = load; }, [load]);

@@ -104,6 +104,7 @@ export type EconomicsWorkspaceData = {
   ledger?: Record<string, unknown>[];
   expectationHistory?: Record<string, unknown>[];
   targets: EconomicTarget[]; mappings: EconomicMapping[]; exceptions: EconomicException[];
+  targetExtras?: { id: string; itemBreakdown: EconomicItemBreakdown[] }[];
   leakage: LeakageOpportunity[]; cases: LeakageCase[];
   installations: { id: string; name: string; serialNumber: string; customerName: string; instrumentId?: string | null; modelId?: string | null; movedFrom?: string | null }[];
   customers: { id: string; name: string; city?: string | null; tallyIdentities?: { companyId: string; customerSourceId: string }[] }[];

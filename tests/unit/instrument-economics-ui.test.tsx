@@ -99,8 +99,8 @@ async function detailScenario(background: boolean) {
   return {
     tap: () => button().props.onClick() as Promise<void>, button,
     salesTap: () => findElement(card.render(), element => element.type === 'button' && 'aria-expanded' in element.props)!.props.onClick() as Promise<void>,
-    detailRequests: () => fetchMock.mock.calls.filter(([, options]) => (options.headers as Record<string, string>)['x-stockflow-economics-view'] === 'detail'),
-    finish: (success: boolean) => resolveRead(Response.json(success ? { ...summary, readView: 'detail' } : { error: 'Detail unavailable' }, { status: success ? 200 : 502 })),
+    detailRequests: () => fetchMock.mock.calls.filter(([, options]) => (options.headers as Record<string, string>)['x-stockflow-economics-view'] === 'detail_slim'),
+    finish: (success: boolean) => resolveRead(Response.json(success ? { ...summary, readView: 'detail', targets: [], targetExtras: summary.targets.map(({ id }) => ({ id, itemBreakdown: [] })) } : { error: 'Detail unavailable' }, { status: success ? 200 : 502 })),
     form: () => {
       placementElement = findElement(workspace.render(), element => typeof element.type === 'function' && element.type.name === 'PlacementReagents')!;
       return findElement(placement.render(), element => typeof element.type === 'function' && element.type.name === 'AddGroupWithItems');

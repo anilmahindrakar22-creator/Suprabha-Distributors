@@ -35,7 +35,7 @@ test('instrument sale date drives lifetime labels and simple group and item mapp
   const data = economicsData({ targets: [sold], attributionLines: [], itemGroupCatalogs: [{ id: 'sale-date-catalog', companyId: 'company-guid', sourceVersion: 'v1', observedAt: '2026-10-09T10:00:00Z', current: true, groups: [{ id: 'sale-date-group', name: 'Sale date group', itemCount: 30, parentId: null }], products: [] }] });
   await mockProducts(page, data.sourceLines);
   await page.route('**/api/instrument-economics', route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: data });
+    if (route.request().method() === 'GET') return route.fulfill({ json: workspaceResponse(route, data) });
     posts.push(route.request().postDataJSON());
     return route.fulfill({ status: 409, json: { error: 'Test keeps the form available for date review' } });
   });
@@ -72,7 +72,7 @@ test('existing instrument registration searches invoices safely and keeps instal
   await mockInvoiceLines(page, data.sourceLines);
   await mockProducts(page, data.sourceLines);
   await page.route('**/api/instrument-economics', route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: data });
+    if (route.request().method() === 'GET') return route.fulfill({ json: workspaceResponse(route, data) });
     posts.push(route.request().postDataJSON());
     return route.fulfill({ status: 409, json: { error: 'Instrument invoice changed; refresh before registration' } });
   });
@@ -177,6 +177,15 @@ async function openAdvanced(page: Page, section: 'All actions' | 'Exceptions' | 
   await page.getByRole('navigation', { name: 'Advanced sections' }).getByRole('button', { name: section, exact: true }).click();
 }
 
+function workspaceResponse(route: Route, body = economicsData()) {
+  const view = route.request().headers()['x-stockflow-economics-view'];
+  const targets = body.targets as (typeof target & { itemBreakdown?: import('@/lib/instrument-economics-types').EconomicItemBreakdown[] })[];
+  if (view === 'detail_slim') return { ...body, readView: 'detail', targets: [],
+    targetExtras: targets.map(({ id, itemBreakdown }) => ({ id, itemBreakdown: itemBreakdown ?? [] })) };
+  if (view === 'summary') return { ...body, readView: 'summary', targets: targets.map(row => ({ ...row, itemBreakdown: [] })) };
+  return { ...body, readView: 'full' };
+}
+
 async function mockWorkspace(page: Page, body = economicsData()) {
   await page.route('**/api/instrument-economics/exceptions**', route => {
     const params = new URL(route.request().url()).searchParams;
@@ -187,12 +196,42 @@ async function mockWorkspace(page: Page, body = economicsData()) {
   await mockProducts(page, body.sourceLines, (body as Record<string, unknown>).attributionLines as Record<string, unknown>[] | undefined);
   await mockInvoiceLines(page, body.sourceLines);
   await page.route('**/api/instrument-economics', (route: Route) => route.request().method() === 'GET'
-    ? route.fulfill({ json: body })
+    ? route.fulfill({ json: workspaceResponse(route, body) })
     : route.fulfill({ json: { ok: true } }));
   await page.goto('/?view=instrument-economics');
   await expect(page.getByRole('heading', { name: 'Instrument economics' })).toBeVisible();
   await expect(page.getByText('Business date 9 Oct 2026', { exact: false })).toBeVisible();
+  // Preserve the existing single-instrument fixture setup through the real detail path.
+  if (body.targets.length === 1) await page.getByRole('button', { name: 'Sales & items', exact: true }).click();
 }
+
+test('mismatched detail generation reloads summary and never displays its item breakdown', async ({ page }) => {
+  const item = { productId: 'verified-reagent', productName: 'Verified generation reagent', unit: 'pack', quantity: '2', revenuePaise: '10000', knownCostPaise: '6000', knownGpPaise: '4000', sourceLines: 1, missingCostLines: 0 };
+  const body = economicsData({ targets: [{ ...target, itemBreakdown: [item] }] });
+  let summaries = 0; let details = 0;
+  let releaseFirstDetail!: () => void;
+  const firstDetail = new Promise<void>(resolve => { releaseFirstDetail = resolve; });
+  await page.route('**/api/instrument-economics', async route => {
+    const view = route.request().headers()['x-stockflow-economics-view'];
+    if (view === 'summary') summaries++;
+    if (view === 'detail_slim' && ++details === 1) {
+      await firstDetail;
+      return route.fulfill({ json: { ...workspaceResponse(route, body), generation: 'different-run',
+        targetExtras: [{ id: target.id, itemBreakdown: [{ ...item, productName: 'MISMATCHED DETAIL REAGENT' }] }] } });
+    }
+    return route.fulfill({ json: workspaceResponse(route, body) });
+  });
+  await page.goto('/?view=instrument-economics');
+  await expect(page.getByRole('heading', { name: target.name, exact: true })).toBeVisible();
+  await expect.poll(() => details).toBe(1);
+  releaseFirstDetail();
+  await expect.poll(() => summaries).toBe(2);
+  await expect.poll(() => details).toBe(2);
+  await openAdvanced(page, 'Reports');
+  const breakdown = page.getByRole('region', { name: 'Item sales and GP breakdown', exact: true });
+  await expect(breakdown).toContainText('Verified generation reagent');
+  await expect(page.getByText('MISMATCHED DETAIL REAGENT', { exact: true })).toHaveCount(0);
+});
 
 test('only administrators see the policy action', async ({ page }) => {
   await mockWorkspace(page, economicsData({ canAdministrator: false }));
@@ -227,7 +266,7 @@ test('proposal review shows net investment and the placement-start baseline befo
       policyId: 'policy-1', reviewMonths: 36, exceptionMonths: 48 } }] });
   await mockProducts(page, data.sourceLines);
   await page.route('**/api/instrument-economics', route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: data });
+    if (route.request().method() === 'GET') return route.fulfill({ json: workspaceResponse(route, data) });
     posts.push(route.request().postDataJSON());
     return route.fulfill({ status: 409, json: { error: 'Financial preview changed; refresh before approval' } });
   });
@@ -261,7 +300,7 @@ test('verified placement can start actual tracking without an expected target', 
       policyId: 'policy-1', reviewMonths: 36, exceptionMonths: 48 } }] });
   await mockProducts(page, data.sourceLines);
   await page.route('**/api/instrument-economics', route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: data });
+    if (route.request().method() === 'GET') return route.fulfill({ json: workspaceResponse(route, data) });
     posts.push(route.request().postDataJSON());
     return route.fulfill({ status: 409, json: { error: 'Actual tracking approval retained for test' } });
   });
@@ -282,8 +321,8 @@ test('verified placement can start actual tracking without an expected target', 
 test('proposal above the review band requires explicit administrator approval', async ({ page }) => {
   const posts: Record<string, unknown>[] = [];
   await page.route('**/api/instrument-economics', route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: economicsData({ canAdministrator: true, canApprove: true, targets: [{ ...target, approval: 'proposed', health: 'proposed',
-      approvalPreview: { status: 'director_exception_required', capitalPaise: '40000000', instrumentBillingPaise: '0', netInvestmentPaise: '40000000', expectedMonthlyGpPaise: '1000000', expectedPaybackMonths: 40, expectationId: 'start-baseline', expectationEffectiveFrom: '2025-01-01', policyId: 'policy-1', reviewMonths: 36, exceptionMonths: 48 } }] }) });
+    if (route.request().method() === 'GET') return route.fulfill({ json: workspaceResponse(route, economicsData({ canAdministrator: true, canApprove: true, targets: [{ ...target, approval: 'proposed', health: 'proposed',
+      approvalPreview: { status: 'director_exception_required', capitalPaise: '40000000', instrumentBillingPaise: '0', netInvestmentPaise: '40000000', expectedMonthlyGpPaise: '1000000', expectedPaybackMonths: 40, expectationId: 'start-baseline', expectationEffectiveFrom: '2025-01-01', policyId: 'policy-1', reviewMonths: 36, exceptionMonths: 48 } }] })) });
     posts.push(route.request().postDataJSON());
     return route.fulfill({ status: 400, json: { error: 'Review retained for test' } });
   });
@@ -303,7 +342,7 @@ test('proposal above the review band requires explicit administrator approval', 
 test('management above the review band needs an administrator and can still reject', async ({ page }) => {
   const posts: Record<string, unknown>[] = [];
   await page.route('**/api/instrument-economics', route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: economicsData({ canAdministrator: false, canApprove: true, targets: [{ ...target, approval: 'proposed', health: 'proposed', approvalPreview: { status: 'director_exception_required', capitalPaise: '40000000', instrumentBillingPaise: '0', netInvestmentPaise: '40000000', expectedMonthlyGpPaise: '1000000', expectedPaybackMonths: 40, expectationId: 'start-baseline', expectationEffectiveFrom: '2025-01-01', policyId: 'policy-1', reviewMonths: 36, exceptionMonths: 48 } }] }) });
+    if (route.request().method() === 'GET') return route.fulfill({ json: workspaceResponse(route, economicsData({ canAdministrator: false, canApprove: true, targets: [{ ...target, approval: 'proposed', health: 'proposed', approvalPreview: { status: 'director_exception_required', capitalPaise: '40000000', instrumentBillingPaise: '0', netInvestmentPaise: '40000000', expectedMonthlyGpPaise: '1000000', expectedPaybackMonths: 40, expectationId: 'start-baseline', expectationEffectiveFrom: '2025-01-01', policyId: 'policy-1', reviewMonths: 36, exceptionMonths: 48 } }] })) });
     posts.push(route.request().postDataJSON()); return route.fulfill({ status: 400, json: { error: 'Rejection retained for test' } });
   });
   await page.goto('/?view=instrument-economics'); await openAdvanced(page);
@@ -320,8 +359,8 @@ test('management above the review band needs an administrator and can still reje
 test('blocked proposal can be rejected explicitly while approval remains unavailable', async ({ page }) => {
   const posts: Record<string, unknown>[] = [];
   await page.route('**/api/instrument-economics', route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: economicsData({ canApprove: true, targets: [{ ...target, approval: 'proposed', health: 'proposed',
-      approvalPreview: { status: 'limit_exceeded', capitalPaise: '55000000', instrumentBillingPaise: '0', netInvestmentPaise: '55000000', expectedMonthlyGpPaise: '1000000', expectedPaybackMonths: 55, expectationId: 'start-baseline', expectationEffectiveFrom: '2025-01-01', policyId: 'policy-1', reviewMonths: 36, exceptionMonths: 48 } }] }) });
+    if (route.request().method() === 'GET') return route.fulfill({ json: workspaceResponse(route, economicsData({ canApprove: true, targets: [{ ...target, approval: 'proposed', health: 'proposed',
+      approvalPreview: { status: 'limit_exceeded', capitalPaise: '55000000', instrumentBillingPaise: '0', netInvestmentPaise: '55000000', expectedMonthlyGpPaise: '1000000', expectedPaybackMonths: 55, expectationId: 'start-baseline', expectationEffectiveFrom: '2025-01-01', policyId: 'policy-1', reviewMonths: 36, exceptionMonths: 48 } }] })) });
     posts.push(route.request().postDataJSON());
     return route.fulfill({ status: 400, json: { error: 'Rejection retained for test' } });
   });
@@ -373,7 +412,7 @@ test('instrument acquisition previews Tally net cost and submits a source link i
   await mockInvoiceLines(page, data.sourceLines);
   await mockProducts(page, data.sourceLines);
   await page.route('**/api/instrument-economics', route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: data });
+    if (route.request().method() === 'GET') return route.fulfill({ json: workspaceResponse(route, data) });
     posts.push(route.request().postDataJSON());
     return route.fulfill({ status: 400, json: { error: 'Keep evidence for review' } });
   });
@@ -419,7 +458,7 @@ for (const cancelled of [false, true]) {
     const data = economicsData({ acquisitionReviewItems: [item] });
     const posts: Record<string, unknown>[] = [];
     await page.route('**/api/instrument-economics', route => {
-      if (route.request().method() === 'GET') return route.fulfill({ json: data });
+      if (route.request().method() === 'GET') return route.fulfill({ json: workspaceResponse(route, data) });
       posts.push(route.request().postDataJSON());
       return route.fulfill({ status: 409, json: { error: 'Source changed again; refresh' } });
     });
@@ -450,7 +489,7 @@ test('incompatible acquisition evidence cannot be acknowledged through the revie
   const data = economicsData({ acquisitionReviewItems: [{ targetId: target.id, targetName: target.name, expectedVersion: 2, voucherId: 'PUR-ACQUISITION', expectedSourceRevision: '4', changed: true, cancelled: false, previousAmountPaise: '55000000', proposedAmountPaise: null, capitalDeltaPaise: null, productId: 'instrument-guid', lineKey: '1' }] });
   await mockProducts(page, data.sourceLines);
   await page.route('**/api/instrument-economics', route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: data });
+    if (route.request().method() === 'GET') return route.fulfill({ json: workspaceResponse(route, data) });
     posts.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } });
   });
   await page.goto('/?view=instrument-economics');
@@ -471,7 +510,7 @@ test('below-cost instrument billing previews the investment and displays the aut
   await mockInvoiceLines(page, [sale, { ...sale, id: 'other-customer-sale', customerSourceId: 'another-customer' }, { ...sale, id: 'reagent-sale', productId: 'reagent-guid' }]);
   await page.route('**/api/instrument-economics', route => {
     if (route.request().method() === 'POST') { posts.push(route.request().postDataJSON()); linked = true; return route.fulfill({ json: { ok: true } }); }
-    return route.fulfill({ json: economicsData({ targets: [{ ...instrumentTarget, ...(linked ? { version: 3, instrumentBillingPaise: '20000000', netInvestmentPaise: '35000000', recoveryPaise: '20000000', outstandingPaise: '35000000' } : {}) }], sourceLines: [sale, { ...sale, id: 'other-customer-sale', customerSourceId: 'another-customer' }, { ...sale, id: 'reagent-sale', productId: 'reagent-guid' }], instrumentBillings: linked ? [{ target_id: target.id, source_line_id: sale.id, source_id: sale.voucherId, line_key: '1', actor: 'manager@example.com', reason: 'Confirmed serial and below-cost customer invoice', current: true, billedRecoveryPaise: '20000000' }] : [] }) });
+    return route.fulfill({ json: workspaceResponse(route, economicsData({ targets: [{ ...instrumentTarget, ...(linked ? { version: 3, instrumentBillingPaise: '20000000', netInvestmentPaise: '35000000', recoveryPaise: '20000000', outstandingPaise: '35000000' } : {}) }], sourceLines: [sale, { ...sale, id: 'other-customer-sale', customerSourceId: 'another-customer' }, { ...sale, id: 'reagent-sale', productId: 'reagent-guid' }], instrumentBillings: linked ? [{ target_id: target.id, source_line_id: sale.id, source_id: sale.voucherId, line_key: '1', actor: 'manager@example.com', reason: 'Confirmed serial and below-cost customer invoice', current: true, billedRecoveryPaise: '20000000' }] : [] })) });
   });
   await page.goto('/?view=instrument-economics');
   await openAdvanced(page);
@@ -560,7 +599,7 @@ test('read-only roles can inspect economics but see no setup or case mutation co
 for (const status of [401, 403]) {
   test(`authorization loss ${status} on refresh clears previously loaded economics`, async ({ page }) => {
     let authorized = true;
-    await page.route('**/api/instrument-economics', route => route.fulfill(authorized ? { json: economicsData() } : { status, json: { error: 'Financial access is no longer available' } }));
+    await page.route('**/api/instrument-economics', route => route.fulfill(authorized ? { json: workspaceResponse(route, economicsData()) } : { status, json: { error: 'Financial access is no longer available' } }));
     await page.goto('/?view=instrument-economics');
     await expect(page.getByRole('heading', { name: 'Alpha chemistry analyzer', exact: true })).toBeVisible();
     authorized = false;
@@ -572,7 +611,7 @@ for (const status of [401, 403]) {
   });
 
   test(`authorization loss ${status} on save clears economics and mutation controls`, async ({ page }) => {
-    await page.route('**/api/instrument-economics', route => route.fulfill(route.request().method() === 'GET' ? { json: economicsData() } : { status, json: { error: 'Financial access is no longer available' } }));
+    await page.route('**/api/instrument-economics', route => route.fulfill(route.request().method() === 'GET' ? { json: workspaceResponse(route, economicsData()) } : { status, json: { error: 'Financial access is no longer available' } }));
     await page.goto('/?view=instrument-economics');
     await openAdvanced(page);
     await page.getByLabel('Action').selectOption('record_capital');
@@ -594,7 +633,7 @@ test('an uncertain save survives access loss and only the original account can r
   const posts: Array<{ action: string; payload: Record<string, unknown> }> = [];
   let account = 'manager@example.com';
   await page.route('**/api/instrument-economics', route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: economicsData({ actorEmail: account }) });
+    if (route.request().method() === 'GET') return route.fulfill({ json: workspaceResponse(route, economicsData({ actorEmail: account })) });
     posts.push(route.request().postDataJSON());
     return route.fulfill(posts.length === 1 ? { status: 503, json: { error: 'Temporary save response' } } : posts.length === 2 ? { status: 401, json: { error: 'Sign in again' } } : { json: { ok: true } });
   });
@@ -626,7 +665,7 @@ test('an uncertain save survives access loss and only the original account can r
 
 test('non-JSON access rejection still clears financial figures', async ({ page }) => {
   let authorized = true;
-  await page.route('**/api/instrument-economics', route => route.fulfill(authorized ? { json: economicsData() } : { status: 403, contentType: 'text/html', body: 'Access expired' }));
+  await page.route('**/api/instrument-economics', route => route.fulfill(authorized ? { json: workspaceResponse(route, economicsData()) } : { status: 403, contentType: 'text/html', body: 'Access expired' }));
   await page.goto('/?view=instrument-economics');
   await expect(page.getByRole('heading', { name: 'Alpha chemistry analyzer', exact: true })).toBeVisible();
   authorized = false;
@@ -639,7 +678,7 @@ test('keeps explicit server errors visible and preserves entered product row val
   const posts: unknown[] = [];
   await mockProducts(page, economicsData().sourceLines.map(line => ({ ...line, productName: line.productId === 'product-guid-one' ? 'Reagent one' : 'Reagent two' })));
   await page.route('**/api/instrument-economics', async route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: economicsData() });
+    if (route.request().method() === 'GET') return route.fulfill({ json: workspaceResponse(route, economicsData()) });
     posts.push(route.request().postDataJSON()); return route.fulfill({ status: 400, json: { error: 'Expectation evidence is invalid' } });
   });
   await page.goto('/?view=instrument-economics'); await openAdvanced(page);
@@ -676,7 +715,7 @@ test('retries an unknown response with the exact saved command and idempotency k
   const posts: Array<{ action: string; payload: Record<string, unknown> }> = [];
   await mockProducts(page, economicsData().sourceLines.map(line => ({ ...line, productName: line.productId === 'product-guid-one' ? 'Reagent one' : 'Reagent two' })));
   await page.route('**/api/instrument-economics', async route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: economicsData() });
+    if (route.request().method() === 'GET') return route.fulfill({ json: workspaceResponse(route, economicsData()) });
     posts.push(route.request().postDataJSON());
     return route.fulfill(posts.length === 1 ? { status: 503, json: { error: 'Temporary gateway response' } } : { json: { ok: true } });
   });
@@ -702,7 +741,7 @@ test('retries an unknown response with the exact saved command and idempotency k
 test('preserves the exact sign and paise of a capital adjustment with surrounding spaces', async ({ page }) => {
   const posts: Array<{ action: string; payload: Record<string, unknown> }> = [];
   await page.route('**/api/instrument-economics', route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: economicsData() });
+    if (route.request().method() === 'GET') return route.fulfill({ json: workspaceResponse(route, economicsData()) });
     posts.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } });
   });
   await page.goto('/?view=instrument-economics');
@@ -721,7 +760,7 @@ test('preserves the exact sign and paise of a capital adjustment with surroundin
 test('capital review sends explicit administrator approval without changing the investment amount', async ({ page }) => {
   const posts: Array<{ action: string; payload: Record<string, unknown> }> = [];
   await page.route('**/api/instrument-economics', route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: economicsData({ canAdministrator: true }) });
+    if (route.request().method() === 'GET') return route.fulfill({ json: workspaceResponse(route, economicsData({ canAdministrator: true })) });
     posts.push(route.request().postDataJSON()); return route.fulfill({ status: 400, json: { error: 'Review configured approval limit' } });
   });
   await page.goto('/?view=instrument-economics');
@@ -745,7 +784,7 @@ test('FOC review submits its classification without requiring an original-sale l
   await mockInvoiceLines(page, data.sourceLines);
   await mockProducts(page, data.sourceLines);
   await page.route('**/api/instrument-economics', route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: data });
+    if (route.request().method() === 'GET') return route.fulfill({ json: workspaceResponse(route, data) });
     posts.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } });
   });
   await page.goto('/?view=instrument-economics');
@@ -771,7 +810,7 @@ test('verifies a sale against multiple compatible historical purchases without g
   data.sourceLines.push({ ...data.sourceLines[2], id: 'purchase-too-late', voucherId: 'PUR-LATE', date: '2026-09-11' });
   await mockProducts(page, data.sourceLines, (data as Record<string, unknown>).attributionLines as Record<string, unknown>[]);
   await page.route('**/api/instrument-economics', route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: data });
+    if (route.request().method() === 'GET') return route.fulfill({ json: workspaceResponse(route, data) });
     posts.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } });
   });
   await page.goto('/?view=instrument-economics');
@@ -802,7 +841,7 @@ test('verifies a sale against multiple compatible historical purchases without g
 test('shared reagent allocation supports three placements and rejects an incomplete percentage total', async ({ page }) => {
   const posts: Array<{ action: string; payload: Record<string, unknown> }> = [];
   await page.route('**/api/instrument-economics', route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: economicsData() });
+    if (route.request().method() === 'GET') return route.fulfill({ json: workspaceResponse(route, economicsData()) });
     posts.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } });
   });
   await page.goto('/?view=instrument-economics');
@@ -837,7 +876,7 @@ for (const resolution of ['accepted', 'not_saved'] as const) {
     const posts: Array<{ action: string; payload: Record<string, unknown> }> = [];
     let account = 'manager@example.com';
     await page.route('**/api/instrument-economics', route => {
-      if (route.request().method() === 'GET') return route.fulfill({ json: economicsData({ actorEmail: account }) });
+      if (route.request().method() === 'GET') return route.fulfill({ json: workspaceResponse(route, economicsData({ actorEmail: account })) });
       const post = route.request().postDataJSON(); posts.push(post);
       if (post.action !== 'recover_economic_command') return route.fulfill({ status: 503, json: { error: 'Unknown save response' } });
       return route.fulfill({ json: { status: resolution === 'accepted' ? 'accepted' : post.payload.closeUnresolved ? 'not_saved' : 'unresolved' } });
@@ -879,7 +918,7 @@ for (const resolution of ['accepted', 'not_saved'] as const) {
 test('leakage classification requires evidence and submits multiple reasons without asserting a causal split', async ({ page }) => {
   const posts: Array<{ action: string; payload: Record<string, unknown> }> = [];
   await page.route('**/api/instrument-economics', route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: economicsData({ canAct: true, leakage: [{ targetId: target.id, productId: 'product-guid-one', windowFrom: '2026-09-01', windowTo: '2026-10-01', expectedUnits: '100', actualUnits: '60', shortfallUnits: '40', potentialRevenuePaise: '200000', potentialGpPaise: '60000', evidenceTier: 'supply_proxy', status: 'review_required' }] }) });
+    if (route.request().method() === 'GET') return route.fulfill({ json: workspaceResponse(route, economicsData({ canAct: true, leakage: [{ targetId: target.id, productId: 'product-guid-one', windowFrom: '2026-09-01', windowTo: '2026-10-01', expectedUnits: '100', actualUnits: '60', shortfallUnits: '40', potentialRevenuePaise: '200000', potentialGpPaise: '60000', evidenceTier: 'supply_proxy', status: 'review_required' }] })) });
     posts.push(route.request().postDataJSON()); return route.fulfill({ status: 400, json: { error: 'Keep evidence for review' } });
   });
   await page.goto('/?view=instrument-economics');
@@ -1003,7 +1042,7 @@ test('mapping suggestions stay company-scoped and submit exact IDs for a placeme
   ] });
   await mockProducts(page, data.sourceLines);
   await page.route('**/api/instrument-economics', route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: data });
+    if (route.request().method() === 'GET') return route.fulfill({ json: workspaceResponse(route, data) });
     posts.push(route.request().postDataJSON());
     return route.fulfill({ json: { ok: true } });
   });
@@ -1058,7 +1097,7 @@ test('changing mapping company or model clears incompatible selection', async ({
 test('verified IDs outside imported history still permit a model mapping', async ({ page }) => {
   const posts: Record<string, unknown>[] = [];
   await page.route('**/api/instrument-economics', route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: economicsData() });
+    if (route.request().method() === 'GET') return route.fulfill({ json: workspaceResponse(route, economicsData()) });
     posts.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } });
   });
   await page.goto('/?view=instrument-economics');
@@ -1082,7 +1121,7 @@ test('mapping forms opened from an instrument show the placement as fixed text',
   const data = economicsData({ targets: [target], itemGroupCatalogs: [{ id: 'current-catalog', companyId: 'company-guid', sourceVersion: 'v1', observedAt: '2026-10-09T10:00:00Z', current: true, groups: [{ id: 'group-one', name: 'Chemistry group', itemCount: 3, parentId: null }], products: [] }] });
   await mockProducts(page, data.sourceLines);
   await page.route('**/api/instrument-economics', route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: data });
+    if (route.request().method() === 'GET') return route.fulfill({ json: workspaceResponse(route, data) });
     posts.push(route.request().postDataJSON());
     return route.fulfill({ status: 409, json: { error: 'Test keeps the mapping forms available' } });
   });
@@ -1115,7 +1154,7 @@ test('single item picker filters by search', async ({ page }) => {
   ] }] });
   await mockProducts(page, data.sourceLines);
   await page.route('**/api/instrument-economics', route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: data });
+    if (route.request().method() === 'GET') return route.fulfill({ json: workspaceResponse(route, data) });
     posts.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } });
   });
   await page.goto('/?view=instrument-economics');
@@ -1162,7 +1201,7 @@ test('item group mapping follows the selected placement company and submits exac
   });
   await mockProducts(page, data.sourceLines);
   await page.route('**/api/instrument-economics', route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: data });
+    if (route.request().method() === 'GET') return route.fulfill({ json: workspaceResponse(route, data) });
     posts.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } });
   });
   await page.goto('/?view=instrument-economics');
@@ -1206,7 +1245,7 @@ test('item group mapping shows empty and stale catalog states and blocks submiss
   ] });
   await mockProducts(page, data.sourceLines);
   await page.route('**/api/instrument-economics', route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: data });
+    if (route.request().method() === 'GET') return route.fulfill({ json: workspaceResponse(route, data) });
     posts.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } });
   });
   await page.goto('/?view=instrument-economics');
@@ -1376,10 +1415,11 @@ test('instrument items panel suggests related items but searches all groups with
     ] });
   await mockProducts(page, data.sourceLines);
   await page.route('**/api/instrument-economics', route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: data });
+    if (route.request().method() === 'GET') return route.fulfill({ json: workspaceResponse(route, data) });
     posts.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } });
   });
   await page.goto('/?view=instrument-economics');
+  await page.getByRole('button', { name: 'Sales & items', exact: true }).click();
   const items = page.getByRole('region', { name: 'Instrument items' });
   await expect(items).toContainText('SYS 480 · Tally item group · 30 items');
   await expect(items).toContainText('SYS 480 Urea FS · single item');
@@ -1426,7 +1466,7 @@ test('simple group mapping saves with two selections and keeps dates editable', 
   const data = economicsData({ targets: [target], itemGroupCatalogs: [{ id: 'current-catalog', companyId: 'company-guid', sourceVersion: 'v1', observedAt: '2026-10-09T10:00:00Z', current: true, groups: [{ id: 'group-one', name: 'Chemistry group', itemCount: 30, parentId: null }], products: [] }] });
   await mockProducts(page, data.sourceLines);
   await page.route('**/api/instrument-economics', route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: data });
+    if (route.request().method() === 'GET') return route.fulfill({ json: workspaceResponse(route, data) });
     posts.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } });
   });
   await page.goto('/?view=instrument-economics');
@@ -1446,7 +1486,7 @@ test('simple individual mapping submits canonical IDs and clears item on placeme
   const data = economicsData({ targets: [target, { ...target, id: 'foreign-placement', companyId: 'foreign-company', name: 'Other instrument' }] });
   await mockProducts(page, data.sourceLines);
   await page.route('**/api/instrument-economics', route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: data });
+    if (route.request().method() === 'GET') return route.fulfill({ json: workspaceResponse(route, data) });
     posts.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } });
   });
   await page.goto('/?view=instrument-economics');
@@ -1538,10 +1578,11 @@ test('group item checklist unticks an item from the group start and records the 
     ] }] });
   await mockProducts(page, data.sourceLines);
   await page.route('**/api/instrument-economics', route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: data });
+    if (route.request().method() === 'GET') return route.fulfill({ json: workspaceResponse(route, data) });
     posts.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } });
   });
   await page.goto('/?view=instrument-economics');
+  await page.getByRole('button', { name: 'Sales & items', exact: true }).click();
   const items = page.getByRole('region', { name: 'Instrument items' });
   const checklist = items.locator('details[data-group-items="haem"]');
   await expect(checklist.locator('summary')).toHaveText('Items in this group · 2 of 3 counted');
@@ -1567,10 +1608,11 @@ test('group item checklist collects ticks and saves them in one batch', async ({
     ] }] });
   await mockProducts(page, data.sourceLines);
   await page.route('**/api/instrument-economics', route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: data });
+    if (route.request().method() === 'GET') return route.fulfill({ json: workspaceResponse(route, data) });
     posts.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } });
   });
   await page.goto('/?view=instrument-economics');
+  await page.getByRole('button', { name: 'Sales & items', exact: true }).click();
   const items = page.getByRole('region', { name: 'Instrument items' });
   const checklist = items.locator('details[data-group-items="haem"]');
   await checklist.locator('summary').click();
@@ -1598,10 +1640,11 @@ test('group checklist can search and untick all items in one batch', async ({ pa
     itemGroupCatalogs: [{ id: 'catalog-1', companyId: 'company-guid', sourceVersion: 'v1', observedAt: '2026-10-09T10:00:00Z', current: true, groups: [{ id: 'haem', name: 'Generic haematology', itemCount: 10, parentId: null }], products }] });
   await mockProducts(page, data.sourceLines);
   await page.route('**/api/instrument-economics', route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: data });
+    if (route.request().method() === 'GET') return route.fulfill({ json: workspaceResponse(route, data) });
     posts.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } });
   });
   await page.goto('/?view=instrument-economics');
+  await page.getByRole('button', { name: 'Sales & items', exact: true }).click();
   const checklist = page.locator('details[data-group-items="haem"]');
   await checklist.locator('summary').click();
   await checklist.getByRole('button', { name: 'Untick all', exact: true }).click();
@@ -1628,7 +1671,7 @@ async function mockAreaWorkspace(page: Page, existingGroup = true, failFirst = f
   const data = { ...areaWorkspace(existingGroup), itemAreas: [...areaLinks] };
   await mockProducts(page, data.sourceLines);
   await page.route('**/api/instrument-economics', route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: data });
+    if (route.request().method() === 'GET') return route.fulfill({ json: workspaceResponse(route, data) });
     const post = route.request().postDataJSON() as AreaPost;
     posts.push(post);
     if (failFirst && posts.length === 1) return route.fulfill({ status: 409, json: { error: 'Test conflict: retry the group' } });
@@ -1645,6 +1688,7 @@ async function mockAreaWorkspace(page: Page, existingGroup = true, failFirst = f
 
 test('area chips filter the group list and untick-all-shown acts on the chip', async ({ page }) => {
   const posts = await mockAreaWorkspace(page);
+  await page.getByRole('button', { name: 'Sales & items', exact: true }).click();
   const checklist = page.locator('details[data-group-items="sysmex"]');
   await checklist.locator('summary').click();
   for (const name of ['All · 10', 'Haematology · 5', 'Coagulation · 3', 'No area · 2']) await expect(checklist.getByRole('button', { name, exact: true })).toBeVisible();
@@ -1663,6 +1707,7 @@ test('area chips filter the group list and untick-all-shown acts on the chip', a
 test('set area sends only the selected items after confirmation', async ({ page }) => {
   await page.setViewportSize({ width: 412, height: 812 });
   const posts = await mockAreaWorkspace(page);
+  await page.getByRole('button', { name: 'Sales & items', exact: true }).click();
   const checklist = page.locator('details[data-group-items="sysmex"]');
   await checklist.locator('summary').click();
   await checklist.getByLabel('Find an item in Sysmex', { exact: true }).fill('Pair');
@@ -1772,6 +1817,7 @@ test('adding a group preserves selections and reuses the request key on retry', 
 test('area chips and add group form fit a 375 pixel screen', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await mockAreaWorkspace(page);
+  await page.getByRole('button', { name: 'Sales & items', exact: true }).click();
   await page.locator('details[data-group-items="sysmex"] > summary').click();
   await page.getByRole('button', { name: 'Add reagents', exact: true }).click();
   const form = page.getByRole('form', { name: 'Add group with items' });
@@ -1788,6 +1834,7 @@ test('group checklist search limits tick-all-shown and reports no matches', asyn
   await mockWorkspace(page, data);
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('/?view=instrument-economics');
+  await page.getByRole('button', { name: 'Sales & items', exact: true }).click();
   const checklist = page.locator('details[data-group-items="haem"]');
   await checklist.locator('summary').click();
   await checklist.getByLabel('Find an item in Generic haematology').fill('coag');

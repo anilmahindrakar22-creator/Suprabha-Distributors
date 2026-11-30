@@ -15,9 +15,10 @@ const targets = [
     reagentLifetime: { salesPaise: '10000', knownGpPaise: '6000', lines: 1, missingCostLines: 0 } },
 ];
 const summary = { actorEmail: 'manager@test.local', readView: 'summary', todoCount: 2, targets, mappings: [], exceptions: [], leakage: [], cases: [], sourceLines: [], attributionLines: [], installations: [], customers: [], canManage: true, canApprove: true, canAct: true, generation: 'run-1', lastRebuiltAt: null, sourceImportedAt: null, sourceLineCount: 840, unattributedPaise: '0', businessDate: '2026-10-13', reportingFrom: '2026-09-01', reportingTo: '2026-10-01', policy: { attractiveMonths: 24, reviewMonths: 36, exceptionMonths: 48, forecastWindowMonths: 3, watchRevenuePercent: 80, criticalRevenuePercent: 50 } };
+const detail = { ...summary, readView: 'detail', targets: [], targetExtras: summary.targets.map(({ id }) => ({ id, itemBreakdown: [] })) };
 
 test('shows one lab total for a customer with multiple approved instruments', async ({ page }) => {
-  await page.route('**/api/instrument-economics', route => route.fulfill({ json: summary }));
+  await page.route('**/api/instrument-economics', route => route.fulfill({ json: route.request().headers()['x-stockflow-economics-view'] === 'detail_slim' ? detail : summary }));
   await page.goto('/?view=instrument-economics');
 
   const total = page.getByRole('article', { name: 'Lab total' });
@@ -33,7 +34,7 @@ test('shows one lab total for a customer with multiple approved instruments', as
 });
 
 test('portfolio search hides the lab total when its members do not match', async ({ page }) => {
-  await page.route('**/api/instrument-economics', route => route.fulfill({ json: summary }));
+  await page.route('**/api/instrument-economics', route => route.fulfill({ json: route.request().headers()['x-stockflow-economics-view'] === 'detail_slim' ? detail : summary }));
   await page.goto('/?view=instrument-economics');
   await expect(page.getByRole('article', { name: 'Lab total' })).toHaveCount(1);
   await page.getByRole('searchbox', { name: 'Search instruments' }).fill('Test Lab B');
@@ -41,7 +42,7 @@ test('portfolio search hides the lab total when its members do not match', async
 });
 
 test('lab total has no horizontal overflow', async ({ page }) => {
-  await page.route('**/api/instrument-economics', route => route.fulfill({ json: summary }));
+  await page.route('**/api/instrument-economics', route => route.fulfill({ json: route.request().headers()['x-stockflow-economics-view'] === 'detail_slim' ? detail : summary }));
   await page.goto('/?view=instrument-economics');
   const total = page.getByRole('article', { name: 'Lab total' });
   await expect(total).toHaveCount(1);

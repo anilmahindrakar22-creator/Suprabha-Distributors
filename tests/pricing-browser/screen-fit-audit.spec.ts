@@ -131,20 +131,25 @@ async function setupEconomics(page: Page) {
     JSON.parse(readFileSync('tests/fixtures/sales-coverage-example.json', 'utf8')));
   await jsonRoute(page, '**/api/instrument-economics/cost-review**', { sales: [], salesTotal: 0, purchases: [], purchasesTotal: 0 });
   await jsonRoute(page, '**/api/instrument-economics/line-refs**', { rows: [], total: 0, limit: 5000 });
-  await page.route('**/api/instrument-economics', route => route.fulfill({ json: {
-    actorEmail: email, readView: route.request().headers()['x-stockflow-economics-view'] ?? 'summary', todoCount: 0,
-    targets: rows(i => ({ id: `target-${i}`, name: product(i), customerName: lab(i), companyId: 'company', customerId: `customer-${i}`,
+  const targets = rows(i => ({ id: `target-${i}`, name: product(i), customerName: lab(i), companyId: 'company', customerId: `customer-${i}`,
       customerSourceId: `customer-guid-${i}`, siteId: `site-${i}`, modelId: 'model', kind: 'placement', installationId: null,
       effectiveFrom: '2026-07-23', salesFrom: '2026-07-23', effectiveTo: null, approval: 'approved', version: 1,
       capitalPaise: '62500000', instrumentBillingPaise: '40000000', netInvestmentPaise: '22500000', revenuePaise: '10000',
       knownGpPaise: '6000', missingCostLines: 1, attributedLines: 2, recoveryPaise: '40006000', outstandingPaise: '22494000',
       health: 'data_incomplete', forecastMonths: null, expectation: null,
-      reagentLifetime: { salesPaise: '20000', knownGpPaise: '12000', lines: 3, missingCostLines: 1 } })),
+      reagentLifetime: { salesPaise: '20000', knownGpPaise: '12000', lines: 3, missingCostLines: 1 } }));
+  await page.route('**/api/instrument-economics', route => {
+    const view = route.request().headers()['x-stockflow-economics-view'] ?? 'summary';
+    return route.fulfill({ json: {
+    actorEmail: email, readView: view === 'detail_slim' ? 'detail' : view, todoCount: 0,
+    targets: view === 'detail_slim' ? [] : targets,
+    ...(view === 'detail_slim' ? { targetExtras: targets.map(({ id }) => ({ id, itemBreakdown: [] })) } : {}),
     mappings: [], exceptions: [], leakage: [], cases: [], sourceLines: [], attributionLines: [], installations: [], customers: [],
     canManage: true, canApprove: true, canAct: true, generation: 'audit-1', lastRebuiltAt: null, sourceImportedAt: null,
     sourceLineCount: 840, unattributedPaise: '0', businessDate: '2026-10-30', reportingFrom: '2026-09-01', reportingTo: '2026-10-01',
     policy: { attractiveMonths: 24, reviewMonths: 36, exceptionMonths: 48, forecastWindowMonths: 3, watchRevenuePercent: 80, criticalRevenuePercent: 50 },
-  } }));
+  } });
+  });
 }
 
 // growth-charts.spec.ts / growth-brands.spec.ts: certified twelve-month overview.
@@ -319,7 +324,7 @@ test.describe('Screen fit audit @audit', () => {
         expect.soft(entry.loadError, `${surface} ${viewport.width}x${viewport.height} failed to load`).toBeUndefined();
       } finally {
         try { await page.screenshot({ path: screenshot, fullPage: false }); }
-        catch (error) { entry.screenshotError = String(error); expect.soft(false, `Screenshot ${screenshot}: ${error}`).toBe(true); }
+        catch (error) { entry.screenshotError = String(error); expect.soft(false, `Screenshot ${screenshot}: ${String(error)}`).toBe(true); }
         entry.unmockedRequests = unmocked;
         report.push(entry);
         writeFileSync(resolve('work/screen-fit-report.json'), JSON.stringify(report, null, 2));

@@ -32,12 +32,13 @@ export async function GET(request?: Request) {
     if (!action) return Response.json({ error: 'Invalid economics read action' }, { status: 400, headers });
     if (action === 'get_sales_coverage') return Response.json(await callOrderGateway(session.email, action, {}), { headers });
     const view = request?.headers.get('x-stockflow-economics-view') ?? 'summary';
-    if (view !== 'full' && view !== 'summary' && view !== 'detail') return Response.json({ error: 'Invalid economics view' }, { status: 400, headers });
+    if (view !== 'full' && view !== 'summary' && view !== 'detail' && view !== 'detail_slim') return Response.json({ error: 'Invalid economics view' }, { status: 400, headers });
     const rpcStartedAt = performance.now();
     const workspace = view === 'full'
       ? await callOrderGateway<EconomicsWorkspaceData>(session.email, 'get_instrument_economics')
       : await callOrderGateway<EconomicsWorkspaceData>(session.email, 'get_instrument_economics', { view });
-    if (view !== 'full' && workspace.readView !== view) throw new OrderGatewayError(`The Economics ${view} is not available yet. Refresh after the read-model update.`, 503);
+    const expectedReadView = view === 'detail_slim' ? 'detail' : view;
+    if (view !== 'full' && (workspace.readView !== expectedReadView || (view === 'detail_slim' && !Array.isArray(workspace.targetExtras)))) throw new OrderGatewayError(`The Economics ${view} is not available yet. Refresh after the read-model update.`, 503);
     const rpc = performance.now() - rpcStartedAt;
     const { auth, member } = timings;
     return measuredJsonResponse({ ...workspace, actorEmail: session.email, canAdministrator: hasAnyStockFlowRole(session.roles, ['administrator']) }, startedAt, performance.now(), { auth, member, rpc });

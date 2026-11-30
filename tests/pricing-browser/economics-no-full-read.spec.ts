@@ -27,7 +27,7 @@ for (const [device, viewport] of [['phone', { width: 390, height: 844 }], ['desk
         if (view === 'summary') return route.fulfill({ json: summary });
         detailRequests++;
         await new Promise(resolve => setTimeout(resolve, 2000));
-        await route.fulfill({ json: { ...summary, readView: 'detail' } });
+        await route.fulfill({ json: { ...summary, readView: 'detail', targets: [], targetExtras: summary.targets.map(({ id }) => ({ id, itemBreakdown: [] })) } });
       });
       await page.goto('/?view=instrument-economics');
       const add = page.getByRole('button', { name: /^(Add|Hide) reagents/ });
@@ -48,7 +48,7 @@ for (const [device, viewport] of [['phone', { width: 390, height: 844 }], ['desk
         expect(view).not.toBe('full');
         if (view === 'summary') return route.fulfill({ json: summary });
         detailRequests++;
-        await route.fulfill({ json: { ...summary, readView: 'detail' } });
+        await route.fulfill({ json: { ...summary, readView: 'detail', targets: [], targetExtras: summary.targets.map(({ id }) => ({ id, itemBreakdown: [] })) } });
       });
       await page.goto('/?view=instrument-economics');
       const add = page.getByRole('button', { name: /^Add reagents/ });
@@ -73,7 +73,7 @@ for (const [device, viewport] of [['phone', { width: 390, height: 844 }], ['desk
           await new Promise(resolve => setTimeout(resolve, 2000));
           return route.fulfill({ status: 502, json: { error: 'Detail unavailable' } });
         }
-        return route.fulfill({ json: { ...summary, readView: 'detail' } });
+        return route.fulfill({ json: { ...summary, readView: 'detail', targets: [], targetExtras: summary.targets.map(({ id }) => ({ id, itemBreakdown: [] })) } });
       });
       await page.goto('/?view=instrument-economics');
       const card = page.getByRole('article').filter({ has: page.getByRole('button', { name: /^(Add|Hide) reagents/ }) });
@@ -96,7 +96,7 @@ for (const [device, viewport] of [['phone', { width: 390, height: 844 }], ['desk
       });
       await page.route('**/api/instrument-economics', route => {
         const view = route.request().headers()['x-stockflow-economics-view'];
-        return route.fulfill({ json: view === 'summary' ? summary : { ...summary, readView: 'detail', generation: 'detail-run' } });
+        return route.fulfill({ json: view === 'summary' ? summary : { ...summary, readView: 'detail', targets: [], targetExtras: summary.targets.map(({ id }) => ({ id, itemBreakdown: [] })) } });
       });
       await page.route('**/api/instrument-economics/exceptions**', route => {
         const params = new URL(route.request().url()).searchParams;
@@ -138,7 +138,7 @@ for (const [device, viewport] of [['phone', { width: 390, height: 844 }], ['desk
       await expect(evidence.getByText('Evidence item 51 (product-50)', { exact: false })).toBeVisible();
       await expect(evidence.getByRole('button', { name: 'Show more', exact: true })).toHaveCount(0);
       expect(offsets).toEqual([0, 50]);
-      expect(views).toEqual(['summary', 'detail']);
+      expect(views).toEqual(['summary', 'detail_slim']);
       expect(views).not.toContain('full');
     });
   });
