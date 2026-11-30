@@ -152,6 +152,8 @@ test('received has PDF and cancelled does not', async ({ page }) => {
 
 test('phone shares one named PDF without downloading', async ({ page }) => {
   await page.addInitScript(() => {
+    const matchMedia = window.matchMedia.bind(window);
+    window.matchMedia = query => query === '(pointer: coarse)' ? { ...matchMedia(query), matches: true } : matchMedia(query);
     Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => true });
     Object.defineProperty(navigator, 'share', { configurable: true, value: async (data: ShareData) => {
       (window as unknown as { pdfShare: unknown }).pdfShare = { title: data.title, files: data.files?.map((file) => ({ name: file.name, type: file.type, size: file.size })) };
@@ -173,11 +175,29 @@ test('phone shares one named PDF without downloading', async ({ page }) => {
 
 test('phone downloads when sharing is refused with NotAllowedError', async ({ page }) => {
   await page.addInitScript(() => {
+    const matchMedia = window.matchMedia.bind(window);
+    window.matchMedia = query => query === '(pointer: coarse)' ? { ...matchMedia(query), matches: true } : matchMedia(query);
     Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => true });
     Object.defineProperty(navigator, 'share', { configurable: true, value: async () => { throw new DOMException('Refused', 'NotAllowedError'); } });
   });
   await setup(page);
   await downloadPdf(page);
+});
+
+test('desktop downloads even when file sharing is supported', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'Requires the desktop fine pointer');
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => true });
+    (window as unknown as { pdfShareCalls: number }).pdfShareCalls = 0;
+    Object.defineProperty(navigator, 'share', { configurable: true, value: async () => {
+      (window as unknown as { pdfShareCalls: number }).pdfShareCalls++;
+    } });
+  });
+  await setup(page);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  expect(await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches)).toBe(false);
+  await downloadPdf(page);
+  expect(await page.evaluate(() => (window as unknown as { pdfShareCalls: number }).pdfShareCalls)).toBe(0);
 });
 
 test('375px card with PDF has no horizontal scroll', async ({ page }) => {

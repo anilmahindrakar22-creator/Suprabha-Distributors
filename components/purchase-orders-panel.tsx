@@ -8,6 +8,7 @@ import type { ToOrderItem } from '@/lib/to-order';
 import { defaultSelection, parseTallyReceiptCounts, parseTallyReceipts, type TallyReceipts, type TallyReceiptLink } from '@/lib/po-tally-receipts';
 import { UnlinkedReceipts } from './po-unlinked-receipts';
 import { buildPoPdfContent } from '@/lib/po-pdf-content';
+import { prefersShareSheet } from '@/lib/share-sheet';
 import { parseLetterhead } from '@/lib/letterhead';
 import { logoBytes, parseLetterheadExtras } from '@/lib/letterhead-extras';
 import type { StockFlowRole } from '@/lib/user-types';
@@ -316,7 +317,7 @@ function PurchaseOrderCard({ po, roles, actorEmail, tallyCount, lateDays, onRefr
       const bytes = await renderPoPdf(content, font, boldFont);
       const file = new File([new Uint8Array(bytes)], content.fileName, { type: 'application/pdf' });
       let delivered = false;
-      if (navigator.canShare?.({ files: [file] })) {
+      if (prefersShareSheet() && navigator.canShare?.({ files: [file] })) {
         try { await navigator.share({ files: [file], title: po.poNumber }); delivered = true; }
         catch (cause) { if (cause instanceof Error && cause.name === 'AbortError') return; }
       }
@@ -363,7 +364,7 @@ function PurchaseOrderCard({ po, roles, actorEmail, tallyCount, lateDays, onRefr
         try {
           if (!sharing.locked) {
             const text = purchaseOrderShareText(po);
-            if (navigator.share) await navigator.share({ title: po.poNumber, text });
+            if (prefersShareSheet()) await navigator.share({ title: po.poNumber, text });
             else { await navigator.clipboard.writeText(text); setNote('Copied'); }
           }
           setShareChannel('text');
