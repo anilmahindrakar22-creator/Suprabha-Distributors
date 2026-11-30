@@ -101,7 +101,9 @@ for (const [device, viewport] of [['phone', { width: 390, height: 844 }], ['desk
       await page.route('**/api/instrument-economics/exceptions**', route => {
         const params = new URL(route.request().url()).searchParams;
         const limit = Number(params.get('limit')); exceptionLimits.push(limit);
-        expect(params.get('status')).toBe('import_rejected');
+        // Import review asks for import_rejected only; the Advanced Exceptions tab reads all statuses in pages of 50.
+        const status = params.get('status');
+        expect(status === 'import_rejected' || (status === null && limit === 50)).toBe(true);
         return route.fulfill({ json: { rows: [problem], groups: [], total: 1, limit, offset: 0 } });
       });
       await page.route('**/api/instrument-economics/lines**', route => {
@@ -121,6 +123,7 @@ for (const [device, viewport] of [['phone', { width: 390, height: 844 }], ['desk
       await page.getByRole('button', { name: 'Advanced', exact: true }).click();
       await page.getByRole('button', { name: 'Exceptions', exact: true }).click();
       await expect(page.getByRole('heading', { name: 'Attribution and cost exceptions' })).toBeVisible();
+      await expect.poll(() => exceptionLimits).toEqual([1, 200, 50]);
       await page.getByRole('button', { name: 'All actions', exact: true }).click();
       await expect(page.getByLabel('Action', { exact: true })).toBeVisible();
       // Re-enter Advanced while All actions is selected, covering both tab open paths.

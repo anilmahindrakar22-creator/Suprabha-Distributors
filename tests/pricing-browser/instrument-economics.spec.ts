@@ -177,10 +177,13 @@ async function openAdvanced(page: Page, section: 'All actions' | 'Exceptions' | 
   await page.getByRole('navigation', { name: 'Advanced sections' }).getByRole('button', { name: section, exact: true }).click();
 }
 
-function workspaceResponse(route: Route, body = economicsData()) {
+function workspaceResponse(route: Route, rawBody = economicsData()) {
   const view = route.request().headers()['x-stockflow-economics-view'];
+  // The server always sends a numeric todoCount; the large exception rows come from the paged endpoint.
+  const rawExceptions = rawBody.exceptions as import('@/lib/instrument-economics-types').EconomicException[];
+  const body = { ...rawBody, todoCount: (rawBody as Record<string, unknown>).todoCount ?? rawExceptions.filter(row => row.status === 'import_rejected').length };
   const targets = body.targets as (typeof target & { itemBreakdown?: import('@/lib/instrument-economics-types').EconomicItemBreakdown[] })[];
-  if (view === 'detail_slim') return { ...body, readView: 'detail', targets: [],
+  if (view === 'detail_slim') return { ...body, readView: 'detail', targets: [], sourceLines: [], exceptions: [],
     targetExtras: targets.map(({ id, itemBreakdown }) => ({ id, itemBreakdown: itemBreakdown ?? [] })) };
   if (view === 'summary') return { ...body, readView: 'summary', targets: targets.map(row => ({ ...row, itemBreakdown: [] })) };
   return { ...body, readView: 'full' };
@@ -1525,6 +1528,43 @@ test('review documents remain readable and scrollable on a narrow phone', async 
   const list = region.getByRole('list');
   await list.evaluate(el => { el.scrollTop = el.scrollHeight; });
   await expect(region.getByText('Debit Note DN/10 · Date unavailable', { exact: true })).toBeInViewport();
+});
+
+
+test('Advanced exceptions tab reads the paged endpoint, shows its count and recovers from an error', async ({ page }) => {
+  const exceptions = Array.from({ length: 60 }, (_, i) => ({ sourceId: `exception-source-${i}:1`, productId: `exception-product-${i}`, date: '2026-10-05', netSalesPaise: '10000', status: i % 2 ? 'missing_cost' : 'unattributed', reason: `exception-reason-${i}` }));
+  await mockWorkspace(page, economicsData({ exceptions }));
+  let failing = true; const urls: string[] = [];
+  await page.route('**/api/instrument-economics/exceptions**', route => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.has('status')) return route.fallback();
+    urls.push(url.search);
+    if (failing) return route.fulfill({ status: 502, json: { error: 'Instrument economics is temporarily unavailable' } });
+    const limit = Number(url.searchParams.get('limit')); const offset = Number(url.searchParams.get('offset'));
+    return route.fulfill({ json: { rows: exceptions.slice(offset, offset + limit), groups: [], total: exceptions.length, limit, offset } });
+  });
+  await openAdvanced(page, 'Exceptions');
+  const region = page.locator('section', { has: page.getByRole('heading', { name: /Attribution and cost exceptions/ }) });
+  await expect(region.getByRole('alert')).toContainText('Could not load records.');
+  await expect(region.locator('tbody tr')).toHaveCount(0);
+  failing = false;
+  await region.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(region.locator('tbody tr')).toHaveCount(50);
+  await expect(region.getByRole('heading', { name: 'Attribution and cost exceptions (60)' })).toBeVisible();
+  await expect(region.getByText('Showing 50 of 60', { exact: true })).toBeVisible();
+  await expect(region).toContainText('exception-reason-0');
+  await region.getByRole('button', { name: 'Show more', exact: true }).click();
+  await expect(region.locator('tbody tr')).toHaveCount(60);
+  await expect(region.getByText('Showing 60 of 60', { exact: true })).toBeVisible();
+  await expect(region.getByRole('button', { name: 'Show more', exact: true })).toHaveCount(0);
+  expect(urls.every(search => search.includes('limit=50'))).toBe(true);
+  expect(urls.some(search => search.includes('offset=50'))).toBe(true);
+});
+
+test('Advanced exceptions tab shows an empty state when the paged endpoint has no rows', async ({ page }) => {
+  await mockWorkspace(page, economicsData({ exceptions: [] }));
+  await openAdvanced(page, 'Exceptions');
+  await expect(page.getByText('No current exceptions', { exact: true })).toBeVisible();
 });
 
 

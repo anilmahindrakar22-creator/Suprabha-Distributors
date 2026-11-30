@@ -1882,7 +1882,7 @@
                        },
                        {
                            "localFile":  "20270131120000_economics_detail_slim_targets.sql",
-                           "localSha256":  "670152dc70c424f73d40d766fe5970cf86b5a49a412dd4fe368c5e05036fb3e7",
+                           "localSha256":  "f740694879c57ac2b0b1301acdf3141627ad7a9957764857d4e215b4e2d320c0",
                            "remoteVersion":  null,
                            "remoteSha256":  null,
                            "status":  "not_deployed"

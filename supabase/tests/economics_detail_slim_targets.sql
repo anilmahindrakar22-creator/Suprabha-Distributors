@@ -112,6 +112,15 @@ begin
  raise notice 'PASS: %',label;
 end $$;
 
+create function pg_temp.detail_slim_strip(src text,start_marker text,end_marker text) returns text language plpgsql as $$
+declare s integer:=strpos(src,start_marker); e integer;
+begin
+ if s=0 then raise exception 'Slim detail targets: marker not found: %',start_marker; end if;
+ e:=strpos(substring(src from s),end_marker);
+ if e=0 then raise exception 'Slim detail targets: marker not found: %',end_marker; end if;
+ return substring(src from 1 for s-1)||substring(src from s+e-1);
+end $$;
+
 create function pg_temp.detail_slim_parity(roles text[],label text) returns void language plpgsql as $$
 declare old_read jsonb; new_read jsonb; summary_read jsonb; old_target jsonb; summary_target jsonb; extra jsonb;
  old_ids jsonb; summary_ids jsonb; extra_ids jsonb;
@@ -119,7 +128,8 @@ begin
  old_read := private.stockflow_economic_workspace_detail(roles);
  new_read := private.stockflow_economic_workspace_detail_slim(roles);
  summary_read := private.stockflow_economic_workspace_read(roles,true);
- perform pg_temp.detail_slim_assert(new_read-'targets'-'targetExtras'=old_read-'targets',label||': all other detail values unchanged');
+ perform pg_temp.detail_slim_assert(new_read-'targets'-'targetExtras'-'sourceLines'-'exceptions'=old_read-'targets'-'sourceLines'-'exceptions',label||': all other detail values unchanged');
+ perform pg_temp.detail_slim_assert(new_read->'sourceLines'='[]'::jsonb and new_read->'exceptions'='[]'::jsonb,label||': slim sourceLines and exceptions are empty arrays');
  perform pg_temp.detail_slim_assert(new_read->'targets'='[]'::jsonb,label||': detail targets empty');
  select coalesce(jsonb_agg(x->>'id' order by x->>'id'),'[]'::jsonb) into old_ids from jsonb_array_elements(old_read->'targets') x;
  select coalesce(jsonb_agg(x->>'id' order by x->>'id'),'[]'::jsonb) into summary_ids from jsonb_array_elements(summary_read->'targets') x;
@@ -186,7 +196,10 @@ begin
  select replace(prosrc,chr(13),'') into new_source from pg_proc where oid='private.stockflow_economic_workspace_detail_slim(text[])'::regprocedure;
  select replace(prosrc,chr(13),'') into old_source from pg_proc where oid='private.stockflow_economic_workspace_detail(text[])'::regprocedure;
  perform pg_temp.detail_slim_assert(strpos(new_source,'stockflow_economic_covered(')=0,'P3 no coverage gate in slim detail');
- perform pg_temp.detail_slim_assert(substring(new_source from strpos(new_source,return_marker))=substring(old_source from strpos(old_source,return_marker)),'all non-target expressions preserved byte for byte');
+ -- sourceLines and exceptions are the only intended differences (now empty arrays); everything else is byte for byte.
+ perform pg_temp.detail_slim_assert(
+  pg_temp.detail_slim_strip(pg_temp.detail_slim_strip(substring(new_source from strpos(new_source,return_marker)),'  ''sourceLines'',''[]''::jsonb,','  ''sourceDocumentExclusionCount'''),'  ''exceptions'',''[]''::jsonb,','  ''leakage'',case when p_summary')
+  =pg_temp.detail_slim_strip(pg_temp.detail_slim_strip(substring(old_source from strpos(old_source,return_marker)),'  ''sourceLines'',case when p_summary','  ''sourceDocumentExclusionCount'''),'  ''exceptions'',case when p_summary','  ''leakage'',case when p_summary'),'all non-target expressions preserved byte for byte except empty sourceLines and exceptions');
  perform pg_temp.detail_slim_assert((select n.provolatile='s' and n.provolatile=o.provolatile and n.prosecdef=o.prosecdef and n.proconfig=o.proconfig and n.prolang=o.prolang from pg_proc n,pg_proc o where n.oid='private.stockflow_economic_workspace_detail_slim(text[])'::regprocedure and o.oid='private.stockflow_economic_workspace_detail(text[])'::regprocedure),'function language, STABLE, search_path and security preserved');
  foreach denied_role in array array['anon','authenticated','service_role'] loop
   perform pg_temp.detail_slim_assert(not has_function_privilege(denied_role,'private.stockflow_economic_workspace_detail_slim(text[])','execute') and not has_function_privilege(denied_role,'private.stockflow_economic_workspace_detail(text[])','execute'),'no direct execute for '||denied_role);
@@ -199,6 +212,7 @@ begin
  perform pg_temp.detail_slim_assert(gw_detail=private.stockflow_economic_workspace_detail(array['management']),'P4 gateway detail returns the unchanged detail');
  perform pg_temp.detail_slim_assert(gw_slim=private.stockflow_economic_workspace_detail_slim(array['management']) and jsonb_typeof(gw_slim->'targetExtras')='array' and gw_slim->'targets'='[]'::jsonb and gw_slim->>'readView'='detail','P4 gateway detail_slim returns the slim detail');
  perform pg_temp.detail_slim_assert(jsonb_array_length(gw_detail->'targets')>0 and not (gw_detail ? 'targetExtras'),'P4 gateway detail still carries full targets and no targetExtras');
+ perform pg_temp.detail_slim_assert(jsonb_array_length(gw_detail->'sourceLines')>0 and jsonb_array_length(gw_detail->'exceptions')>0,'P4 gateway detail still returns sourceLines and exceptions when the fixture has them');
  perform pg_temp.detail_slim_assert((public.stockflow_economics_gateway('detail-slim-key','detail-slim-manager@test.local','get_instrument_economics','{"view":"summary"}')->>'readView')='summary','P4 gateway summary unchanged');
  begin
   perform public.stockflow_economics_gateway('detail-slim-key','detail-slim-manager@test.local','get_instrument_economics','{"view":"bogus"}');
