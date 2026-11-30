@@ -104,6 +104,7 @@ const pricingReleaseFiles = new Set([
   '20270117130000_health_per_instrument.sql',
   '20270124100000_errored_voucher_exclusion.sql',
   '20270131100000_economics_read_deterministic_order.sql',
+  '20270131110000_economics_detail_open_exceptions_once.sql',
   '20261102090000_po_tally_receipts.sql',
   '20261031140000_power_map_enhancement.sql',
   '20261030090000_instrument_register.sql',
@@ -319,6 +320,7 @@ export const pricingReleaseSqlTests = [
   'supabase/tests/lab_tiers_quarterly.sql',
   'supabase/tests/health_per_instrument.sql',
   'supabase/tests/errored_voucher_exclusion.sql',
+  'supabase/tests/economics_detail_open_once.sql',
 ];
 
 export function pricingReleasePreflight(evidence, files) {

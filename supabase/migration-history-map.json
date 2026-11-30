@@ -1872,6 +1872,13 @@
       "remoteVersion": null,
       "remoteSha256": null,
       "status": "not_deployed"
+    },
+    {
+      "localFile": "20270131110000_economics_detail_open_exceptions_once.sql",
+      "localSha256": "90d8e0286cba971f2eac0188bb3c6853eac10f143473dc0613ce7220a1c2363c",
+      "remoteVersion": null,
+      "remoteSha256": null,
+      "status": "not_deployed"
     }
   ],
   "liveCheck": {
