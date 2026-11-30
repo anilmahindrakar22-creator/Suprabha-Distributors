@@ -1865,6 +1865,13 @@
       "remoteVersion": null,
       "remoteSha256": null,
       "status": "not_deployed"
+    },
+    {
+      "localFile": "20270131100000_economics_read_deterministic_order.sql",
+      "localSha256": "c7ffc792e65970ae8ac8761c73bc3b117dad436bc5fb1f896598fb0e7bbe6832",
+      "remoteVersion": null,
+      "remoteSha256": null,
+      "status": "not_deployed"
     }
   ],
   "liveCheck": {

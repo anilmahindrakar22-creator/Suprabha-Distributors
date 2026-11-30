@@ -19,10 +19,38 @@ const source = new Map(readdirSync(fileURLToPath(directory)).filter((name) => na
 const releaseOrder = (result: { deployed: { localFile: string }[]; pending: string[] }) => [...result.deployed.map((entry) => entry.localFile), ...result.pending];
 
 describe('read-only pricing release preflight', () => {
+  it('registers deterministic full-read ordering before the candidate rebuild replay', () => {
+    const result = pricingReleasePreflight(current, source);
+    const name = '20270131100000_economics_read_deterministic_order.sql';
+    expect(result.pending.at(-1)).toBe(name);
+    expect(result.sqlTests).not.toContain('supabase/tests/economics_read_deterministic_order.sql');
+    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
+    const migration = source.get(name)!;
+    const foundation = source.get('20261007180000_instrument_economics_foundation.sql')!;
+    for (const table of ['instrument_billings', 'acquisition_links']) {
+      const ddl = foundation.split('create table private.stockflow_economic_' + table + ' (')[1].split(');')[0];
+      expect(ddl).toMatch(/target_id uuid primary key/);
+      expect(ddl).not.toMatch(/\bid uuid/);
+    }
+    expect(migration).toContain('order by b.target_id) from private.stockflow_economic_instrument_billings b');
+    expect(migration).toContain('order by a.target_id) from private.stockflow_economic_acquisition_links a');
+    expect(migration).toContain('order by t.name,a.target_id)');
+    expect(migration).toContain("pg_get_functiondef('private.stockflow_economic_leakage(uuid,date,date)'::regprocedure)");
+    expect(migration).toContain('Expected exactly one leakage ordering anchor');
+    expect(migration).toContain('order by target_id,product_id,base_unit,segment_from,segment_to,id,gaps::text');
+    const changed = new Map(source);
+    changed.set(name, source.get(name)! + '\nselect 1;');
+    expect(() => pricingReleasePreflight(current, changed)).toThrow('Migration hash changed: ' + name);
+    const runner = readFileSync(new URL('../pricing-migration-local.ps1', import.meta.url), 'utf8');
+    expect(runner).toContain("$salesNames += '" + name + "'");
+    const apply = runner.indexOf("(Join-Path $work '" + name + "')");
+    expect(apply).toBeGreaterThan(runner.indexOf('PASS: errored voucher exclusion'));
+    expect(runner.indexOf('supabase/tests/economics_candidate_rebuild.sql')).toBeGreaterThan(apply);
+  });
   it('registers the errored voucher exclusion after per-instrument health with a fail-closed patch', () => {
     const result = pricingReleasePreflight(current, source);
     const name = '20270124100000_errored_voucher_exclusion.sql';
-    expect(result.pending.at(-1)).toBe(name);
+    expect(result.pending.at(-2)).toBe(name);
     expect(result.sqlTests.at(-1)).toBe('supabase/tests/errored_voucher_exclusion.sql');
     expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
     const migration = source.get(name)!;
@@ -42,7 +70,7 @@ describe('read-only pricing release preflight', () => {
   it('registers per-instrument health after quarterly lab tiers with a fail-closed patch', () => {
     const result = pricingReleasePreflight(current, source);
     const name = '20270117130000_health_per_instrument.sql';
-    expect(result.pending.at(-2)).toBe(name);
+    expect(result.pending.at(-3)).toBe(name);
     expect(result.sqlTests.at(-2)).toBe('supabase/tests/health_per_instrument.sql');
     expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
     const migration = source.get(name)!;
@@ -62,7 +90,7 @@ describe('read-only pricing release preflight', () => {
   it('registers quarterly lab tiers after customer tiers and keeps the read body', () => {
     const result = pricingReleasePreflight(current, source);
     const name = '20270117120000_lab_tiers_quarterly.sql';
-    expect(result.pending.at(-3)).toBe(name);
+    expect(result.pending.at(-4)).toBe(name);
     expect(result.sqlTests.at(-3)).toBe('supabase/tests/lab_tiers_quarterly.sql');
     expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
     const migration = source.get(name)!;
@@ -84,7 +112,7 @@ describe('read-only pricing release preflight', () => {
   it('registers the order-visible customer tiers gateway after go-live adoption', () => {
     const result = pricingReleasePreflight(current, source);
     const name = '20270117110000_customer_tiers.sql';
-    expect(result.pending).toEqual(['20270117100000_go_live_adoption.sql', name, '20270117120000_lab_tiers_quarterly.sql', '20270117130000_health_per_instrument.sql', '20270124100000_errored_voucher_exclusion.sql']);
+    expect(result.pending).toEqual(['20270117100000_go_live_adoption.sql', name, '20270117120000_lab_tiers_quarterly.sql', '20270117130000_health_per_instrument.sql', '20270124100000_errored_voucher_exclusion.sql', '20270131100000_economics_read_deterministic_order.sql']);
     expect(result.sqlTests.slice(-5, -3)).toEqual(['supabase/tests/go_live_adoption.sql', 'supabase/tests/customer_tiers.sql']);
     expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
     const migration = source.get(name)!;
@@ -96,7 +124,7 @@ describe('read-only pricing release preflight', () => {
     expect(() => pricingReleasePreflight(current, changed)).toThrow('Migration hash changed: ' + name);
     const runner = readFileSync(new URL('../pricing-migration-local.ps1', import.meta.url), 'utf8');
     expect(runner).toContain("$salesNames += '" + name + "'");
-    expect(runner).toContain("'20270117100000_go_live_adoption.sql','" + name + "','20270117120000_lab_tiers_quarterly.sql','20270117130000_health_per_instrument.sql','20270124100000_errored_voucher_exclusion.sql')) { continue }");
+    expect(runner).toContain("'20270117100000_go_live_adoption.sql','" + name + "','20270117120000_lab_tiers_quarterly.sql','20270117130000_health_per_instrument.sql','20270124100000_errored_voucher_exclusion.sql','20270131100000_economics_read_deterministic_order.sql')) { continue }");
     const apply = runner.indexOf("(Join-Path $work '" + name + "')");
     expect(apply).toBeGreaterThan(runner.indexOf('PASS: go-live adoption'));
     expect(runner.indexOf('supabase/tests/customer_tiers.sql')).toBeGreaterThan(apply);
@@ -106,7 +134,7 @@ describe('read-only pricing release preflight', () => {
   it('registers go-live adoption after FOC', () => {
     const result = pricingReleasePreflight(current, source);
     expect(result.deployed.find(entry => entry.localFile === '20270110110000_foc_cost_charged.sql')?.remoteVersion).toBe('20261127140500');
-    expect(result.pending.at(-5)).toBe('20270117100000_go_live_adoption.sql');
+    expect(result.pending.at(-6)).toBe('20270117100000_go_live_adoption.sql');
     expect(result.sqlTests.at(-5)).toBe('supabase/tests/go_live_adoption.sql');
     const migration = source.get('20270117100000_go_live_adoption.sql')!;
     expect(migration).toContain('stockflow_economics_gateway_before_go_live');
@@ -136,7 +164,7 @@ describe('read-only pricing release preflight', () => {
     expect(() => pricingReleasePreflight(current, changed)).toThrow('Migration hash changed: ' + name);
     const runner = readFileSync(new URL('../pricing-migration-local.ps1', import.meta.url), 'utf8');
     expect(runner).toContain("$salesNames += '" + name + "'");
-    expect(runner).toContain("'20270110100000_economic_delta_upload.sql','" + name + "','20270117100000_go_live_adoption.sql','20270117110000_customer_tiers.sql','20270117120000_lab_tiers_quarterly.sql','20270117130000_health_per_instrument.sql','20270124100000_errored_voucher_exclusion.sql')) { continue }");
+    expect(runner).toContain("'20270110100000_economic_delta_upload.sql','" + name + "','20270117100000_go_live_adoption.sql','20270117110000_customer_tiers.sql','20270117120000_lab_tiers_quarterly.sql','20270117130000_health_per_instrument.sql','20270124100000_errored_voucher_exclusion.sql','20270131100000_economics_read_deterministic_order.sql')) { continue }");
     const apply = runner.indexOf("(Join-Path $work '" + name + "')");
     expect(apply).toBeGreaterThan(runner.indexOf('PASS: economic delta upload'));
     expect(runner.indexOf(sqlTest)).toBeGreaterThan(apply);
@@ -162,7 +190,7 @@ describe('read-only pricing release preflight', () => {
     expect(() => pricingReleasePreflight(current, changed)).toThrow('Migration hash changed: ' + name);
     const runner = readFileSync(new URL('../pricing-migration-local.ps1', import.meta.url), 'utf8');
     expect(runner).toContain("$salesNames += '" + name + "'");
-    expect(runner).toContain("'20270103180000_lab_tiers.sql','" + name + "','20270110110000_foc_cost_charged.sql','20270117100000_go_live_adoption.sql','20270117110000_customer_tiers.sql','20270117120000_lab_tiers_quarterly.sql','20270117130000_health_per_instrument.sql','20270124100000_errored_voucher_exclusion.sql')) { continue }");
+    expect(runner).toContain("'20270103180000_lab_tiers.sql','" + name + "','20270110110000_foc_cost_charged.sql','20270117100000_go_live_adoption.sql','20270117110000_customer_tiers.sql','20270117120000_lab_tiers_quarterly.sql','20270117130000_health_per_instrument.sql','20270124100000_errored_voucher_exclusion.sql','20270131100000_economics_read_deterministic_order.sql')) { continue }");
     const apply = runner.indexOf("(Join-Path $work '" + name + "')");
     expect(apply).toBeGreaterThan(runner.indexOf('PASS: lab tiers'));
     expect(runner.indexOf(sqlTest)).toBeGreaterThan(apply);
@@ -188,7 +216,7 @@ describe('read-only pricing release preflight', () => {
     expect(() => pricingReleasePreflight(current, changed)).toThrow('Migration hash changed: ' + name);
     const runner = readFileSync(new URL('../pricing-migration-local.ps1', import.meta.url), 'utf8');
     expect(runner).toContain("$salesNames += '" + name + "'");
-    expect(runner).toContain("'20270103170000_growth_new_labs.sql','" + name + "','20270110100000_economic_delta_upload.sql','20270110110000_foc_cost_charged.sql','20270117100000_go_live_adoption.sql','20270117110000_customer_tiers.sql','20270117120000_lab_tiers_quarterly.sql','20270117130000_health_per_instrument.sql','20270124100000_errored_voucher_exclusion.sql')) { continue }");
+    expect(runner).toContain("'20270103170000_growth_new_labs.sql','" + name + "','20270110100000_economic_delta_upload.sql','20270110110000_foc_cost_charged.sql','20270117100000_go_live_adoption.sql','20270117110000_customer_tiers.sql','20270117120000_lab_tiers_quarterly.sql','20270117130000_health_per_instrument.sql','20270124100000_errored_voucher_exclusion.sql','20270131100000_economics_read_deterministic_order.sql')) { continue }");
     const apply = runner.indexOf("(Join-Path $work '" + name + "')");
     expect(apply).toBeGreaterThan(runner.indexOf('PASS: growth new labs'));
     expect(runner.indexOf(sqlTest)).toBeGreaterThan(apply);
@@ -217,7 +245,7 @@ describe('read-only pricing release preflight', () => {
     expect(() => pricingReleasePreflight(current, changed)).toThrow('Migration hash changed: ' + name);
     const runner = readFileSync(new URL('../pricing-migration-local.ps1', import.meta.url), 'utf8');
     expect(runner).toContain("$salesNames += '" + name + "'");
-    expect(runner).toContain("'20270103160000_item_demand_estimates.sql','" + name + "','20270103180000_lab_tiers.sql','20270110100000_economic_delta_upload.sql','20270110110000_foc_cost_charged.sql','20270117100000_go_live_adoption.sql','20270117110000_customer_tiers.sql','20270117120000_lab_tiers_quarterly.sql','20270117130000_health_per_instrument.sql','20270124100000_errored_voucher_exclusion.sql')) { continue }");
+    expect(runner).toContain("'20270103160000_item_demand_estimates.sql','" + name + "','20270103180000_lab_tiers.sql','20270110100000_economic_delta_upload.sql','20270110110000_foc_cost_charged.sql','20270117100000_go_live_adoption.sql','20270117110000_customer_tiers.sql','20270117120000_lab_tiers_quarterly.sql','20270117130000_health_per_instrument.sql','20270124100000_errored_voucher_exclusion.sql','20270131100000_economics_read_deterministic_order.sql')) { continue }");
     const apply = runner.indexOf("(Join-Path $work '" + name + "')");
     expect(apply).toBeGreaterThan(runner.indexOf('PASS: item demand estimates'));
     expect(runner.indexOf(sqlTest)).toBeGreaterThan(apply);
@@ -246,7 +274,7 @@ describe('read-only pricing release preflight', () => {
     expect(() => pricingReleasePreflight(current, changed)).toThrow('Migration hash changed: ' + name);
     const runner = readFileSync(new URL('../pricing-migration-local.ps1', import.meta.url), 'utf8');
     expect(runner).toContain("$salesNames += '" + name + "'");
-    expect(runner).toContain("'20270103150000_reorder_point.sql','" + name + "','20270103170000_growth_new_labs.sql','20270103180000_lab_tiers.sql','20270110100000_economic_delta_upload.sql','20270110110000_foc_cost_charged.sql','20270117100000_go_live_adoption.sql','20270117110000_customer_tiers.sql','20270117120000_lab_tiers_quarterly.sql','20270117130000_health_per_instrument.sql','20270124100000_errored_voucher_exclusion.sql')) { continue }");
+    expect(runner).toContain("'20270103150000_reorder_point.sql','" + name + "','20270103170000_growth_new_labs.sql','20270103180000_lab_tiers.sql','20270110100000_economic_delta_upload.sql','20270110110000_foc_cost_charged.sql','20270117100000_go_live_adoption.sql','20270117110000_customer_tiers.sql','20270117120000_lab_tiers_quarterly.sql','20270117130000_health_per_instrument.sql','20270124100000_errored_voucher_exclusion.sql','20270131100000_economics_read_deterministic_order.sql')) { continue }");
     const apply = runner.indexOf("(Join-Path $work '" + name + "')");
     expect(apply).toBeGreaterThan(runner.indexOf('PASS: reorder point'));
     expect(runner.indexOf(sqlTest)).toBeGreaterThan(apply);
@@ -272,7 +300,7 @@ describe('read-only pricing release preflight', () => {
     expect(() => pricingReleasePreflight(current, changed)).toThrow('Migration hash changed: ' + name);
     const runner = readFileSync(new URL('../pricing-migration-local.ps1', import.meta.url), 'utf8');
     expect(runner).toContain("$salesNames += '" + name + "'");
-    expect(runner).toContain("'20270103140000_growth_cohorts.sql','" + name + "','20270103160000_item_demand_estimates.sql','20270103170000_growth_new_labs.sql','20270103180000_lab_tiers.sql','20270110100000_economic_delta_upload.sql','20270110110000_foc_cost_charged.sql','20270117100000_go_live_adoption.sql','20270117110000_customer_tiers.sql','20270117120000_lab_tiers_quarterly.sql','20270117130000_health_per_instrument.sql','20270124100000_errored_voucher_exclusion.sql')) { continue }");
+    expect(runner).toContain("'20270103140000_growth_cohorts.sql','" + name + "','20270103160000_item_demand_estimates.sql','20270103170000_growth_new_labs.sql','20270103180000_lab_tiers.sql','20270110100000_economic_delta_upload.sql','20270110110000_foc_cost_charged.sql','20270117100000_go_live_adoption.sql','20270117110000_customer_tiers.sql','20270117120000_lab_tiers_quarterly.sql','20270117130000_health_per_instrument.sql','20270124100000_errored_voucher_exclusion.sql','20270131100000_economics_read_deterministic_order.sql')) { continue }");
     const apply = runner.indexOf("(Join-Path $work '" + name + "')");
     expect(apply).toBeGreaterThan(runner.indexOf('PASS: growth cohorts'));
     expect(runner.indexOf(sqlTest)).toBeGreaterThan(apply);
@@ -303,7 +331,7 @@ describe('read-only pricing release preflight', () => {
     expect(() => pricingReleasePreflight(current, changed)).toThrow('Migration hash changed: ' + name);
     const runner = readFileSync(new URL('../pricing-migration-local.ps1', import.meta.url), 'utf8');
     expect(runner).toContain("$salesNames += '" + name + "'");
-    expect(runner).toContain("'20270103130000_voucher_exclusions.sql','" + name + "','20270103150000_reorder_point.sql','20270103160000_item_demand_estimates.sql','20270103170000_growth_new_labs.sql','20270103180000_lab_tiers.sql','20270110100000_economic_delta_upload.sql','20270110110000_foc_cost_charged.sql','20270117100000_go_live_adoption.sql','20270117110000_customer_tiers.sql','20270117120000_lab_tiers_quarterly.sql','20270117130000_health_per_instrument.sql','20270124100000_errored_voucher_exclusion.sql')) { continue }");
+    expect(runner).toContain("'20270103130000_voucher_exclusions.sql','" + name + "','20270103150000_reorder_point.sql','20270103160000_item_demand_estimates.sql','20270103170000_growth_new_labs.sql','20270103180000_lab_tiers.sql','20270110100000_economic_delta_upload.sql','20270110110000_foc_cost_charged.sql','20270117100000_go_live_adoption.sql','20270117110000_customer_tiers.sql','20270117120000_lab_tiers_quarterly.sql','20270117130000_health_per_instrument.sql','20270124100000_errored_voucher_exclusion.sql','20270131100000_economics_read_deterministic_order.sql')) { continue }");
     const apply = runner.indexOf("(Join-Path $work '" + name + "')");
     expect(apply).toBeGreaterThan(runner.indexOf('PASS: omission scope against voucher exclusions'));
     expect(runner.indexOf(sqlTest)).toBeGreaterThan(apply);
@@ -332,7 +360,7 @@ describe('read-only pricing release preflight', () => {
     const runner = readFileSync(new URL('../pricing-migration-local.ps1', import.meta.url), 'utf8');
     expect(runner).toContain('PASS: omission scope against voucher exclusions');
     expect(runner).toContain("$salesNames += '" + name + "'");
-    expect(runner).toContain("'20270103120000_import_exception_hygiene.sql','" + name + "','20270103140000_growth_cohorts.sql','20270103150000_reorder_point.sql','20270103160000_item_demand_estimates.sql','20270103170000_growth_new_labs.sql','20270103180000_lab_tiers.sql','20270110100000_economic_delta_upload.sql','20270110110000_foc_cost_charged.sql','20270117100000_go_live_adoption.sql','20270117110000_customer_tiers.sql','20270117120000_lab_tiers_quarterly.sql','20270117130000_health_per_instrument.sql','20270124100000_errored_voucher_exclusion.sql')) { continue }");
+    expect(runner).toContain("'20270103120000_import_exception_hygiene.sql','" + name + "','20270103140000_growth_cohorts.sql','20270103150000_reorder_point.sql','20270103160000_item_demand_estimates.sql','20270103170000_growth_new_labs.sql','20270103180000_lab_tiers.sql','20270110100000_economic_delta_upload.sql','20270110110000_foc_cost_charged.sql','20270117100000_go_live_adoption.sql','20270117110000_customer_tiers.sql','20270117120000_lab_tiers_quarterly.sql','20270117130000_health_per_instrument.sql','20270124100000_errored_voucher_exclusion.sql','20270131100000_economics_read_deterministic_order.sql')) { continue }");
     const apply = runner.indexOf("(Join-Path $work '" + name + "')");
     expect(apply).toBeGreaterThan(runner.indexOf('PASS: import exception hygiene'));
     expect(runner.indexOf(sqlTest)).toBeGreaterThan(apply);
@@ -370,7 +398,7 @@ describe('read-only pricing release preflight', () => {
     expect(() => pricingReleasePreflight(current, changed)).toThrow('Migration hash changed: ' + name);
     const runner = readFileSync(new URL('../pricing-migration-local.ps1', import.meta.url), 'utf8');
     expect(runner).toContain("$salesNames += '" + name + "'");
-    expect(runner).toContain("'20270103100000_item_forecast_trial.sql','" + name + "','20270103130000_voucher_exclusions.sql','20270103140000_growth_cohorts.sql','20270103150000_reorder_point.sql','20270103160000_item_demand_estimates.sql','20270103170000_growth_new_labs.sql','20270103180000_lab_tiers.sql','20270110100000_economic_delta_upload.sql','20270110110000_foc_cost_charged.sql','20270117100000_go_live_adoption.sql','20270117110000_customer_tiers.sql','20270117120000_lab_tiers_quarterly.sql','20270117130000_health_per_instrument.sql','20270124100000_errored_voucher_exclusion.sql')) { continue }");
+    expect(runner).toContain("'20270103100000_item_forecast_trial.sql','" + name + "','20270103130000_voucher_exclusions.sql','20270103140000_growth_cohorts.sql','20270103150000_reorder_point.sql','20270103160000_item_demand_estimates.sql','20270103170000_growth_new_labs.sql','20270103180000_lab_tiers.sql','20270110100000_economic_delta_upload.sql','20270110110000_foc_cost_charged.sql','20270117100000_go_live_adoption.sql','20270117110000_customer_tiers.sql','20270117120000_lab_tiers_quarterly.sql','20270117130000_health_per_instrument.sql','20270124100000_errored_voucher_exclusion.sql','20270131100000_economics_read_deterministic_order.sql')) { continue }");
     const apply = runner.indexOf("(Join-Path $work '" + name + "')");
     expect(apply).toBeGreaterThan(runner.indexOf('PASS: voucher lookup indexes'));
     expect(runner.indexOf(sqlTest)).toBeGreaterThan(apply);
@@ -403,7 +431,7 @@ describe('read-only pricing release preflight', () => {
     expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('exact_normalized_match');
     const runner = readFileSync(new URL('../pricing-migration-local.ps1', import.meta.url), 'utf8');
     expect(runner).toContain("$salesNames += '" + name + "'");
-    expect(runner).toContain("'20270103090000_po_quantity_corrections.sql','" + name + "','20270103120000_import_exception_hygiene.sql','20270103130000_voucher_exclusions.sql','20270103140000_growth_cohorts.sql','20270103150000_reorder_point.sql','20270103160000_item_demand_estimates.sql','20270103170000_growth_new_labs.sql','20270103180000_lab_tiers.sql','20270110100000_economic_delta_upload.sql','20270110110000_foc_cost_charged.sql','20270117100000_go_live_adoption.sql','20270117110000_customer_tiers.sql','20270117120000_lab_tiers_quarterly.sql','20270117130000_health_per_instrument.sql','20270124100000_errored_voucher_exclusion.sql')) { continue }");
+    expect(runner).toContain("'20270103090000_po_quantity_corrections.sql','" + name + "','20270103120000_import_exception_hygiene.sql','20270103130000_voucher_exclusions.sql','20270103140000_growth_cohorts.sql','20270103150000_reorder_point.sql','20270103160000_item_demand_estimates.sql','20270103170000_growth_new_labs.sql','20270103180000_lab_tiers.sql','20270110100000_economic_delta_upload.sql','20270110110000_foc_cost_charged.sql','20270117100000_go_live_adoption.sql','20270117110000_customer_tiers.sql','20270117120000_lab_tiers_quarterly.sql','20270117130000_health_per_instrument.sql','20270124100000_errored_voucher_exclusion.sql','20270131100000_economics_read_deterministic_order.sql')) { continue }");
     const apply = runner.indexOf("(Join-Path $work '" + name + "')");
     expect(apply).toBeGreaterThan(runner.lastIndexOf('supabase/tests/po_tally_receipts.sql'));
     expect(apply).toBeGreaterThan(runner.indexOf('PASS: PO Tally receipts against quantity corrections schema'));
@@ -432,7 +460,7 @@ describe('read-only pricing release preflight', () => {
     expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('exact_normalized_match');
     const runner = readFileSync(new URL('../pricing-migration-local.ps1', import.meta.url), 'utf8');
     expect(runner).toContain("$salesNames += '" + name + "'");
-    expect(runner).toContain("'20261227130000_data_speed_report.sql','" + name + "','20270103100000_item_forecast_trial.sql','20270103120000_import_exception_hygiene.sql','20270103130000_voucher_exclusions.sql','20270103140000_growth_cohorts.sql','20270103150000_reorder_point.sql','20270103160000_item_demand_estimates.sql','20270103170000_growth_new_labs.sql','20270103180000_lab_tiers.sql','20270110100000_economic_delta_upload.sql','20270110110000_foc_cost_charged.sql','20270117100000_go_live_adoption.sql','20270117110000_customer_tiers.sql','20270117120000_lab_tiers_quarterly.sql','20270117130000_health_per_instrument.sql','20270124100000_errored_voucher_exclusion.sql')) { continue }");
+    expect(runner).toContain("'20261227130000_data_speed_report.sql','" + name + "','20270103100000_item_forecast_trial.sql','20270103120000_import_exception_hygiene.sql','20270103130000_voucher_exclusions.sql','20270103140000_growth_cohorts.sql','20270103150000_reorder_point.sql','20270103160000_item_demand_estimates.sql','20270103170000_growth_new_labs.sql','20270103180000_lab_tiers.sql','20270110100000_economic_delta_upload.sql','20270110110000_foc_cost_charged.sql','20270117100000_go_live_adoption.sql','20270117110000_customer_tiers.sql','20270117120000_lab_tiers_quarterly.sql','20270117130000_health_per_instrument.sql','20270124100000_errored_voucher_exclusion.sql','20270131100000_economics_read_deterministic_order.sql')) { continue }");
     const apply = runner.indexOf("(Join-Path $work '" + name + "')");
     expect(apply).toBeGreaterThan(runner.indexOf('supabase/tests/data_speed_report.sql'));
     expect(runner.indexOf(sqlTest)).toBeGreaterThan(apply);
@@ -451,7 +479,7 @@ describe('read-only pricing release preflight', () => {
     expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('exact_normalized_match');
     const runner = readFileSync(new URL('../pricing-migration-local.ps1', import.meta.url), 'utf8');
     expect(runner).toContain("$salesNames += '" + name + "'");
-    expect(runner).toContain("'" + name + "','20270103090000_po_quantity_corrections.sql','20270103100000_item_forecast_trial.sql','20270103120000_import_exception_hygiene.sql','20270103130000_voucher_exclusions.sql','20270103140000_growth_cohorts.sql','20270103150000_reorder_point.sql','20270103160000_item_demand_estimates.sql','20270103170000_growth_new_labs.sql','20270103180000_lab_tiers.sql','20270110100000_economic_delta_upload.sql','20270110110000_foc_cost_charged.sql','20270117100000_go_live_adoption.sql','20270117110000_customer_tiers.sql','20270117120000_lab_tiers_quarterly.sql','20270117130000_health_per_instrument.sql','20270124100000_errored_voucher_exclusion.sql')) { continue }");
+    expect(runner).toContain("'" + name + "','20270103090000_po_quantity_corrections.sql','20270103100000_item_forecast_trial.sql','20270103120000_import_exception_hygiene.sql','20270103130000_voucher_exclusions.sql','20270103140000_growth_cohorts.sql','20270103150000_reorder_point.sql','20270103160000_item_demand_estimates.sql','20270103170000_growth_new_labs.sql','20270103180000_lab_tiers.sql','20270110100000_economic_delta_upload.sql','20270110110000_foc_cost_charged.sql','20270117100000_go_live_adoption.sql','20270117110000_customer_tiers.sql','20270117120000_lab_tiers_quarterly.sql','20270117130000_health_per_instrument.sql','20270124100000_errored_voucher_exclusion.sql','20270131100000_economics_read_deterministic_order.sql')) { continue }");
     const apply = runner.indexOf("(Join-Path $work '" + name + "')");
     expect(apply).toBeGreaterThan(runner.indexOf('supabase/tests/economic_cost_review.sql'));
     expect(runner.indexOf(sqlTest)).toBeGreaterThan(apply);
@@ -480,7 +508,7 @@ describe('read-only pricing release preflight', () => {
     expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('exact_normalized_match');
     const runner = readFileSync(new URL('../pricing-migration-local.ps1', import.meta.url), 'utf8');
     expect(runner).toContain("$salesNames += '" + name + "'");
-    expect(runner).toContain("'" + name + "','20261227130000_data_speed_report.sql','20270103090000_po_quantity_corrections.sql','20270103100000_item_forecast_trial.sql','20270103120000_import_exception_hygiene.sql','20270103130000_voucher_exclusions.sql','20270103140000_growth_cohorts.sql','20270103150000_reorder_point.sql','20270103160000_item_demand_estimates.sql','20270103170000_growth_new_labs.sql','20270103180000_lab_tiers.sql','20270110100000_economic_delta_upload.sql','20270110110000_foc_cost_charged.sql','20270117100000_go_live_adoption.sql','20270117110000_customer_tiers.sql','20270117120000_lab_tiers_quarterly.sql','20270117130000_health_per_instrument.sql','20270124100000_errored_voucher_exclusion.sql')) { continue }");
+    expect(runner).toContain("'" + name + "','20261227130000_data_speed_report.sql','20270103090000_po_quantity_corrections.sql','20270103100000_item_forecast_trial.sql','20270103120000_import_exception_hygiene.sql','20270103130000_voucher_exclusions.sql','20270103140000_growth_cohorts.sql','20270103150000_reorder_point.sql','20270103160000_item_demand_estimates.sql','20270103170000_growth_new_labs.sql','20270103180000_lab_tiers.sql','20270110100000_economic_delta_upload.sql','20270110110000_foc_cost_charged.sql','20270117100000_go_live_adoption.sql','20270117110000_customer_tiers.sql','20270117120000_lab_tiers_quarterly.sql','20270117130000_health_per_instrument.sql','20270124100000_errored_voucher_exclusion.sql','20270131100000_economics_read_deterministic_order.sql')) { continue }");
     const apply = runner.indexOf("(Join-Path $work '" + name + "')");
     expect(apply).toBeGreaterThan(runner.indexOf('supabase/tests/economic_products_read.sql'));
     expect(runner.indexOf(sqlTest)).toBeGreaterThan(apply);
@@ -511,7 +539,7 @@ describe('read-only pricing release preflight', () => {
     expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('exact_normalized_match');
     const runner = readFileSync(new URL('../pricing-migration-local.ps1', import.meta.url), 'utf8');
     expect(runner).toContain("$salesNames += '" + name + "'");
-    expect(runner).toContain("'" + name + "','20261227120000_economic_cost_review.sql','20261227130000_data_speed_report.sql','20270103090000_po_quantity_corrections.sql','20270103100000_item_forecast_trial.sql','20270103120000_import_exception_hygiene.sql','20270103130000_voucher_exclusions.sql','20270103140000_growth_cohorts.sql','20270103150000_reorder_point.sql','20270103160000_item_demand_estimates.sql','20270103170000_growth_new_labs.sql','20270103180000_lab_tiers.sql','20270110100000_economic_delta_upload.sql','20270110110000_foc_cost_charged.sql','20270117100000_go_live_adoption.sql','20270117110000_customer_tiers.sql','20270117120000_lab_tiers_quarterly.sql','20270117130000_health_per_instrument.sql','20270124100000_errored_voucher_exclusion.sql')) { continue }");
+    expect(runner).toContain("'" + name + "','20261227120000_economic_cost_review.sql','20261227130000_data_speed_report.sql','20270103090000_po_quantity_corrections.sql','20270103100000_item_forecast_trial.sql','20270103120000_import_exception_hygiene.sql','20270103130000_voucher_exclusions.sql','20270103140000_growth_cohorts.sql','20270103150000_reorder_point.sql','20270103160000_item_demand_estimates.sql','20270103170000_growth_new_labs.sql','20270103180000_lab_tiers.sql','20270110100000_economic_delta_upload.sql','20270110110000_foc_cost_charged.sql','20270117100000_go_live_adoption.sql','20270117110000_customer_tiers.sql','20270117120000_lab_tiers_quarterly.sql','20270117130000_health_per_instrument.sql','20270124100000_errored_voucher_exclusion.sql','20270131100000_economics_read_deterministic_order.sql')) { continue }");
     const apply = runner.indexOf("(Join-Path $work '" + name + "')");
     expect(apply).toBeGreaterThan(runner.indexOf('supabase/tests/economic_line_reads.sql'));
     expect(runner.indexOf(sqlTest)).toBeGreaterThan(apply);
@@ -536,7 +564,7 @@ describe('read-only pricing release preflight', () => {
     expect(result.sqlTests.at(-20)).toBe(sqlTest);
     const runner = readFileSync(new URL('../pricing-migration-local.ps1', import.meta.url), 'utf8');
     expect(runner).toContain("$salesNames += '" + name + "'");
-    expect(runner).toContain("'" + name + "','20261227110000_economic_products_read.sql','20261227120000_economic_cost_review.sql','20261227130000_data_speed_report.sql','20270103090000_po_quantity_corrections.sql','20270103100000_item_forecast_trial.sql','20270103120000_import_exception_hygiene.sql','20270103130000_voucher_exclusions.sql','20270103140000_growth_cohorts.sql','20270103150000_reorder_point.sql','20270103160000_item_demand_estimates.sql','20270103170000_growth_new_labs.sql','20270103180000_lab_tiers.sql','20270110100000_economic_delta_upload.sql','20270110110000_foc_cost_charged.sql','20270117100000_go_live_adoption.sql','20270117110000_customer_tiers.sql','20270117120000_lab_tiers_quarterly.sql','20270117130000_health_per_instrument.sql','20270124100000_errored_voucher_exclusion.sql')) { continue }");
+    expect(runner).toContain("'" + name + "','20261227110000_economic_products_read.sql','20261227120000_economic_cost_review.sql','20261227130000_data_speed_report.sql','20270103090000_po_quantity_corrections.sql','20270103100000_item_forecast_trial.sql','20270103120000_import_exception_hygiene.sql','20270103130000_voucher_exclusions.sql','20270103140000_growth_cohorts.sql','20270103150000_reorder_point.sql','20270103160000_item_demand_estimates.sql','20270103170000_growth_new_labs.sql','20270103180000_lab_tiers.sql','20270110100000_economic_delta_upload.sql','20270110110000_foc_cost_charged.sql','20270117100000_go_live_adoption.sql','20270117110000_customer_tiers.sql','20270117120000_lab_tiers_quarterly.sql','20270117130000_health_per_instrument.sql','20270124100000_errored_voucher_exclusion.sql','20270131100000_economics_read_deterministic_order.sql')) { continue }");
     expect(runner.indexOf("(Join-Path $work '" + name + "')")).toBeGreaterThan(runner.indexOf('supabase/tests/economics_read_speed.sql'));
     expect(runner.indexOf(sqlTest)).toBeGreaterThan(runner.indexOf("(Join-Path $work '" + name + "')"));
     expect(runner).toContain('PASS: economics line reads, filters, paging, exceptions and access');
@@ -558,7 +586,7 @@ describe('read-only pricing release preflight', () => {
     expect(result.sqlTests.at(-21)).toBe(sqlTest);
     const runner = readFileSync(new URL('../pricing-migration-local.ps1', import.meta.url), 'utf8');
     expect(runner).toContain("$salesNames += '" + name + "'");
-    expect(runner).toContain("'" + name + "','20261227100000_economic_line_reads.sql','20261227110000_economic_products_read.sql','20261227120000_economic_cost_review.sql','20261227130000_data_speed_report.sql','20270103090000_po_quantity_corrections.sql','20270103100000_item_forecast_trial.sql','20270103120000_import_exception_hygiene.sql','20270103130000_voucher_exclusions.sql','20270103140000_growth_cohorts.sql','20270103150000_reorder_point.sql','20270103160000_item_demand_estimates.sql','20270103170000_growth_new_labs.sql','20270103180000_lab_tiers.sql','20270110100000_economic_delta_upload.sql','20270110110000_foc_cost_charged.sql','20270117100000_go_live_adoption.sql','20270117110000_customer_tiers.sql','20270117120000_lab_tiers_quarterly.sql','20270117130000_health_per_instrument.sql','20270124100000_errored_voucher_exclusion.sql')) { continue }");
+    expect(runner).toContain("'" + name + "','20261227100000_economic_line_reads.sql','20261227110000_economic_products_read.sql','20261227120000_economic_cost_review.sql','20261227130000_data_speed_report.sql','20270103090000_po_quantity_corrections.sql','20270103100000_item_forecast_trial.sql','20270103120000_import_exception_hygiene.sql','20270103130000_voucher_exclusions.sql','20270103140000_growth_cohorts.sql','20270103150000_reorder_point.sql','20270103160000_item_demand_estimates.sql','20270103170000_growth_new_labs.sql','20270103180000_lab_tiers.sql','20270110100000_economic_delta_upload.sql','20270110110000_foc_cost_charged.sql','20270117100000_go_live_adoption.sql','20270117110000_customer_tiers.sql','20270117120000_lab_tiers_quarterly.sql','20270117130000_health_per_instrument.sql','20270124100000_errored_voucher_exclusion.sql','20270131100000_economics_read_deterministic_order.sql')) { continue }");
     expect(runner.indexOf("(Join-Path $work '" + name + "')")).toBeGreaterThan(runner.indexOf('supabase/tests/growth_period_profit.sql'));
     expect(runner.indexOf(sqlTest)).toBeGreaterThan(runner.indexOf("(Join-Path $work '" + name + "')"));
     expect(runner).toContain('PASS: economics read speed parity, ownership set and privileges');
@@ -775,8 +803,8 @@ describe('read-only pricing release preflight', () => {
     const name = '20261213090000_observed_price_changes.sql';
     const sqlTest = 'supabase/tests/observed_price_changes.sql';
     const runner = readFileSync(new URL('../pricing-migration-local.ps1', import.meta.url), 'utf8').replace(/\r/g, '');
-    expect(result.pending.at(-35)).toBe(name);
-    expect(result.pending.at(-36)).toBe('20261206120000_idle_stock.sql');
+    expect(result.pending.at(-36)).toBe(name);
+    expect(result.pending.at(-37)).toBe('20261206120000_idle_stock.sql');
     expect(result.sqlTests.at(-35)).toBe(sqlTest);
     expect(result.sqlTests.indexOf(sqlTest)).toBe(result.sqlTests.indexOf('supabase/tests/idle_stock.sql') + 1);
     expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('exact_normalized_match');
@@ -796,10 +824,10 @@ describe('read-only pricing release preflight', () => {
       'supabase/tests/growth_detail_by_tally_item.sql',
       'supabase/tests/growth_lapsing_labs.sql',
     ];
-    expect(result.pending.at(-43)).toBe('20261130200000_economic_prune_schedule.sql');
-    expect(result.pending.at(-42)).toBe(names[0]);
-    expect(result.pending.at(-41)).toBe(names[1]);
-    expect(result.pending.at(-40)).toBe(names[2]);
+    expect(result.pending.at(-44)).toBe('20261130200000_economic_prune_schedule.sql');
+    expect(result.pending.at(-43)).toBe(names[0]);
+    expect(result.pending.at(-42)).toBe(names[1]);
+    expect(result.pending.at(-41)).toBe(names[2]);
     for (const [index, name] of names.entries()) {
       expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('exact_normalized_match');
       const previous = index === 0 ? 'supabase/tests/economic_prune_schedule.sql' : sqlTests[index - 1];
@@ -824,7 +852,7 @@ describe('read-only pricing release preflight', () => {
       'supabase/tests/idle_stock.sql',
     ];
     for (let index = 0; index < names.length; index++) {
-      expect(result.pending.at(-39 + index)).toBe(names[index]);
+      expect(result.pending.at(-40 + index)).toBe(names[index]);
       const previous = index === 0 ? 'supabase/tests/growth_lapsing_labs.sql' : sqlTests[index - 1];
       expect(result.sqlTests.indexOf(sqlTests[index])).toBe(result.sqlTests.indexOf(previous) + 1);
       expect(runner).toContain("$salesNames += '" + names[index] + "'");
@@ -835,8 +863,8 @@ describe('read-only pricing release preflight', () => {
 it('registers billed-below after margin with guarded read-only dispatch', () => {
     const name = '20261129180000_growth_billed_below.sql';
     const result = pricingReleasePreflight(original, source);
-    expect(result.pending.at(-58)).toBe(name);
-    expect(result.pending.at(-59)).toBe('20261129170000_growth_margin.sql');
+    expect(result.pending.at(-59)).toBe(name);
+    expect(result.pending.at(-60)).toBe('20261129170000_growth_margin.sql');
     expect(original.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
     expect(result.sqlTests.indexOf('supabase/tests/growth_billed_below.sql')).toBe(result.sqlTests.indexOf('supabase/tests/growth_margin.sql') + 1);
     const runner = readFileSync(new URL('../pricing-migration-local.ps1', import.meta.url), 'utf8').replace(/\r/g, '');
@@ -855,8 +883,8 @@ it('registers billed-below after margin with guarded read-only dispatch', () => 
   it('registers price cards after billed-below with guarded read-only dispatch', () => {
     const name = '20261129190000_growth_price_cards.sql';
     const result = pricingReleasePreflight(original, source);
-    expect(result.pending.at(-57)).toBe(name);
-    expect(result.pending.at(-58)).toBe('20261129180000_growth_billed_below.sql');
+    expect(result.pending.at(-58)).toBe(name);
+    expect(result.pending.at(-59)).toBe('20261129180000_growth_billed_below.sql');
     expect(result.sqlTests.indexOf('supabase/tests/growth_price_cards.sql')).toBe(result.sqlTests.indexOf('supabase/tests/growth_billed_below.sql') + 1);
     expect(original.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
     const runner = readFileSync(new URL('../pricing-migration-local.ps1', import.meta.url), 'utf8').replace(/\r/g, '');
@@ -873,8 +901,8 @@ it('registers billed-below after margin with guarded read-only dispatch', () => 
   it('registers Growth margin after item kinds and includes its SQL check', () => {
     const name = '20261129170000_growth_margin.sql';
     const result = pricingReleasePreflight(original, source);
-    expect(result.pending.at(-59)).toBe(name);
-    expect(result.pending.at(-60)).toBe('20261129160000_growth_item_kind.sql');
+    expect(result.pending.at(-60)).toBe(name);
+    expect(result.pending.at(-61)).toBe('20261129160000_growth_item_kind.sql');
     expect(original.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
     expect(result.sqlTests.indexOf('supabase/tests/growth_margin.sql')).toBe(result.sqlTests.indexOf('supabase/tests/growth_item_kind.sql') + 1);
     const runner = readFileSync(new URL('../pricing-migration-local.ps1', import.meta.url), 'utf8').replace(/\r/g, '');
@@ -895,8 +923,8 @@ it('registers billed-below after margin with guarded read-only dispatch', () => 
   it('registers item kinds after GP and guards every gateway and GP patch', () => {
     const name = '20261129160000_growth_item_kind.sql';
     const result = pricingReleasePreflight(original, source);
-    expect(result.pending.at(-60)).toBe(name);
-    expect(result.pending.at(-61)).toBe('20261129150000_growth_gp.sql');
+    expect(result.pending.at(-61)).toBe(name);
+    expect(result.pending.at(-62)).toBe('20261129150000_growth_gp.sql');
     expect(original.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
     expect(result.sqlTests.indexOf('supabase/tests/growth_item_kind.sql')).toBe(result.sqlTests.indexOf('supabase/tests/growth_gp.sql') + 1);
     const runner = readFileSync(new URL('../pricing-migration-local.ps1', import.meta.url), 'utf8').replace(/\r/g, '');
@@ -940,8 +968,8 @@ it('registers billed-below after margin with guarded read-only dispatch', () => 
   it('registers private Growth GP after tree lists with a single additive read seam', () => {
     const name = '20261129150000_growth_gp.sql';
     const result = pricingReleasePreflight(original, source);
-    expect(result.pending.at(-61)).toBe(name);
-    expect(result.pending.at(-62)).toBe('20261129140000_growth_inbox.sql');
+    expect(result.pending.at(-62)).toBe(name);
+    expect(result.pending.at(-63)).toBe('20261129140000_growth_inbox.sql');
     expect(original.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
     expect(result.sqlTests.indexOf('supabase/tests/growth_gp.sql')).toBe(result.sqlTests.indexOf('supabase/tests/growth_inbox.sql') + 1);
     const runner = readFileSync(new URL('../pricing-migration-local.ps1', import.meta.url), 'utf8').replace(/\r/g, '');
@@ -971,8 +999,8 @@ it('registers billed-below after margin with guarded read-only dispatch', () => 
   });
   it('registers Growth inbox after tree lists', () => {
     const result = pricingReleasePreflight(original, source);
-    expect(result.pending.at(-62)).toBe('20261129140000_growth_inbox.sql');
-    expect(result.pending.at(-63)).toBe('20261129130000_growth_tree_lists.sql');
+    expect(result.pending.at(-63)).toBe('20261129140000_growth_inbox.sql');
+    expect(result.pending.at(-64)).toBe('20261129130000_growth_tree_lists.sql');
     expect(result.sqlTests.indexOf('supabase/tests/growth_inbox.sql')).toBe(result.sqlTests.indexOf('supabase/tests/growth_tree_lists.sql') + 1);
     const runner = readFileSync(new URL('../pricing-migration-local.ps1', import.meta.url), 'utf8');
     expect(runner).toContain("$salesNames += '20261129140000_growth_inbox.sql'");
@@ -980,7 +1008,7 @@ it('registers billed-below after margin with guarded read-only dispatch', () => 
   });
   it('registers Growth tree lists after P1b', () => {
     const result = pricingReleasePreflight(original, source);
-    expect(result.pending.at(-63)).toBe('20261129130000_growth_tree_lists.sql');
+    expect(result.pending.at(-64)).toBe('20261129130000_growth_tree_lists.sql');
     expect(result.sqlTests.indexOf('supabase/tests/growth_tree_lists.sql')).toBe(result.sqlTests.indexOf('supabase/tests/growth_p1b.sql') + 1);
     const runner = readFileSync(new URL('../pricing-migration-local.ps1', import.meta.url), 'utf8');
     expect(runner).toContain("$salesNames += '20261129130000_growth_tree_lists.sql'");
@@ -988,7 +1016,7 @@ it('registers billed-below after margin with guarded read-only dispatch', () => 
   });
   it('registers growth P1b after growth read', () => {
     const result = pricingReleasePreflight(original, source);
-    expect(result.pending.at(-64)).toBe('20261129120000_growth_p1b.sql');
+    expect(result.pending.at(-65)).toBe('20261129120000_growth_p1b.sql');
     expect(result.sqlTests.indexOf('supabase/tests/growth_p1b.sql')).toBe(result.sqlTests.indexOf('supabase/tests/growth_read.sql') + 1);
     const runner = readFileSync(new URL('../pricing-migration-local.ps1', import.meta.url), 'utf8');
     expect(runner).toContain("$salesNames += '20261129120000_growth_p1b.sql'");
@@ -996,7 +1024,7 @@ it('registers billed-below after margin with guarded read-only dispatch', () => 
   });
   it('registers growth read after accounts', () => {
     const result = pricingReleasePreflight(original, source);
-    expect(result.pending.at(-65)).toBe('20261129110000_growth_read.sql');
+    expect(result.pending.at(-66)).toBe('20261129110000_growth_read.sql');
     expect(result.sqlTests.indexOf('supabase/tests/growth_read.sql')).toBe(result.sqlTests.indexOf('supabase/tests/accounts_no_territory.sql') + 1);
     const runner = readFileSync(new URL('../pricing-migration-local.ps1', import.meta.url), 'utf8');
     expect(runner).toContain('supabase/tests/growth_read.sql');
@@ -1005,8 +1033,8 @@ it('registers billed-below after margin with guarded read-only dispatch', () => 
   it('registers accounts no territory after visit reasons with rollback coverage', () => {
     const name = '20261129100000_accounts_no_territory.sql';
     const result = pricingReleasePreflight(original, source);
-    expect(result.pending.at(-66)).toBe(name);
-    expect(result.pending.at(-67)).toBe('20261129090000_visit_reasons.sql');
+    expect(result.pending.at(-67)).toBe(name);
+    expect(result.pending.at(-68)).toBe('20261129090000_visit_reasons.sql');
     expect(original.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
     const migration = source.get(name)!;
     expect(migration).toContain('unassignedTerritory');
@@ -1136,6 +1164,7 @@ it('registers billed-below after margin with guarded read-only dispatch', () => 
       '20270117120000_lab_tiers_quarterly.sql',
       '20270117130000_health_per_instrument.sql',
       '20270124100000_errored_voucher_exclusion.sql',
+      '20270131100000_economics_read_deterministic_order.sql',
     ]);
     expect(current.liveCheck.matchedMigrationHashes).toBe(256);
     expect(current.liveCheck.remoteMigrationCount).toBe(256);
@@ -1146,8 +1175,8 @@ it('registers billed-below after margin with guarded read-only dispatch', () => 
   it('registers the isolated company GP model and its guarded gateway read', () => {
     const name = '20261122120000_company_gp_model.sql';
     const result = pricingReleasePreflight(original, source);
-    expect(result.pending.at(-68)).toBe(name);
-    expect(result.pending.at(-69)).toBe('20261122110000_omission_scope.sql');
+    expect(result.pending.at(-69)).toBe(name);
+    expect(result.pending.at(-70)).toBe('20261122110000_omission_scope.sql');
     expect(original.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
     const migration = source.get(name)!;
     const anchor = migration.split('$anchor$')[1];
@@ -1182,8 +1211,8 @@ it('registers billed-below after margin with guarded read-only dispatch', () => 
   it('registers visit reasons after the company GP model and replays its SQL test', () => {
     const name = '20261129090000_visit_reasons.sql';
     const result = pricingReleasePreflight(original, source);
-    expect(result.pending.at(-67)).toBe(name);
-    expect(result.pending.at(-68)).toBe('20261122120000_company_gp_model.sql');
+    expect(result.pending.at(-68)).toBe(name);
+    expect(result.pending.at(-69)).toBe('20261122120000_company_gp_model.sql');
     expect(original.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
     const migration = source.get(name)!;
     expect(migration).toContain('create table private.stockflow_visit_reasons');
@@ -1200,8 +1229,8 @@ it('registers billed-below after margin with guarded read-only dispatch', () => 
   it('registers omission scope after sync domains and patches both live omission predicates', () => {
     const name = '20261122110000_omission_scope.sql';
     const result = pricingReleasePreflight(original, source);
-    expect(result.pending.at(-69)).toBe(name);
-    expect(result.pending.at(-70)).toBe('20261122100000_sync_error_domain.sql');
+    expect(result.pending.at(-70)).toBe(name);
+    expect(result.pending.at(-71)).toBe('20261122100000_sync_error_domain.sql');
     expect(original.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
     const migration = source.get(name)!;
     const anchor = migration.split('$old$')[1];
@@ -1226,7 +1255,7 @@ it('registers billed-below after margin with guarded read-only dispatch', () => 
     const name = '20261122100000_sync_error_domain.sql';
     const result = pricingReleasePreflight(original, source);
     expect(result.pending.indexOf(name)).toBe(result.pending.indexOf('20261122090000_economic_result_pruning.sql') + 1);
-    expect(result.pending.at(-69)).toBe('20261122110000_omission_scope.sql');
+    expect(result.pending.at(-70)).toBe('20261122110000_omission_scope.sql');
     expect(original.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
     const migration = source.get(name)!;
     const importer = source.get('20261007181000_instrument_economic_import_and_rebuild.sql')!;
@@ -1251,8 +1280,8 @@ it('registers billed-below after margin with guarded read-only dispatch', () => 
   it('registers guarded nightly economic result pruning and its replay test', () => {
     const name = '20261122090000_economic_result_pruning.sql';
     const result = pricingReleasePreflight(original, source);
-    expect(result.pending.at(-71)).toBe(name);
-    expect(result.pending.at(-73)).toBe('20261118120000_cron_log_trim.sql');
+    expect(result.pending.at(-72)).toBe(name);
+    expect(result.pending.at(-74)).toBe('20261118120000_cron_log_trim.sql');
     expect(original.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
     const migration = source.get(name)!;
     expect(migration).toContain("pg_try_advisory_xact_lock(hashtextextended('instrument-economics-v1',0))");
@@ -1274,8 +1303,8 @@ it('registers billed-below after margin with guarded read-only dispatch', () => 
   it('registers the cron log trim with a pg_cron guard and a 7 day bound', () => {
     const name = '20261118120000_cron_log_trim.sql';
     const result = pricingReleasePreflight(original, source);
-    expect(result.pending.at(-73)).toBe(name);
-    expect(result.pending.at(-74)).toBe('20261118110000_reconciliation_rounding.sql');
+    expect(result.pending.at(-74)).toBe(name);
+    expect(result.pending.at(-75)).toBe('20261118110000_reconciliation_rounding.sql');
     expect(original.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
     const migration = source.get(name)!;
     expect(migration).toContain("extname='pg_cron'");
@@ -1292,7 +1321,7 @@ it('registers billed-below after margin with guarded read-only dispatch', () => 
     const name = '20261118110000_reconciliation_rounding.sql';
     const result = pricingReleasePreflight(original, source);
     expect(releaseOrder(result).indexOf(name)).toBe(releaseOrder(result).indexOf('20261118100000_deferred_economic_rebuild.sql') + 1);
-    expect(result.pending.at(-74)).toBe(name);
+    expect(result.pending.at(-75)).toBe(name);
     expect(original.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
     expect(result.sqlTests.indexOf('supabase/tests/catalog_current_columns.sql')).toBe(result.sqlTests.indexOf('supabase/tests/deferred_economic_rebuild_concurrency.sql') + 1);
     expect(result.sqlTests.indexOf('supabase/tests/reconciliation_rounding.sql')).toBe(result.sqlTests.indexOf('supabase/tests/catalog_current_columns.sql') + 1);
@@ -1316,7 +1345,7 @@ it('registers billed-below after margin with guarded read-only dispatch', () => 
     const name = '20261118100000_deferred_economic_rebuild.sql';
     const result = pricingReleasePreflight(original, source);
     expect(releaseOrder(result).indexOf(name)).toBe(releaseOrder(result).indexOf('20261118090000_control_null_and_source_time.sql') + 1);
-    expect(result.pending.at(-75)).toBe(name);
+    expect(result.pending.at(-76)).toBe(name);
     expect(original.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
     const index = result.sqlTests.indexOf('supabase/tests/control_null_and_source_time.sql');
     expect(result.sqlTests.slice(index + 1, index + 3)).toEqual([
@@ -1339,7 +1368,7 @@ it('registers billed-below after margin with guarded read-only dispatch', () => 
     const name = '20261118090000_control_null_and_source_time.sql';
     const result = pricingReleasePreflight(original, source);
     expect(releaseOrder(result).indexOf(name)).toBe(releaseOrder(result).indexOf('20261117090000_supplier_prices_safe_delete.sql') + 1);
-    expect(result.pending.at(-76)).toBe(name);
+    expect(result.pending.at(-77)).toBe(name);
     expect(result.sqlTests.indexOf('supabase/tests/control_null_and_source_time.sql')).toBe(result.sqlTests.indexOf('supabase/tests/supplier_prices_safe_delete.sql') + 1);
     expect(original.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
     const migration = source.get(name)!;
@@ -1359,7 +1388,7 @@ it('registers billed-below after margin with guarded read-only dispatch', () => 
     const name = '20261117090000_supplier_prices_safe_delete.sql';
     const result = pricingReleasePreflight(original, source);
     expect(releaseOrder(result).indexOf(name)).toBe(releaseOrder(result).indexOf('20261116170000_prospects_focus_first.sql') + 1);
-    expect(releaseOrder(result).at(-77)).toBe(name);
+    expect(releaseOrder(result).at(-78)).toBe(name);
     expect(result.sqlTests.indexOf('supabase/tests/supplier_prices_safe_delete.sql')).toBe(result.sqlTests.indexOf('supabase/tests/prospects_focus_first.sql') + 1);
     expect(original.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('exact_normalized_match');
     expect(source.get(name)).toContain('delete from private.stockflow_supplier_prices where true;');
@@ -1421,7 +1450,7 @@ it('registers billed-below after margin with guarded read-only dispatch', () => 
   it('registers Recover after the wallet split and replays its SQL immediately after Today', () => {
     const name = '20261116130000_recover_signal.sql';
     const result = pricingReleasePreflight(original, source);
-    expect(result.pending).toHaveLength(76);
+    expect(result.pending).toHaveLength(77);
     expect(result.sqlTests).toHaveLength(109);
     expect(releaseOrder(result).indexOf(name)).toBe(releaseOrder(result).indexOf('20261116120000_wallet_special_tests.sql') + 1);
     expect(result.sqlTests.indexOf('supabase/tests/recover_signal.sql')).toBe(result.sqlTests.indexOf('supabase/tests/today_decisions.sql') + 1);
@@ -1989,8 +2018,9 @@ expect(result.sqlTests).toEqual(['supabase/tests/sales_coverage.sql', 'supabase/
       '20270117120000_lab_tiers_quarterly.sql',
       '20270117130000_health_per_instrument.sql',
       '20270124100000_errored_voucher_exclusion.sql',
+      '20270131100000_economics_read_deterministic_order.sql',
     ]);
-    expect(releaseOrder(result).filter((name) => name !== '20261130175000_voucher_lookup_indexes.sql').slice(-107)).toEqual([
+    expect(releaseOrder(result).filter((name) => name !== '20261130175000_voucher_lookup_indexes.sql').slice(-108)).toEqual([
       '20261030100000_economic_rebuild_containment.sql',
       '20261030101000_sales_coverage.sql',
       '20261030110000_economics_candidate_rebuild.sql',
@@ -2098,6 +2128,7 @@ expect(result.sqlTests).toEqual(['supabase/tests/sales_coverage.sql', 'supabase/
       '20270117120000_lab_tiers_quarterly.sql',
       '20270117130000_health_per_instrument.sql',
       '20270124100000_errored_voucher_exclusion.sql',
+      '20270131100000_economics_read_deterministic_order.sql',
     ]);
     expect(result.deployed.at(-1)?.localFile).toBe('20261117090000_supplier_prices_safe_delete.sql');
     expect(result.deployed).toHaveLength(185);
@@ -2107,7 +2138,7 @@ expect(result.sqlTests).toEqual(['supabase/tests/sales_coverage.sql', 'supabase/
       '20260830071657_create_stockflow_member_allowlist.sql',
     ]);
     expect(names.indexOf('20260902113000_equipment_installations.sql')).toBeLessThan(names.indexOf('20260902080651_harden_business_history.sql'));
-    expect(releaseOrder(result).slice(-90, -4).join(' ')).not.toMatch(/archive|reset|rotate/);
+    expect(releaseOrder(result).slice(-91, -5).join(' ')).not.toMatch(/archive|reset|rotate/);
     expect(result.releaseReady).toBe(false);
     expect(result.liveHistoryRechecked).toBe(false);
   });
@@ -2191,8 +2222,9 @@ expect(result.sqlTests).toEqual(['supabase/tests/sales_coverage.sql', 'supabase/
       '20270117120000_lab_tiers_quarterly.sql',
       '20270117130000_health_per_instrument.sql',
       '20270124100000_errored_voucher_exclusion.sql',
+      '20270131100000_economics_read_deterministic_order.sql',
     ]);
-    expect(releaseOrder(result).filter((name) => name !== '20261130175000_voucher_lookup_indexes.sql').slice(-108)).toEqual([
+    expect(releaseOrder(result).filter((name) => name !== '20261130175000_voucher_lookup_indexes.sql').slice(-109)).toEqual([
       '20261030091000_instrument_register_read.sql',
       '20261030100000_economic_rebuild_containment.sql',
       '20261030101000_sales_coverage.sql',
@@ -2301,6 +2333,7 @@ expect(result.sqlTests).toEqual(['supabase/tests/sales_coverage.sql', 'supabase/
       '20270117120000_lab_tiers_quarterly.sql',
       '20270117130000_health_per_instrument.sql',
       '20270124100000_errored_voucher_exclusion.sql',
+      '20270131100000_economics_read_deterministic_order.sql',
     ]);
   });
   it('rejects changed SQL including changes inside literals', () => {
