@@ -3,7 +3,6 @@ import fontkit from '@pdf-lib/fontkit';
 import type { PoPdfContent } from './po-pdf-content';
 
 const FOOTER_RESERVE = 44;
-const SIGNATURE_HEIGHT = 96;
 
 // The origin is the top left; SVG coordinates run downwards inside the path.
 function roundedRect(page: PDFPage, x: number, y: number, w: number, h: number, r: number,
@@ -203,9 +202,9 @@ export async function renderPoPdf(content: PoPdfContent, fontBytes: Uint8Array |
     y -= 14;
   }
   const instructions = content.instructions.flatMap((value, index) => wrap(`${index + 1}. ${value}`, 9, usable - 24));
-  const signatureLines = wrap(content.signature, 9.5, 190);
+  const signatureLines = wrap(content.signatureNote, 9.5, usable);
   const signatureExtra = (signatureLines.length - 1) * 14;
-  const signatureHeight = SIGNATURE_HEIGHT + signatureExtra;
+  const signatureHeight = 24 + signatureExtra;
   const contentBottom = margin + FOOTER_RESERVE;
   const continuationTop = height - margin - Math.max(30,
     wrap(`Purchase order · ${content.poNumber}`, 10, usable - 24, bold).length * 14 + 16) - 14;
@@ -240,13 +239,10 @@ export async function renderPoPdf(content: PoPdfContent, fontBytes: Uint8Array |
     newPage();
   } while (instructionOffset < instructions.length);
 
-  // In PDF coordinates the lower of these positions leaves the signature low on the page,
+  // In PDF coordinates the lower of these positions leaves the note low on the page,
   // while preserving at least 24 pt below the instructions panel.
   const signatureTop = Math.min(140 + signatureExtra, y - 24);
-  signatureLines.forEach((value, i) => text(value, width - margin - 190, signatureTop - i * 14, 9.5, font, body));
-  const signatureRule = signatureTop - signatureExtra - 50;
-  rule(signatureRule, width - margin - 190, width - margin, forest, 1.5);
-  text('Authorised signatory', width - margin - 190, signatureRule - 16, 8.5, font, muted);
+  signatureLines.forEach((value, i) => text(value, margin + 2, signatureTop - i * 14, 9.5, font, muted));
   const footer = content.footer || 'Computer-generated purchase order';
   const brandedFooter = /StockFlow/i.test(footer) ? footer : `${footer} · StockFlow`;
   const pages = doc.getPages();

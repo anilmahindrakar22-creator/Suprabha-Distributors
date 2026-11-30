@@ -38,7 +38,7 @@ describe('buildPoPdfContent', () => {
     expect(content.logo).toBe(logo);
     expect(content.gstNote).toBe('Rates are exclusive of GST; GST as applicable.');
     expect(content.footer).toBe('Computer-generated purchase order · PO/26-27/0001');
-    expect(content.signature).toBe('For Suprabha Distributors');
+    expect(content.signatureNote).toBe('This is a computer-generated purchase order and does not need a signature.');
     expect(buildPoPdfContent(basePo(managementLines), null, null).logo).toBeNull();
     expect(buildPoPdfContent(basePo(managementLines), null)).not.toHaveProperty('amountInWords');
   });

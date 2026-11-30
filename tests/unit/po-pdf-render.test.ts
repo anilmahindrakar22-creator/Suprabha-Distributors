@@ -84,8 +84,8 @@ describe('renderPoPdf', { timeout: 30_000 }, () => {
     expect(doc.getPageCount()).toBeGreaterThan(1);
     const texts = pageTexts(doc);
     expect(texts.join('\n')).toContain('Term 5:');
-    expect(texts.at(-1)).toContain('Authorised signatory');
-    texts.slice(0, -1).forEach(text => expect(text).not.toContain('Authorised signatory'));
+    expect(texts.at(-1)).toContain('This is a computer-generated purchase order and does not need a signature.');
+    texts.slice(0, -1).forEach(text => expect(text).not.toContain('This is a computer-generated purchase order and does not need a signature.'));
   });
 
   it('splits a single very tall row and long instructions safely', async () => {
@@ -96,7 +96,7 @@ describe('renderPoPdf', { timeout: 30_000 }, () => {
     const tablePages = texts.filter(text => text.includes('Long item'));
     expect(tablePages.length).toBeGreaterThan(1);
     tablePages.forEach(text => expect(text).toMatch(/Items(?: \(continued\))?\n/));
-    expect(texts.at(-1)).toContain('Authorised signatory');
+    expect(texts.at(-1)).toContain('This is a computer-generated purchase order and does not need a signature.');
   });
   it('renders management prices with the PO title on one page', async () => {
     const doc = await render('management');
@@ -130,21 +130,21 @@ describe('renderPoPdf', { timeout: 30_000 }, () => {
     }, { logo: { type: 'image/png', bytes: readFileSync('tests/fixtures/po-logo.png') }, terms: ['Payment within 30 days of invoice.'] });
     expect(doc.getPageCount()).toBe(1);
     expect(pageTexts(doc)[0]).toContain('2. Payment within 30 days of invoice.');
-    expect(pageTexts(doc)[0]).toContain('Authorised signatory');
+    expect(pageTexts(doc)[0]).toContain('This is a computer-generated purchase order and does not need a signature.');
   });
-  it('keeps five long terms after 25 items with the signature on the final instructions page', async () => {
+  it('keeps five long terms after 25 items with the note on the final instructions page', async () => {
     const order = { ...po, lines: Array.from({ length: 25 }, (_, index) => ({ ...po.lines[0], itemKey: String(index), itemName: `Reagent ${index}` })) };
     const terms = Array.from({ length: 5 }, (_, index) => `Term ${index + 1}: ${'Deliver carefully and confirm the schedule. '.repeat(8)}`);
     const doc = await render('25 lines and 5 long terms', order, null, { logo: null, terms });
     // Each priced row is 48 pt: 7 fit on the first page, 10 on each continuation.
-    // The intact instructions panel needs one further page and shares it with the signature.
+    // The intact instructions panel needs one further page and shares it with the note.
     const expectedPages = 1 + Math.ceil((25 - 7) / 10) + 1;
     expect(doc.getPageCount()).toBe(expectedPages);
     const texts = pageTexts(doc);
     expect(texts.at(-1)).toContain('Instructions');
     expect(texts.at(-1)).toContain('Term 5:');
-    expect(texts.at(-1)).toContain('Authorised signatory');
-    texts.slice(0, -1).forEach(text => expect(text).not.toContain('Authorised signatory'));
+    expect(texts.at(-1)).toContain('This is a computer-generated purchase order and does not need a signature.');
+    texts.slice(0, -1).forEach(text => expect(text).not.toContain('This is a computer-generated purchase order and does not need a signature.'));
   });
   it('replaces unsupported emoji and Devanagari without throwing', async () => {
     await render('unsupported characters', { ...po, lines: [{ ...po.lines[0], itemName: 'Reagent 🧪 नमस्ते' }] });
