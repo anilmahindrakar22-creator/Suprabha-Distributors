@@ -1886,6 +1886,13 @@
                            "remoteVersion":  null,
                            "remoteSha256":  null,
                            "status":  "not_deployed"
+                       },
+                       {
+                           "localFile":  "20270131130000_opportunity_outcomes_ist_date.sql",
+                           "localSha256":  "9ef2328eb4082206ad68209ed01caf84e21549629d0f5d33cdf60ea8fa81d8c2",
+                           "remoteVersion":  null,
+                           "remoteSha256":  null,
+                           "status":  "not_deployed"
                        }
                    ],
     "liveCheck":  {
