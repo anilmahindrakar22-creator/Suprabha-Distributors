@@ -12,7 +12,7 @@ const fixture: AccountsResponse = {
   classPolicy: { aMinPaise: '20000000', bMinPaise: '7500000' },
 };
 type Command = Record<string, unknown>;
-async function mockAccounts(page: Page, options: { location?: AccountRow['location']; actorEmail?: string; canSeeStyle?: boolean; canAssign?: boolean; canEraseContacts?: boolean; canSeePowerMap?: boolean; powerAlerts?: AccountRow['powerAlerts']; lastVisit?: AccountRow['lastVisit']; emptyMine?: boolean; status?: number; networkOnce?: boolean; paginate?: boolean; classes?: boolean; appContacts?: AccountRow['appContacts']; duplicatePhone?: boolean } = {}) {
+async function mockAccounts(page: Page, options: { location?: AccountRow['location']; actorEmail?: string; canSeeStyle?: boolean; canSeeProspects?: boolean; canAssign?: boolean; canEraseContacts?: boolean; canSeePowerMap?: boolean; powerAlerts?: AccountRow['powerAlerts']; lastVisit?: AccountRow['lastVisit']; emptyMine?: boolean; status?: number; networkOnce?: boolean; paginate?: boolean; classes?: boolean; appContacts?: AccountRow['appContacts']; duplicatePhone?: boolean } = {}) {
   const gets: string[] = [];
   const posts: Command[] = [];
   const territories = [...fixture.territories];
@@ -24,13 +24,13 @@ async function mockAccounts(page: Page, options: { location?: AccountRow['locati
       if (options.networkOnce && posts.length === 1) { await route.abort('failed'); return; }
       if (options.status) { await route.fulfill({ status: options.status, json: { error: 'Account changed' } }); return; }
       if (body.action === 'create_territory') territories.push({ id: '55555555-5555-4555-8555-555555555555', name: String(body.name) });
-      await route.fulfill({ json: { ok: true, ...(body.action === 'log_visit' ? { visitId } : {}), duplicatePhone: options.duplicatePhone ?? false } });
+      await route.fulfill({ json: { ok: true, ...(body.action === 'log_visit' ? { visitId } : {}), ...(body.action === 'record_lab_size' ? { reportId: '19200000-0000-4000-8000-000000000002' } : {}), duplicatePhone: options.duplicatePhone ?? false } });
     } else {
       gets.push(route.request().url());
       const query = new URL(route.request().url()).searchParams;
       const classRows: AccountRow[] = (['A', 'B', 'below_b', 'not_available', 'not_linked'] as const).map((state, index) => ({ ...base, id: `class-${index}`, name: `Class ${state} Lab`, class: { ...base.class, state, monthlyPaise: index < 3 ? ['21000000', '7500000', '5000000'][index] : null } }));
       const accounts = options.classes ? classRows.filter(row => !query.get('class') || row.class.state === query.get('class')) : options.emptyMine && query.get('scope') === 'mine' ? [] : options.paginate ? [fixture.accounts[Number(query.get('page')) - 1]] : fixture.accounts;
-      await route.fulfill({ json: { ...fixture, actorEmail: options.actorEmail ?? fixture.actorEmail, accounts: accounts.map(row => ({ ...row, ...(row.id === customerId && options.location ? { location: options.location } : {}), canSeeStyle: options.canSeeStyle ?? false, appContacts: row.id === customerId ? options.appContacts ?? [] : [], ...(row.id === customerId && options.powerAlerts ? { powerAlerts: options.powerAlerts } : {}), ...(row.id === customerId && options.lastVisit ? { lastVisit: options.lastVisit } : {}) })), territories, canAssign: options.canAssign ?? false, canEraseContacts: options.canEraseContacts ?? false, canSeePowerMap: options.canSeePowerMap ?? false, page: { page: Number(query.get('page')), pageSize: options.paginate ? 1 : 50, total: options.paginate ? 3 : accounts.length } } });
+      await route.fulfill({ json: { ...fixture, actorEmail: options.actorEmail ?? fixture.actorEmail, accounts: accounts.map(row => ({ ...row, ...(row.id === customerId && options.location ? { location: options.location } : {}), canSeeStyle: options.canSeeStyle ?? false, appContacts: row.id === customerId ? options.appContacts ?? [] : [], ...(row.id === customerId && options.powerAlerts ? { powerAlerts: options.powerAlerts } : {}), ...(row.id === customerId && options.lastVisit ? { lastVisit: options.lastVisit } : {}) })), territories, canSeeProspects: options.canSeeProspects ?? false, canAssign: options.canAssign ?? false, canEraseContacts: options.canEraseContacts ?? false, canSeePowerMap: options.canSeePowerMap ?? false, page: { page: Number(query.get('page')), pageSize: options.paginate ? 1 : 50, total: options.paginate ? 3 : accounts.length } } });
     }
   });
   await page.goto('/?view=accounts');
@@ -39,6 +39,71 @@ async function mockAccounts(page: Page, options: { location?: AccountRow['locati
   return { gets, posts };
 }
 const firstCard = (page: Page) => page.getByRole('list', { name: 'Accounts' }).getByRole('listitem').first();
+const emptyLabSheet = { customerId, name: 'Care Lab', town: 'Pune', labAccess: true, labSize: null, decisionMaker: { label: 'No decider known', canAddContact: true }, actions: { pin: 'place', orderCustomerId: customerId, call: null } };
+
+test('Lab size is visible and saves from an account without a location', async ({ page }) => {
+  await page.route('**/api/customer-map?customer=*', async route => {
+    expect(new URL(route.request().url()).searchParams.get('customer')).toBe(customerId);
+    await route.fulfill({ json: emptyLabSheet });
+  });
+  const { posts } = await mockAccounts(page, { canSeeProspects: true });
+  const card = firstCard(page);
+  const opener = card.getByRole('button', { name: `Lab size for Care Lab (${customerId})`, exact: true });
+  await expect(opener).toBeVisible();
+  await expect(opener).toHaveText('Lab size');
+  await expect(opener).toHaveAttribute('aria-expanded', 'false');
+  await opener.click();
+  await expect(opener).toHaveAttribute('aria-expanded', 'true');
+  const form = card.getByRole('form', { name: 'Lab size', exact: true });
+  await form.getByLabel('Tests per day', { exact: true }).fill('40');
+  await expect(form.getByRole('radio', { name: 'Lab said', exact: true })).toBeChecked();
+  await form.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('status')).toHaveText('Lab size saved.');
+  expect(posts).toHaveLength(1);
+  expect(posts[0]).toMatchObject({ action: 'record_lab_size', customerId, testsPerDay: 40, basis: 'lab_said', idempotencyKey: expect.any(String) });
+  expect(posts[0].idempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
+  await expect(form).toHaveCount(0);
+});
+
+test('Lab size is hidden without prospect access', async ({ page }) => {
+  await mockAccounts(page, { canSeeProspects: false });
+  await expect(page.getByRole('button', { name: /^Lab size for / })).toHaveCount(0);
+});
+
+test('Lab size load error offers Retry and Cancel and Retry loads the form', async ({ page }) => {
+  let reads = 0;
+  await page.route('**/api/customer-map?customer=*', async route => {
+    reads++;
+    await route.fulfill(reads === 1 ? { status: 500, json: { error: 'Unavailable' } } : { json: emptyLabSheet });
+  });
+  await mockAccounts(page, { canSeeProspects: true });
+  const card = firstCard(page);
+  await card.getByRole('button', { name: /^Lab size for / }).click();
+  const alert = card.getByRole('alert');
+  await expect(alert).toContainText('Lab size could not be loaded.');
+  await expect(alert.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible();
+  await alert.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(card.getByRole('form', { name: 'Lab size', exact: true })).toBeVisible();
+  await expect(alert).toHaveCount(0);
+  expect(reads).toBe(2);
+});
+
+test('Lab size card actions wrap at 375px without horizontal scrolling', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.route('**/api/customer-map?customer=*', route => route.fulfill({ json: emptyLabSheet }));
+  await mockAccounts(page, { canSeeProspects: true, canAssign: true });
+  const card = firstCard(page);
+  const actions = card.getByRole('button', { name: /^Lab size for / }).locator('..');
+  await expect(actions.getByRole('button')).toHaveText(['Log visit', 'Location', 'Add contact', 'Lab size', 'Owner']);
+  const tops = await actions.getByRole('button').evaluateAll(elements => elements.map(el => el.getBoundingClientRect().top));
+  expect(new Set(tops).size).toBeGreaterThan(1);
+  expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  await card.getByRole('button', { name: /^Lab size for / }).click();
+  await expect(card.getByRole('form', { name: 'Lab size', exact: true })).toBeVisible();
+  expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+});
 const appContact: AccountRow['appContacts'][number] = { id: '66666666-6666-4666-8666-666666666666', name: 'App buyer', businessRole: 'Purchase', phone: '+91 98765 43210', email: 'buyer@example.test', addedBy: 'sales@example.test', version: 3, canEdit: true };
 const powerContacts: AccountRow['appContacts'] = [
   { ...appContact, name: 'Asha', canEdit: false, lastMetOn: '2026-10-03', assessment: { decisionRole: 'decision_maker', stance: 'sceptical', influence: 'high', sharesInsideInfo: false, reason: 'Chose competitor', recordedAt: '2026-10-14', actor: 'manager@example.test' } },
@@ -435,7 +500,7 @@ test('sales response without Power Map contact keys hides all Power Map UI', asy
 });
 
 test('visit contacts are available to sales and send two met ids with last visit names', async ({ page }) => {
-  const appContacts = powerContacts.map(({ assessment, lastMetOn, ...contact }) => contact);
+  const appContacts = powerContacts.map(({ assessment: _assessment, lastMetOn: _lastMetOn, ...contact }) => contact);
   const { posts } = await mockAccounts(page, { appContacts, lastVisit: { id: visitId, visitedOn: '2026-10-03', outcome: 'met', visitedBy: 'sales@example.test', note: null, metContacts: appContacts.map(({ id, name }) => ({ id, name })) } });
   await expect(firstCard(page).getByText(/Last visit 3 Oct · Met · with Asha, Ravi/)).toBeVisible();
   await firstCard(page).getByRole('button', { name: 'Log visit for Care Lab', exact: false }).click();

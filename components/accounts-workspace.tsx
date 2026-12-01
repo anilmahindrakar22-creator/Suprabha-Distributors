@@ -1,7 +1,9 @@
 'use client';
 
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useId, useRef, useState, type ReactNode, type SubmitEvent } from 'react';
-import { Link2 } from 'lucide-react';
+import { FlaskConical, Link2 } from 'lucide-react';
+import { LabSizeEditor } from '@/components/lab-size-editor';
+import { parseCustomerSheet, readCustomerMap, type CustomerSheetData } from '@/lib/customer-map';
 import { NewVisitCustomer } from '@/components/new-visit-customer';
 import { Briefcase, Calculator, Check, Coffee, Crown, FileSearch, Gavel, Handshake, Heart, Hourglass, ListChecks, Megaphone, MessageCircleQuestionMark, Snail, Timer, Users, Zap } from 'lucide-react';
 import { ArrowLeft, Ban, CalendarCheck, CalendarClock, CalendarPlus, CalendarX, ChevronDown, CircleAlert, CircleCheck, CircleQuestionMark, ClipboardList, Ellipsis, FileClock, Info, Lightbulb, Mail, MapIcon, MapPin, MapPinOff, Network, Pencil, Phone, ShieldX, Signal, SkipForward, ThumbsUp, Trash2, TriangleAlert, User, UserCog, UserPlus, Wand } from 'lucide-react';
@@ -21,7 +23,7 @@ const MyActions = lazy(() => import('./my-actions').then(module => ({ default: m
 const CustomerMap = lazy(() => import('./customer-map').then(module => ({ default: module.CustomerMap })).catch(reloadOnStaleChunk));
 const ProspectsView = lazy(() => import('./prospects-view').then(module => ({ default: module.ProspectsView })).catch(reloadOnStaleChunk));
 const PowerMapInfluence = lazy(() => import('./power-map-influence').then(module => ({ default: module.PowerMapInfluence })).catch(reloadOnStaleChunk));
-type FormKind = 'visit' | 'location' | 'owner';
+type FormKind = 'visit' | 'location' | 'owner' | 'lab';
 const inputClass = 'min-h-11 w-full min-w-0 max-w-full rounded-xl border border-sf-line bg-sf-soft-0 px-3 text-sm text-sf-body outline-none focus:border-sf-mint';
 const buttonClass = 'min-h-11 rounded-xl border border-sf-line px-3 text-sm font-bold text-sf-body disabled:opacity-50';
 const primaryClass = 'min-h-11 rounded-xl bg-sf-ink-hover px-4 text-sm font-bold text-sf-soft disabled:opacity-50';
@@ -620,9 +622,9 @@ export function AccountsWorkspace({ defaultMode = 'mine', initialView, initialCu
       {!loading && !data.accounts.length ? <div className="rounded-xl border border-sf-line-soft bg-sf-soft-0 p-4 text-sm text-sf-body"><p>{mode === 'mine' ? 'No accounts are assigned to you yet.' : 'No accounts match.'}</p>{mode === 'mine' ? <button type="button" className={`${buttonClass} mt-3`} onClick={() => changeMode('all')}>Show all accounts</button> : null}</div> : null}
       <ul aria-label="Accounts" className="space-y-3">{data.accounts.filter(row => !ratingFocus || ratingFocus.accountId === row.id).map(row => <li key={row.id} ref={element => { if (element) cards.current.set(row.id, element); else cards.current.delete(row.id); }} className="min-w-0 rounded-xl border border-sf-line-soft bg-sf-soft-0 p-4">
         <div hidden={!!visitPrompts[row.id]?.contacts.length}>
-        <AccountDetails row={row} mode={mode} today={data.today} ratingContactId={ratingFocus?.accountId === row.id ? ratingFocus.contactId : undefined} onRatingFocus={contactId => focusRating(row.id, contactId)} actorEmail={data.actorEmail} canSeePowerMap={data.canSeePowerMap} canEraseContacts={data.canEraseContacts} busy={busy} onBusy={setBusy} onConflict={conflict} onSaved={async (duplicatePhone, erased) => { setNotice(erased ? 'Erased contact.' : duplicatePhone ? 'Saved. This phone is already on the account.' : 'Saved.'); await load(); }} renderActions={addContact => <div className="mt-3 flex flex-wrap gap-2">{(['visit', 'location'] as FormKind[]).filter(kind => kind !== 'location' || data.canAssign || row.location?.precision !== 'pin').map(kind => <button key={kind} type="button" disabled={busy} aria-label={`${kind === 'visit' ? 'Log visit' : 'Location'} for ${row.name} (${row.id})`} aria-expanded={open?.id === row.id && open.kind === kind} onClick={event => { origin.current = event.currentTarget; setNotice(''); setOpen({ id: row.id, kind }); }} className={kind === 'visit' ? `inline-flex w-full items-center justify-center gap-2 sm:w-auto ${primaryClass}` : actionClass}>{kind === 'visit' ? <CalendarCheck aria-hidden="true" size={18} className="shrink-0" /> : <MapPin aria-hidden="true" size={18} className="shrink-0" />}{kind === 'visit' ? 'Log visit' : 'Location'}</button>)}{addContact}{data.canAssign ? <button type="button" disabled={busy} aria-label={`Owner for ${row.name} (${row.id})`} aria-expanded={open?.id === row.id && open.kind === 'owner'} onClick={event => { origin.current = event.currentTarget; setNotice(''); setOpen({ id: row.id, kind: 'owner' }); }} className={actionClass}><UserCog aria-hidden="true" size={18} className="shrink-0" />Owner</button> : null}</div>} />
+        <AccountDetails row={row} mode={mode} today={data.today} ratingContactId={ratingFocus?.accountId === row.id ? ratingFocus.contactId : undefined} onRatingFocus={contactId => focusRating(row.id, contactId)} actorEmail={data.actorEmail} canSeePowerMap={data.canSeePowerMap} canEraseContacts={data.canEraseContacts} busy={busy} onBusy={setBusy} onConflict={conflict} onSaved={async (duplicatePhone, erased) => { setNotice(erased ? 'Erased contact.' : duplicatePhone ? 'Saved. This phone is already on the account.' : 'Saved.'); await load(); }} renderActions={addContact => <div className="mt-3 flex flex-wrap gap-2">{(['visit', 'location'] as FormKind[]).filter(kind => kind !== 'location' || data.canAssign || row.location?.precision !== 'pin').map(kind => <button key={kind} type="button" disabled={busy} aria-label={`${kind === 'visit' ? 'Log visit' : 'Location'} for ${row.name} (${row.id})`} aria-expanded={open?.id === row.id && open.kind === kind} onClick={event => { origin.current = event.currentTarget; setNotice(''); setOpen({ id: row.id, kind }); }} className={kind === 'visit' ? `inline-flex w-full items-center justify-center gap-2 sm:w-auto ${primaryClass}` : actionClass}>{kind === 'visit' ? <CalendarCheck aria-hidden="true" size={18} className="shrink-0" /> : <MapPin aria-hidden="true" size={18} className="shrink-0" />}{kind === 'visit' ? 'Log visit' : 'Location'}</button>)}{addContact}{data.canSeeProspects ? <button type="button" disabled={busy} aria-label={`Lab size for ${row.name} (${row.id})`} aria-expanded={open?.id === row.id && open.kind === 'lab'} onClick={event => { origin.current = event.currentTarget; setNotice(''); setOpen({ id: row.id, kind: 'lab' }); }} className={actionClass}><FlaskConical aria-hidden="true" size={18} className="shrink-0" />Lab size</button> : null}{data.canAssign ? <button type="button" disabled={busy} aria-label={`Owner for ${row.name} (${row.id})`} aria-expanded={open?.id === row.id && open.kind === 'owner'} onClick={event => { origin.current = event.currentTarget; setNotice(''); setOpen({ id: row.id, kind: 'owner' }); }} className={actionClass}><UserCog aria-hidden="true" size={18} className="shrink-0" />Owner</button> : null}</div>} />
         </div>
-        {open?.id === row.id && !ratingFocus ? <AccountForm key={`${row.id}-${open.kind}`} row={row} kind={open.kind} data={data} onCancel={cancel} onSaved={saved} onConflict={conflict} onBusy={setBusy} onVisitLogged={(visitId, contactIds) => {
+        {open?.id === row.id && !ratingFocus ? open.kind === 'lab' ? <AccountLabSize key={row.id} row={row} financial={data.canAssign} onCancel={cancel} onSaved={() => { setOpen(null); setNotice('Lab size saved.'); }} /> : <AccountForm key={`${row.id}-${open.kind}`} row={row} kind={open.kind} data={data} onCancel={cancel} onSaved={saved} onConflict={conflict} onBusy={setBusy} onVisitLogged={(visitId, contactIds) => {
           const contacts = row.appContacts.filter(contact => contactIds.includes(contact.id));
           setOpen(null);
           if (!contacts.length) return;
@@ -650,8 +652,27 @@ export function AccountsWorkspace({ defaultMode = 'mine', initialView, initialCu
   </section></div>;
 }
 
+function AccountLabSize({ row, financial, onCancel, onSaved }: {
+  row: AccountRow; financial: boolean; onCancel: () => void; onSaved: () => void;
+}) {
+  const [sheet, setSheet] = useState<CustomerSheetData | null>(null);
+  const [error, setError] = useState(false);
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    void readCustomerMap(`/api/customer-map?customer=${encodeURIComponent(row.id)}`, parseCustomerSheet, controller.signal).then(value => {
+      if (value.customerId !== row.id) throw new Error('Unexpected customer');
+      if (!controller.signal.aborted) setSheet(value);
+    }).catch(() => { if (!controller.signal.aborted) setError(true); });
+    return () => controller.abort();
+  }, [row.id, revision]);
+  return <div className="mt-4 space-y-3 border-t border-sf-line-soft pt-4">
+    {error ? <div role="alert" className="space-y-2"><p>Lab size could not be loaded.</p><div className="flex flex-wrap gap-2"><button type="button" className={buttonClass} onClick={() => { setError(false); setRevision(n => n + 1); }}>Retry</button><button type="button" className={buttonClass} onClick={onCancel}>Cancel</button></div></div> : sheet ? <LabSizeEditor customerId={row.id} labSize={sheet.labSize} financial={financial} startEditing onCancel={onCancel} onSaved={onSaved} /> : <p>Loading lab size…</p>}
+  </div>;
+}
+
 function AccountForm({ row, kind, data, onCancel, onSaved, onConflict, onBusy, onVisitLogged }: {
-  row: AccountRow; kind: FormKind; data: AccountsResponse; onCancel: () => void;
+  row: AccountRow; kind: Exclude<FormKind, 'lab'>; data: AccountsResponse; onCancel: () => void;
   onSaved: (keepOpen: boolean) => Promise<AccountsResponse | null>; onConflict: () => Promise<void>; onBusy: (value: boolean) => void;
   onVisitLogged: (visitId: string, contactIds: string[]) => void;
 }) {
