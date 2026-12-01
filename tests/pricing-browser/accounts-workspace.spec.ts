@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { AccountRow, AccountsResponse } from '../../lib/account-types';
+import type { GrowthAccount } from '../../lib/growth-account';
 
 const customerId = '11111111-1111-4111-8111-111111111111';
 const territoryId = '22222222-2222-4222-8222-222222222222';
@@ -40,6 +41,116 @@ async function mockAccounts(page: Page, options: { location?: AccountRow['locati
 }
 const firstCard = (page: Page) => page.getByRole('list', { name: 'Accounts' }).getByRole('listitem').first();
 const emptyLabSheet = { customerId, name: 'Care Lab', town: 'Pune', labAccess: true, labSize: null, decisionMaker: { label: 'No decider known', canAddContact: true }, actions: { pin: 'place', orderCustomerId: customerId, call: null } };
+
+const growthFixture: GrowthAccount = {
+  linked: true,
+  window: { from: '2025-11-01', to: '2026-10-31' },
+  months: ['2025-11', '2025-12', '2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10'],
+  monthsPaise: [0, -10000, 100000, 200000, 300000, 400000, 500000, 100000, 400000, 300000, 200000, 100000],
+  previousNinetyPaise: 1000000, lastNinetyPaise: 600000,
+  falling: [{ itemKey: 'reagent', itemName: 'Reagent', previousNinetyPaise: 800000, lastNinetyPaise: 300000 }],
+  growing: [{ itemKey: 'tips', itemName: 'Pipette tips', previousNinetyPaise: 200000, lastNinetyPaise: 300000 }],
+  dataThrough: '2026-10-31',
+};
+const growthHeadline = 'Last 90 days ₹6,000 · previous 90 ₹10,000';
+const growthFooter = 'Consumables only: Tally sales, returns and credit notes, latest revisions. Last 90 days vs the 90 before. Data through 31 Oct 2026.';
+
+test('Growth loads only on opening and shows consumables trend, falling before growing and freshness', async ({ page }) => {
+  let reads = 0;
+  await page.route('**/api/growth/account?customer=*', async route => {
+    reads++;
+    expect(new URL(route.request().url()).searchParams.get('customer')).toBe(customerId);
+    await route.fulfill({ json: growthFixture });
+  });
+  await mockAccounts(page, { canAssign: true, canSeeProspects: true });
+  const card = firstCard(page);
+  const opener = card.getByRole('button', { name: `Growth for Care Lab (${customerId})`, exact: true });
+  await expect(opener).toBeVisible();
+  await expect(opener).toHaveText('Growth');
+  await expect(opener).toHaveAttribute('aria-expanded', 'false');
+  expect(reads).toBe(0);
+  await opener.click();
+  await expect(opener).toHaveAttribute('aria-expanded', 'true');
+  await expect(card.getByText(growthHeadline, { exact: true })).toBeVisible();
+  await expect(card.getByText('−40%', { exact: true }).locator('..')).toHaveClass(/text-sf-danger/);
+  const bars = card.getByRole('group', { name: 'Consumables sales by month' }).getByRole('img');
+  await expect(bars).toHaveCount(12);
+  await expect(bars.first()).toHaveAttribute('aria-label', 'Nov 2025: ₹0');
+  await expect(bars.first()).toHaveAttribute('title', 'Nov 2025: ₹0');
+  await expect(bars.last()).toHaveAttribute('aria-label', 'Oct 2026: ₹1,000');
+  expect(await bars.evaluateAll(elements => elements.map(el => el.getBoundingClientRect().height))).toEqual([2, 2, 8, 16, 24, 32, 40, 8, 32, 24, 16, 8]);
+  await expect(card.getByText('Nov 2025', { exact: true })).toBeVisible();
+  await expect(card.getByText('Oct 2026', { exact: true })).toBeVisible();
+  await expect(card.getByRole('region', { name: 'Growth for Care Lab', exact: true }).getByRole('heading', { level: 3 })).toHaveText(['Falling', 'Growing']);
+  await expect(card.getByText('Reagent · ₹8,000 → ₹3,000', { exact: true }).locator('..')).toHaveText('Reagent · ₹8,000 → ₹3,000 −₹5,000');
+  await expect(card.getByText('−₹5,000', { exact: true })).toHaveClass(/text-sf-danger/);
+  await expect(card.getByText('Pipette tips · ₹2,000 → ₹3,000', { exact: true }).locator('..')).toHaveText('Pipette tips · ₹2,000 → ₹3,000 +₹1,000');
+  await expect(card.getByText('+₹1,000', { exact: true })).toHaveClass(/text-sf-success/);
+  await expect(card.getByText(growthFooter, { exact: true })).toBeVisible();
+  expect(reads).toBe(1);
+  await card.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(opener).toHaveAttribute('aria-expanded', 'false');
+  await expect(opener).toBeFocused();
+  await expect(card.getByText(growthHeadline, { exact: true })).toHaveCount(0);
+});
+
+test('Growth is hidden from sales users', async ({ page }) => {
+  await mockAccounts(page, { canAssign: false });
+  await expect(page.getByRole('button', { name: /^Growth for / })).toHaveCount(0);
+});
+
+test('Growth rounds nonzero changes below one percent without showing zero percent', async ({ page }) => {
+  await page.route('**/api/growth/account?customer=*', route => route.fulfill({ json: { ...growthFixture, previousNinetyPaise: 100000, lastNinetyPaise: 99800 } }));
+  await mockAccounts(page, { canAssign: true });
+  const card = firstCard(page);
+  await card.getByRole('button', { name: /^Growth for / }).click();
+  await expect(card.getByText('−<1%', { exact: true }).locator('..')).toHaveClass(/text-sf-danger/);
+  await expect(card.getByText('−0%', { exact: true })).toHaveCount(0);
+});
+
+test('Growth without linked sales opens the existing Link to Tally view', async ({ page }) => {
+  await page.route('**/api/growth/account?customer=*', route => route.fulfill({ json: { ...growthFixture, linked: false } }));
+  await mockAccounts(page, { canAssign: true });
+  const card = firstCard(page);
+  await card.getByRole('button', { name: /^Growth for / }).click();
+  await expect(card.getByText('No Tally sales linked to this account yet.', { exact: true })).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Close', exact: true })).toBeVisible();
+  await card.getByRole('button', { name: 'Link to Tally', exact: true }).click();
+  await expect(page.getByRole('list', { name: 'Accounts', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Link to Tally', exact: true })).toHaveCount(0);
+});
+
+for (const failure of ['server', 'parse'] as const) {
+  test(`Growth ${failure} error offers Close and Retry, then loads data`, async ({ page }) => {
+    let reads = 0;
+    await page.route('**/api/growth/account?customer=*', async route => {
+      reads++;
+      await route.fulfill(reads > 1 ? { json: growthFixture } : failure === 'server' ? { status: 500, json: { error: 'Unavailable' } } : { json: { ...growthFixture, months: [] } });
+    });
+    await mockAccounts(page, { canAssign: true });
+    const card = firstCard(page);
+    await card.getByRole('button', { name: /^Growth for / }).click();
+    const alert = card.getByRole('alert');
+    await expect(alert).toContainText('Growth could not be loaded.');
+    await expect(alert.getByRole('button', { name: 'Close', exact: true })).toBeVisible();
+    await alert.getByRole('button', { name: 'Retry', exact: true }).click();
+    await expect(card.getByText(growthHeadline, { exact: true })).toBeVisible();
+    await expect(alert).toHaveCount(0);
+    expect(reads).toBe(2);
+  });
+}
+
+test('Growth fits a 375px card with long item names without horizontal scrolling', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const itemName = `Consumable ${'VeryLongUnbrokenItemName'.repeat(20)}`;
+  await page.route('**/api/growth/account?customer=*', route => route.fulfill({ json: { ...growthFixture, falling: [{ ...growthFixture.falling[0], itemName }] } }));
+  await mockAccounts(page, { canAssign: true, canSeeProspects: true });
+  const card = firstCard(page);
+  await card.getByRole('button', { name: /^Growth for / }).click();
+  await expect(card.getByText(`${itemName} · ₹8,000 → ₹3,000`, { exact: true })).toBeVisible();
+  expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+});
 
 test('Lab size is visible and saves from an account without a location', async ({ page }) => {
   await page.route('**/api/customer-map?customer=*', async route => {
@@ -94,7 +205,7 @@ test('Lab size card actions wrap at 375px without horizontal scrolling', async (
   await mockAccounts(page, { canSeeProspects: true, canAssign: true });
   const card = firstCard(page);
   const actions = card.getByRole('button', { name: /^Lab size for / }).locator('..');
-  await expect(actions.getByRole('button')).toHaveText(['Log visit', 'Location', 'Add contact', 'Lab size', 'Owner']);
+  await expect(actions.getByRole('button')).toHaveText(['Log visit', 'Location', 'Add contact', 'Lab size', 'Growth', 'Owner']);
   const tops = await actions.getByRole('button').evaluateAll(elements => elements.map(el => el.getBoundingClientRect().top));
   expect(new Set(tops).size).toBeGreaterThan(1);
   expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -960,7 +1071,7 @@ test('phone layout has no horizontal overflow including open forms', async ({ pa
   await mockAccounts(page, { canAssign: true, appContacts: [appContact] });
   await page.setViewportSize({ width: 375, height: 812 });
   await page.getByRole('button', { name: 'All', exact: true }).click();
-  await expect(firstCard(page).getByRole('button', { name: 'Add contact for Care Lab', exact: false }).locator('..').getByRole('button')).toHaveText(['Log visit', 'Location', 'Add contact', 'Owner']);
+  await expect(firstCard(page).getByRole('button', { name: 'Add contact for Care Lab', exact: false }).locator('..').getByRole('button')).toHaveText(['Log visit', 'Location', 'Add contact', 'Growth', 'Owner']);
   await firstCard(page).getByRole('button', { name: 'More actions for App buyer', exact: true }).click();
   await firstCard(page).getByRole('button', { name: 'Remove App buyer', exact: true }).click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
