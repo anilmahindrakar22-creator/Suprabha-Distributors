@@ -456,6 +456,16 @@ function WorkspaceLineField({ field }: { field: (typeof fields[string])[number] 
 function Field({ field, data, targets, model }: { field: (typeof fields[string])[number]; data: EconomicsWorkspaceData; targets: EconomicTarget[]; model?: { value: string; locked: boolean; onChange: (value: string) => void } }) {
   const [selectedProduct, setSelectedProduct] = useState<EconomicProduct | null>(null);
   const [productQuery, setProductQuery] = useState('');
+  const [siteId, setSiteId] = useState('');
+  const [siteCustomerSourceId, setSiteCustomerSourceId] = useState('');
+  const siteOptions = useMemo(() => field.name === 'siteId'
+    ? [...new Map(data.targets.map(target => [JSON.stringify([target.customerSourceId, target.siteId]), target])).values()]
+      .sort((a, b) => a.customerName.localeCompare(b.customerName) || a.siteId.localeCompare(b.siteId))
+    : [], [field.name, data.targets]);
+  const existingSites = [...new Set(siteOptions.filter(target => target.customerSourceId === siteCustomerSourceId).map(target => target.siteId))];
+  const typedSite = siteId.trim();
+  const warnSite = typedSite !== '' && existingSites.length > 0 && !existingSites.includes(siteId);
+  const similarSite = existingSites.find(existing => existing.replace(/\s/g, '').toLowerCase() === typedSite.replace(/\s/g, '').toLowerCase());
   const productOptions = useProductOptions(productQuery);
   if (field.type === 'product') return <EconomicProductPicker name={field.name} label={field.label} required={field.required} value={selectedProduct} onChange={setSelectedProduct} />;
   if (field.type === 'saleLine' || field.type === 'reviewLine') return <WorkspaceLineField field={field} />;
@@ -479,7 +489,17 @@ function Field({ field, data, targets, model }: { field: (typeof fields[string])
     if (field.type === 'allocation') options = (data.allocations ?? []).filter(row => !row.effectiveTo).map<[string, string]>(row => [row.id, `${row.productId} · ${row.siteId} · since ${row.effectiveFrom}`]);
     if (field.type === 'focReason') options = [['installation', 'Installation'], ['training', 'Training'], ['quality_control', 'Quality control'], ['replacement', 'Replacement'], ['commercial_support', 'Commercial support'], ['other', 'Other']];
     input = <select {...common} defaultValue="">{!field.required ? <option value="">None</option> : <option value="" disabled>Select…</option>}{options.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>;
-  } else input = <><input {...common} onChange={field.name === 'productId' ? event => setProductQuery(event.target.value) : undefined} list={field.name === 'productId' ? 'economic-product-options' : undefined} type={field.type === 'money' || field.type === 'decimal' ? 'text' : field.type ?? 'text'} inputMode={field.type === 'money' || field.type === 'decimal' ? 'decimal' : field.type === 'number' ? 'numeric' : undefined} min={field.name === 'testsPerUnit' ? '0.001' : ['testCount', 'qcUnits', 'externalSupply'].includes(field.name) ? '0' : undefined} step={field.type === 'decimal' ? 'any' : field.type === 'number' ? '1' : undefined} placeholder={field.placeholder} />{field.name === 'productId' ? <datalist id="economic-product-options">{productOptions.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</datalist> : null}</>;
+  } else if (field.name === 'siteId') input = <>
+    <input {...common} list="economic-site-options" value={siteId} onChange={event => {
+      setSiteId(event.currentTarget.value);
+      const customer = event.currentTarget.form?.elements.namedItem('customerSourceId');
+      setSiteCustomerSourceId(customer instanceof HTMLInputElement ? customer.value : '');
+    }} />
+    <datalist id="economic-site-options">{siteOptions.map(target => <option key={JSON.stringify([target.customerSourceId, target.siteId])} value={target.siteId}>{target.customerName}</option>)}</datalist>
+    {/* oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Keep the explicitly required status role on the site warning. */}
+    {warnSite ? <output className="text-xs text-sf-warning" role="status">{`This lab already uses site "${existingSites.join('", "')}". A different site name stops reagents without a site from counting.${similarSite ? ` Did you mean "${similarSite}"?` : ''}`}</output> : null}
+  </>;
+  else input = <><input {...common} onChange={field.name === 'productId' ? event => setProductQuery(event.target.value) : undefined} list={field.name === 'productId' ? 'economic-product-options' : undefined} type={field.type === 'money' || field.type === 'decimal' ? 'text' : field.type ?? 'text'} inputMode={field.type === 'money' || field.type === 'decimal' ? 'decimal' : field.type === 'number' ? 'numeric' : undefined} min={field.name === 'testsPerUnit' ? '0.001' : ['testCount', 'qcUnits', 'externalSupply'].includes(field.name) ? '0' : undefined} step={field.type === 'decimal' ? 'any' : field.type === 'number' ? '1' : undefined} placeholder={field.placeholder} />{field.name === 'productId' ? <datalist id="economic-product-options">{productOptions.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</datalist> : null}</>;
   if (model) input = <><input {...common} className={model.locked ? `${common.className} bg-sf-soft text-sf-muted cursor-not-allowed` : common.className} value={model.value} readOnly={model.locked} onChange={event => model.onChange(event.target.value)} aria-describedby={model.locked ? 'instrument-model-hint' : undefined} />{model.locked ? <span id="instrument-model-hint" className="text-xs font-normal text-sf-muted">Locked to this instrument&apos;s model.</span> : null}</>;
   return <label htmlFor={field.name} className="grid gap-1.5 text-xs font-semibold text-sf-body">{field.label}{input}</label>;
 }

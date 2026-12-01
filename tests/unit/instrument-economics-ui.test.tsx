@@ -114,6 +114,55 @@ async function detailScenario(background: boolean) {
 }
 
 describe('instrument economics presentation', () => {
+  it.each(['create_target', 'set_allocation'] as const)('%s suggests existing sites and warns about a new spelling without blocking submit', action => {
+    const data: EconomicsWorkspaceData = {
+      actorEmail: 'manager@test.local', targets: [
+        { ...target, customerSourceId: 'L', customerName: 'Lab L', siteId: 'MS Palya' },
+        { ...target, id: 'target-2', customerSourceId: 'L', customerName: 'Lab L', siteId: 'MS Palya' },
+      ], customers: [], installations: [], mappings: [], exceptions: [], leakage: [], cases: [],
+      canManage: true, canApprove: false, canAct: true, generation: null, lastRebuiltAt: null, sourceImportedAt: null,
+      sourceLineCount: 0, unattributedPaise: '0', reportingFrom: '2026-09-01', reportingTo: '2026-10-01',
+      policy: { attractiveMonths: 24, reviewMonths: 36, exceptionMonths: 48, forecastWindowMonths: 3, watchRevenuePercent: 80, criticalRevenuePercent: 50 },
+    };
+    class TestInput { value = ''; }
+    vi.stubGlobal('HTMLInputElement', TestInput);
+    try {
+      const onSubmit = vi.fn(async () => undefined);
+      const form = hookComponent(() => CommandForm({ action, data, disabled: false, busy: false, onSubmit }));
+      const tree = form.render();
+      const field = findElement(tree, element => element.props.field?.name === 'siteId')!;
+      const site = hookComponent(() => (field.type as (props: Record<string, unknown>) => ReactNode)(field.props));
+      const input = () => findElement(site.render(), element => element.type === 'input')!;
+      const customer = new TestInput();
+      const namedItem = vi.fn(() => customer);
+      const typeSite = (value: string) => input().props.onChange({ currentTarget: { value, form: { elements: { namedItem } } } });
+      const status = () => findElement(site.render(), element => element.props.role === 'status');
+      expect(input().props.list).toBe('economic-site-options');
+      const datalist = findElement(site.render(), element => element.type === 'datalist' && element.props.id === 'economic-site-options')!;
+      expect(renderToStaticMarkup(datalist)).toContain('<option value="MS Palya">Lab L</option>');
+      expect(datalist.props.children).toHaveLength(1);
+      customer.value = 'L';
+      typeSite('MS Palya');
+      expect(input().props.value).toBe('MS Palya');
+      expect(status()).toBeNull();
+      typeSite('M S palya');
+      expect(status()?.props.children).toBe('This lab already uses site "MS Palya". A different site name stops reagents without a site from counting. Did you mean "MS Palya"?');
+      expect(status()?.props.className).toBe('text-xs text-sf-warning');
+      const event = { preventDefault: vi.fn() };
+      (tree as TestElement).props.onSubmit(event);
+      expect(onSubmit).toHaveBeenCalledWith(event, action);
+      expect(event.preventDefault).not.toHaveBeenCalled();
+      typeSite('New site');
+      expect(status()?.props.children).not.toContain('Did you mean');
+      typeSite('   ');
+      expect(status()).toBeNull();
+      customer.value = 'lab-with-no-targets';
+      typeSite('M S palya');
+      expect(status()).toBeNull();
+      expect(namedItem).toHaveBeenCalledTimes(5);
+      expect(namedItem).toHaveBeenLastCalledWith('customerSourceId');
+    } finally { vi.unstubAllGlobals(); }
+  });
   it.each([false, true])('three Add reagents taps share one pending detail read (background=%s)', async background => {
     const scenario = await detailScenario(background);
     try {
