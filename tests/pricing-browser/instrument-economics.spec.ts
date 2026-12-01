@@ -40,7 +40,7 @@ test('instrument sale date drives lifetime labels and simple group and item mapp
     return route.fulfill({ status: 409, json: { error: 'Test keeps the form available for date review' } });
   });
   await page.goto('/?view=instrument-economics');
-  await expect(page.getByText('Reagent sales since 23 Jul 2026', { exact: true })).toBeVisible();
+  await expect(page.getByText('Reagent GP since 23 Jul 2026', { exact: true }).locator('..')).toContainText('on ₹0.00 sales · 0 invoice lines');
   await page.getByRole('navigation', { name: 'Economics sections' }).getByRole('button', { name: 'Set up', exact: true }).click();
   await page.getByText('Advanced (corrections)', { exact: true }).click();
   await page.getByText('Add a Tally item group', { exact: true }).click();
@@ -1370,7 +1370,7 @@ test('simple view sends missing Tally purchases to To do and shows the three set
     attributionLines: [{ id: 'result-calcium', sourceLineId: sale.id, targetId: target.id, status: 'cost_unavailable', reason: 'Historical purchase linkage unavailable', shareBasisPoints: 10000, quantity: '2', revenuePaise: '586000', costPaise: null, gpPaise: null, date: sale.date, voucherId: sale.voucherId, revision: '1', productId: sale.productId, productName: sale.productName, unit: 'qty', costEvidence: null }],
     exceptions: [{ sourceId: 'import', productId: '', date: '2026-08-05', netSalesPaise: '0', status: 'import_rejected', reason: 'Incomplete voucher identity, lines or net economic values', voucherNumber: '6466', voucherType: 'Sales', voucherDate: '2026-10-10', detail: 'Canonical customer GUID unavailable in the master export.' }, { sourceId: 'other-customer:1', productId: 'x', date: '2026-08-05', netSalesPaise: '1000', status: 'unattributed', reason: 'no_verified_compatible_placement' }] }));
   const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: target.name, exact: true }) });
-  await expect(card.getByText('Reagent sales since 1 Jan 2025', { exact: true })).toBeVisible();
+  await expect(card.getByText('Reagent GP since 1 Jan 2025', { exact: true }).locator('..')).toContainText('on ₹5,860.00 sales · 1 invoice line · 1 without purchase cost');
   await card.getByRole('button', { name: '1 sale needs purchase-cost review · See To do', exact: true }).click();
   const todo = page.getByRole('region', { name: 'Sales without purchase cost' });
   await expect(todo).toContainText('SYS 480 Calcium AS FS · 2 qty · ₹5,860.00');

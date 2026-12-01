@@ -140,21 +140,24 @@ export function reagentLifetime(targetId: string, lines: NonNullable<EconomicsWo
   return { salesPaise: sales.toString(), knownGpPaise: gp.toString(), lines: count, missingCostLines: missing };
 }
 
-function InlineMetric({ label, value, hint }: { label: string; value: string; hint?: string }) {
-  return <div className="min-w-0"><dt className="text-xs font-medium text-sf-muted">{label}</dt><dd className={value === 'Unavailable' ? 'text-sm font-semibold text-sf-subtle' : 'text-sm font-extrabold text-sf-strong'}>{value}</dd>{hint ? <p className="text-xs text-sf-muted">{hint}</p> : null}</div>;
+function InlineMetric({ label, value, hint, emphasis = false }: { label: string; value: string; hint?: string; emphasis?: boolean }) {
+  return <div className="min-w-0"><dt className="text-xs font-medium text-sf-muted">{label}</dt><dd className={emphasis ? `text-lg font-extrabold ${value === 'Unavailable' ? 'text-sf-subtle' : 'text-sf-strong'}` : value === 'Unavailable' ? 'text-sm font-semibold text-sf-subtle' : 'text-sm font-extrabold text-sf-strong'}>{value}</dd>{hint ? <p className="text-xs text-sf-muted">{hint}</p> : null}</div>;
 }
 
-function ReagentSummary({ target, lifetime, period }: { target: EconomicTarget; lifetime?: ReagentLifetime; period?: string }) {
+function ReagentGpLead({ target, lifetime, period }: { target: EconomicTarget; lifetime?: ReagentLifetime; period?: string }) {
   const monthName = period ?? 'This month';
-  if (target.approval === 'proposed' || !lifetime) {
-    return <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-2"><InlineMetric label={`Reagent sales · ${monthName}`} value={reagentAmount(target, target.revenuePaise)} /><InlineMetric label={`Reagent GP · ${monthName}`} value={reagentAmount(target, target.knownGpPaise)} hint={target.approval === 'proposed' ? 'Pending approval' : target.missingCostLines ? salesWithoutPurchase(target.missingCostLines) : undefined} /></dl>;
+  if (target.approval === 'proposed') {
+    return <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-2"><InlineMetric emphasis label={`Reagent GP · ${monthName}`} value={reagentAmount(target, target.knownGpPaise)} hint="Pending approval" /></dl>;
   }
-  if (target.salesFrom === null) return <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-2"><InlineMetric label="Reagent sales" value="Unavailable" hint="Instrument sale date needs review" /><InlineMetric label="Reagent GP" value="Unavailable" hint="Instrument sale date needs review" /></dl>;
+  if (target.salesFrom === null) return <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-2"><InlineMetric emphasis label={`Reagent GP · ${monthName}`} value={reagentAmount(target, target.knownGpPaise)} hint={`on ${reagentAmount(target, target.revenuePaise)} sales${target.missingCostLines ? ` · ${salesWithoutPurchase(target.missingCostLines)}` : ''}`} /><InlineMetric emphasis label="Reagent GP since sale" value="Unavailable" hint="Instrument sale date needs review" /></dl>;
+  if (!lifetime) {
+    return <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-2"><InlineMetric emphasis label={`Reagent GP · ${monthName}`} value={reagentAmount(target, target.knownGpPaise)} hint={`on ${reagentAmount(target, target.revenuePaise)} sales${target.missingCostLines ? ` · ${salesWithoutPurchase(target.missingCostLines)}` : ''}`} /></dl>;
+  }
   const since = displayDate(target.salesFrom ?? target.effectiveFrom);
   const gpUnavailable = lifetime.lines > 0 && lifetime.missingCostLines === lifetime.lines;
   return <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-2">
-    <InlineMetric label={`Reagent sales since ${since}`} value={money(lifetime.salesPaise)} hint={`${lifetime.lines} invoice ${lifetime.lines === 1 ? 'line' : 'lines'}`} />
-    <InlineMetric label={`Reagent GP since ${since}`} value={gpUnavailable ? 'Unavailable' : money(lifetime.knownGpPaise)} hint={lifetime.missingCostLines ? `${gpUnavailable ? '' : 'Partial · '}${lifetime.missingCostLines} without purchase cost` : 'Cost from Tally purchases'} />
+    <InlineMetric emphasis label={`Reagent GP · ${monthName}`} value={reagentAmount(target, target.knownGpPaise)} hint={`on ${reagentAmount(target, target.revenuePaise)} sales`} />
+    <InlineMetric emphasis label={`Reagent GP since ${since}`} value={gpUnavailable ? 'Unavailable' : money(lifetime.knownGpPaise)} hint={`on ${money(lifetime.salesPaise)} sales · ${lifetime.lines} invoice ${lifetime.lines === 1 ? 'line' : 'lines'}${lifetime.missingCostLines ? ` · ${gpUnavailable ? '' : 'Partial · '}${lifetime.missingCostLines} without purchase cost` : ''}`} />
   </dl>;
 }
 
@@ -305,6 +308,7 @@ export function EconomicTargetCard({ target, selected, pooledInName, expanded, o
   const missingCost = target.approval === 'proposed' ? 0 : lifetime?.missingCostLines ?? target.missingCostLines;
   return <article className={`min-w-0 rounded-2xl border bg-white p-4 shadow-sm sm:p-5 ${selected ? 'border-sf-accent ring-2 ring-sf-accent/20' : 'border-sf-line-soft'}`}>
      <div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><p className="text-xs font-semibold text-sf-muted">{target.customerName}{target.kind === 'group' ? ' · group' : ''}</p><h3 className="mt-1 break-words text-lg font-extrabold text-sf-ink">{target.name}</h3>{target.kind === 'placement' && target.instrumentSerialNumber ? <p className="mt-1 text-xs text-sf-muted">Instrument SN {target.instrumentSerialNumber} · placed here since {displayDate(target.effectiveFrom)}{target.instrumentMovedFrom ? ` · previously at ${target.instrumentMovedFrom}` : ''}</p> : null}<p className="mt-1 text-xs text-sf-muted">Since {displayDate(target.effectiveFrom)}{target.effectiveTo ? ` to ${displayDate(target.effectiveTo)}` : ''} · {approvalLabel[target.approval]}</p></div><EconomicHealthBadge health={target.health} /></div>
+    <ReagentGpLead target={target} lifetime={lifetime} period={period} />
     {missingCost > 0 ? onReviewCosts
       ? <button type="button" onClick={onReviewCosts} className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-lg border border-sf-warning-line bg-sf-warning-soft px-3 text-sm font-bold text-sf-warning"><AlertTriangle size={16} aria-hidden="true" />{salesWithoutPurchase(missingCost)} · See To do</button>
       : <p className="mt-3 inline-flex items-center gap-2 rounded-lg border border-sf-warning-line bg-sf-warning-soft px-3 py-2 text-sm font-bold text-sf-warning"><AlertTriangle size={16} aria-hidden="true" />{salesWithoutPurchase(missingCost)}</p> : null}
@@ -312,7 +316,6 @@ export function EconomicTargetCard({ target, selected, pooledInName, expanded, o
     {target.pooledIn ? <p className="mt-3 rounded-full border border-sf-line bg-sf-info-soft px-3 py-1.5 text-xs font-bold text-sf-info inline-flex items-center gap-1"><Info size={12} aria-hidden="true" className="shrink-0" />Pooled in {pooledInName ?? 'an approved group'} · recovery is reported for the group</p> : null}
     {target.approval === 'proposed' ? <p className="mt-3 rounded-xl bg-sf-info-soft p-3 text-sm text-sf-info inline-flex items-center gap-1"><Info size={14} aria-hidden="true" className="shrink-0" />Waiting for approval in Set up. Reagent sales are counted after approval.</p> : null}
     <InvestmentRecovery target={target} policyWindowMonths={policyWindowMonths} businessDate={businessDate} />
-    <ReagentSummary target={target} lifetime={lifetime} period={period} />
     {reagentAction}
     {onToggle ? <button type="button" onClick={toggle.run} disabled={toggle.waiting} aria-busy={toggle.waiting} aria-expanded={expanded} className="mt-4 inline-flex min-h-10 items-center gap-1 rounded-lg border border-sf-line px-3 text-sm font-bold text-sf-brand">{expanded ? <>Hide sales &amp; items</> : <>Sales &amp; items</>}{toggle.waiting ? <span className="ml-2 text-xs">Loading…</span> : null}</button> : null}{toggle.failed ? <InstrumentDetailFailure action={toggle} /> : null}{expanded ? <div className="mt-4 space-y-4">{children}</div> : null}
   </article>;

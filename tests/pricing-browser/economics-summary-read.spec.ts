@@ -20,13 +20,13 @@ test('one instrument starts as a summary; evidence loads only on demand and can 
   });
   await page.goto('/?view=instrument-economics');
   await expect(page.getByRole('button', { name: 'Sales & items', exact: true })).toHaveAttribute('aria-expanded', 'false');
-  await expect(page.getByText('Reagent sales since 23 Jul 2026', { exact: true })).toBeVisible();
-  await expect(page.getByText('Partial · 1 without purchase cost', { exact: true })).toBeVisible();
+  await expect(page.getByText('Reagent GP since 23 Jul 2026', { exact: true }).locator('..')).toContainText('on ₹250.00 sales · 4 invoice lines');
+  await expect(page.getByText('on ₹250.00 sales · 4 invoice lines · Partial · 1 without purchase cost', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /^To do/ })).toBeVisible();
   await expect.poll(() => views).toEqual(['summary', 'detail_slim']);
   await page.getByRole('button', { name: 'Sales & items', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Instrument items' })).toBeVisible();
-  await expect(page.getByText('4 invoice lines', { exact: true })).toBeVisible();
+  await expect(page.getByText('on ₹250.00 sales · 4 invoice lines · Partial · 1 without purchase cost', { exact: true })).toBeVisible();
   expect(views).toEqual(['summary', 'detail_slim']);
   await page.getByRole('button', { name: 'Hide sales & items', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Instrument items' })).toHaveCount(0);
@@ -85,7 +85,7 @@ test('background detail read makes the first click instant', async ({ page }) =>
     await route.fulfill({ json: view === 'summary' ? summary : detail });
   });
   await page.goto('/?view=instrument-economics');
-  await expect(page.getByText('Reagent sales since 23 Jul 2026', { exact: true })).toBeVisible();
+  await expect(page.getByText('Reagent GP since 23 Jul 2026', { exact: true }).locator('..')).toContainText('on ₹250.00 sales · 4 invoice lines');
   await page.getByRole('button', { name: 'Sales & items', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Instrument items' })).toBeVisible();
   expect(views.filter(view => view === 'detail_slim')).toHaveLength(1);

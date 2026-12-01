@@ -440,12 +440,53 @@ describe('instrument economics presentation', () => {
     expect(html).toContain('not cash receipts');
     expect(renderToStaticMarkup(<EconomicTargetCard target={target} />)).not.toContain('Recorded surplus');
   });
+  it('leads with period and lifetime reagent GP before investment recovery', () => {
+    const html = renderToStaticMarkup(<EconomicTargetCard target={{ ...target, salesFrom: '2026-07-23' }} period="September 2026" lifetime={{ salesPaise: '15000', knownGpPaise: '12000', lines: 3, missingCostLines: 0 }} />);
+    const periodIndex = html.indexOf('Reagent GP · September 2026');
+    const lifetimeIndex = html.indexOf('Reagent GP since 23 Jul 2026');
+    const recoveryIndex = html.indexOf('recovered of');
+    expect(periodIndex).toBeGreaterThanOrEqual(0);
+    expect(lifetimeIndex).toBeGreaterThan(periodIndex);
+    expect(recoveryIndex).toBeGreaterThan(lifetimeIndex);
+    expect(html).toContain('Reagent GP · September 2026</dt><dd class="text-lg font-extrabold text-sf-strong">₹1,750.25</dd>');
+    expect(html).toContain('Reagent GP since 23 Jul 2026</dt><dd class="text-lg font-extrabold text-sf-strong">₹120.00</dd>');
+    expect(html).toContain('on ₹5,900.50 sales');
+    expect(html).toContain('on ₹150.00 sales · 3 invoice lines');
+  });
+  it('shows one pending GP metric for proposals even with lifetime figures and no sale date', () => {
+    const html = renderToStaticMarkup(<EconomicTargetCard target={{ ...target, approval: 'proposed', salesFrom: null }} period="September 2026" lifetime={{ salesPaise: '15000', knownGpPaise: '12000', lines: 3, missingCostLines: 0 }} />);
+    const lead = html.match(/<dl\b[^>]*>[\s\S]*?<\/dl>/)?.[0] ?? '';
+    expect(lead.match(/<dt\b/g)).toHaveLength(1);
+    expect(lead).toContain('Reagent GP · September 2026</dt><dd class="text-lg font-extrabold text-sf-strong">Pending approval</dd>');
+    expect(lead).toContain('<p class="text-xs text-sf-muted">Pending approval</p>');
+    expect(lead).not.toContain('₹');
+  });
+  it.each([undefined, { salesPaise: '15000', knownGpPaise: '12000', lines: 3, missingCostLines: 0 }])('keeps period GP available and since-sale GP unavailable without a sale date (lifetime=%s)', lifetime => {
+    const html = renderToStaticMarkup(<EconomicTargetCard target={{ ...target, salesFrom: null }} period="September 2026" lifetime={lifetime} />);
+    const lead = html.match(/<dl\b[^>]*>[\s\S]*?<\/dl>/)?.[0] ?? '';
+    expect(lead).toContain('Reagent GP · September 2026</dt><dd class="text-lg font-extrabold text-sf-strong">₹1,750.25</dd>');
+    expect(lead).toContain('on ₹5,900.50 sales · 2 sales need purchase-cost review');
+    expect(lead).toContain('Reagent GP since sale</dt><dd class="text-lg font-extrabold text-sf-subtle">Unavailable</dd>');
+    expect(lead.match(/Instrument sale date needs review/g)).toHaveLength(1);
+  });
+  it('shows period GP and sales with purchase review when lifetime is not loaded', () => {
+    const html = renderToStaticMarkup(<EconomicTargetCard target={target} />);
+    expect(html).toContain('Reagent GP · This month</dt><dd class="text-lg font-extrabold text-sf-strong">₹1,750.25</dd>');
+    expect(html).toContain('on ₹5,900.50 sales · 2 sales need purchase-cost review');
+    expect(html).not.toContain('Reagent GP since');
+  });
+  it('keeps wholly uncosted lifetime GP unavailable and preserves its sales amount', () => {
+    const html = renderToStaticMarkup(<EconomicTargetCard target={target} lifetime={{ salesPaise: '15000', knownGpPaise: '0', lines: 1, missingCostLines: 1 }} />);
+    expect(html).toContain('Reagent GP since 1 Jan 2026</dt><dd class="text-lg font-extrabold text-sf-subtle">Unavailable</dd>');
+    expect(html).toContain('on ₹150.00 sales · 1 invoice line · 1 without purchase cost');
+    expect(html).not.toContain('Partial');
+  });
   it('shows reagent sales since installation, excludes instrument billing and points missing purchases to To do', () => {
     const line = { id: 'r1', sourceLineId: 's1', targetId: 'target-1', status: 'verified', reason: 'Automatic Tally purchase cost', shareBasisPoints: 10000, quantity: '2', revenuePaise: '458000', costPaise: '0', gpPaise: '458000', date: '2026-07-25', voucherId: 'v1', revision: '1', productId: 'p1', productName: 'Albumin', unit: 'qty', costEvidence: null };
     const lifetime = reagentLifetime('target-1', [line, { ...line, id: 'r2', sourceLineId: 's2', costPaise: null, gpPaise: null, status: 'cost_unavailable', revenuePaise: '586000' }, { ...line, id: 'r3', sourceLineId: 's3', status: 'instrument_billing', revenuePaise: '40000000', costPaise: null, gpPaise: null }, { ...line, id: 'r4', targetId: 'other' }]);
     expect(lifetime).toEqual({ salesPaise: '1044000', knownGpPaise: '458000', lines: 2, missingCostLines: 1 });
     const html = renderToStaticMarkup(<EconomicTargetCard target={{ ...target, effectiveFrom: '2026-07-23' }} lifetime={lifetime} onReviewCosts={() => undefined} />);
-    expect(html).toContain('Reagent sales since 23 Jul 2026'); expect(html).toContain('₹10,440.00');
+    expect(html).toContain('on ₹10,440.00 sales · 2 invoice lines'); expect(html).toContain('₹10,440.00');
     expect(html).toContain('Partial · 1 without purchase cost'); expect(html).toContain('1 sale needs purchase-cost review · See To do');
     expect(html).not.toContain('Invoice and planning details'); expect(html).not.toContain('Investment review required');
   });
@@ -456,14 +497,14 @@ describe('instrument economics presentation', () => {
   it('labels lifetime reagent totals from the linked instrument sale date rather than installation', () => {
     const sold = { ...target, effectiveFrom: '2026-07-30', salesFrom: '2026-07-23' };
     const html = renderToStaticMarkup(<EconomicTargetCard target={sold} lifetime={{ salesPaise: '15000', knownGpPaise: '12000', lines: 3, missingCostLines: 0 }} />);
-    expect(html).toContain('Reagent sales since 23 Jul 2026');
+    expect(html).toContain('on ₹150.00 sales · 3 invoice lines');
     expect(html).toContain('Reagent GP since 23 Jul 2026');
-    expect(html).not.toContain('Reagent sales since 30 Jul 2026');
+    expect(html).not.toContain('Reagent GP since 30 Jul 2026');
   });
   it('does not substitute installation when linked instrument sale-date evidence is unavailable', () => {
     const html = renderToStaticMarkup(<EconomicTargetCard target={{ ...target, salesFrom: null }} lifetime={{ salesPaise: '0', knownGpPaise: '0', lines: 0, missingCostLines: 0 }} />);
     expect(html).toContain('Instrument sale date needs review');
-    expect(html).not.toContain('Reagent sales since');
+    expect(html).not.toContain('Reagent GP since 1 Jan 2026');
   });
   it('links back to the workspace', () => {
     const html = renderToStaticMarkup(<InstrumentEconomicsWorkspace />);
