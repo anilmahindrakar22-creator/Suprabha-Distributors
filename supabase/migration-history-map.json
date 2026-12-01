@@ -1893,7 +1893,14 @@
                            "remoteVersion":  null,
                            "remoteSha256":  null,
                            "status":  "not_deployed"
-                       }
+                       },
+{
+    "localFile": "20270207100000_growth_account_read.sql",
+    "localSha256": "1a8a88cf40bea44db52e054ce3738bb68058a50d16ce0658d71a901729e313ff",
+    "remoteVersion": null,
+    "remoteSha256": null,
+    "status": "not_deployed"
+}
                    ],
     "liveCheck":  {
                       "method":  "Read-only full migration version/hash comparison; normalized SQL removes CR and trims ASCII whitespace",

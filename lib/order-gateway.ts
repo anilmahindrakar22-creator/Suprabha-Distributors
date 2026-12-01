@@ -17,6 +17,7 @@ export type GatewayAction =
   | 'get_growth_labs_period'
   | 'get_growth_margin_period'
   | 'get_growth_brands_period'
+  | 'get_growth_account'
   | 'get_growth_stopped_items'
   | 'set_item_kind'
   | 'set_item_demand_estimate'
