@@ -18,7 +18,7 @@ for (const width of [375,1280]) test('Go-live on Accounts at ' + width, async ({
  await page.goto('/?view=accounts');
  const card = page.getByRole('region', { name: 'Go-live', exact: true });
  await expect(card).toBeVisible();
- await expect(card.locator('details')).not.toHaveAttribute('open', '');
+ await expect(card.locator('details').first()).not.toHaveAttribute('open', '');
  await card.getByText('Expand', { exact: true }).click();
  await expect(card.getByRole('table')).toBeVisible();
  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);

@@ -1,4 +1,5 @@
 'use client';
+import { useSearchUsage } from '@/lib/usage-client';
 
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ArrowUp, CircleCheck, Clock, Flame, Info, PackageX, PhoneCall, ReceiptText, ShieldAlert, ShieldCheck, ShieldQuestionMark, TriangleAlert, Truck, UserCheck } from 'lucide-react';
@@ -416,6 +417,7 @@ export function OrderWorkspace({ actorEmail, initialStatus = 'open', initialQuer
   const currentPage = data?.pagination?.page || page;
   const pageCount = data?.pagination?.pageCount || 1;
   const totalOrders = data?.pagination?.total ?? visibleOrders.length;
+  useSearchUsage('orders', query.startsWith('assignee:') ? '' : query, loading ? null : totalOrders);
   const selectedOrder = displayedOrders.find((order) => order.id === selectedOrderId) || displayedOrders[0];
   const selectedOrderIndex = selectedOrder ? displayedOrders.findIndex((order) => order.id === selectedOrder.id) : -1;
 

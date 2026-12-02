@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { goLiveRoles, normalizeGoLiveView, type GoLiveView } from '@/lib/go-live-types';
+import { UsageView } from '@/components/usage-view';
 
 function day(value: string) {
   return new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' }).format(new Date(value));
@@ -55,6 +56,7 @@ export function GoLiveCard() {
         </div>
         <p className="break-words"><strong>Members by role</strong> · {goLiveRoles.map(role => role + ': ' + data.membersByRole[role]).join(' · ')}</p>
       </div>
+      <UsageView />
     </details>
   </section>;
 }

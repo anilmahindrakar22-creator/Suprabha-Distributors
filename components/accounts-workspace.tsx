@@ -1,4 +1,5 @@
 'use client';
+import { useSearchUsage } from '@/lib/usage-client';
 
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useId, useRef, useState, type ReactNode, type SubmitEvent } from 'react';
 import { FlaskConical, Link2, TrendingUp } from 'lucide-react';
@@ -499,6 +500,7 @@ export function AccountsWorkspace({ defaultMode = 'mine', initialView, initialCu
   const [powerAlert, setPowerAlert] = useState('');
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  useSearchUsage('accounts', search, loading || !data ? null : data.page.total);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [open, setOpen] = useState<{ id: string; kind: FormKind } | null>(null);

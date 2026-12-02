@@ -1,4 +1,5 @@
 'use client';
+import { useSearchUsage } from '@/lib/usage-client';
 
 import { PageHeader, pageActionClass, SummaryStrip } from './page-header';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -132,6 +133,7 @@ function ContractWorkbench({ items, actorEmail, onChanged, send }: { items: Cust
   const customerMatches = useMemo(() => customerQuery.trim().length < 2 ? [] : customers.filter((item) => item.name.toLowerCase().includes(customerQuery.trim().toLowerCase())).slice(0, 8), [customers, customerQuery]);
   const productMatches = useMemo(() => productQuery.trim().length < 2 ? [] : catalog.filter((item) => item.active && `${item.item} ${item.group}`.toLowerCase().includes(productQuery.trim().toLowerCase())).slice(0, 8), [catalog, productQuery]);
   const shown = items.filter((item) => `${item.customerName} ${item.tallyKey} ${item.status}`.toLowerCase().includes(search.trim().toLowerCase())).slice(0, 100);
+  useSearchUsage('pricing', search, shown.length);
   async function create() { if (!customer || !product) return; setBusy(true); setMessage(''); try { const previous = items.find((item) => item.customerId === customer.id && item.tallyKey === product.tallyKey && item.status === 'approved' && item.validFrom < validFrom); await send({ action: 'create_price_contract', payload: { customerId: customer.id, tallyKey: product.tallyKey, price: Number(price), validFrom, ...(validTo ? { validTo } : {}), source, ...(reference.trim() ? { sourceReference: reference.trim() } : {}), reason: reason.trim(), ...(previous ? { supersedesPriceId: previous.id } : {}), idempotencyKey: crypto.randomUUID() } }); setMessage('Price proposal saved. Administrator or Management can approve it.'); setPrice(''); setReason(''); await onChanged(); } catch (error) { setMessage(error instanceof Error ? error.message : 'Customer price could not be proposed'); } finally { setBusy(false); } }
   return <section className="rounded-2xl border border-sf-line-soft bg-white p-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-extrabold text-sf-strong">Customer prices</h2><p className="text-xs text-sf-subtle">Effective-dated Customer × Product contracts</p></div><button type="button" onClick={() => { const next = !open; setOpen(next); if (next) void loadMasters(); }} className="min-h-10 rounded-xl bg-sf-ink-hover px-4 text-sm font-bold text-white">{open ? 'Close form' : '+ Propose price'}</button></div>
     {message ? <output className="mt-3 block rounded-lg bg-sf-accent-soft p-3 text-xs font-bold text-sf-body">{message}</output> : null}

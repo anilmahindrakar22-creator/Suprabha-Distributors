@@ -18,6 +18,19 @@ function fixture() {
 }
 
 describe('purchase order Edge routing', () => {
+  it.each(['record_usage', 'get_usage_summary'])('routes %s without consuming command quota', async action => {
+    const begin = vi.spyOn(RequestGate.prototype, 'begin');
+    const finish = vi.spyOn(RequestGate.prototype, 'finish');
+    try {
+      expect(source).toContain("readActions.add('" + action + "')");
+      const { send, fetcher } = fixture();
+      expect((await send(action)).status).toBe(200);
+      expect(fetcher.mock.calls[0][0]).toBe('https://database.example.test/rest/v1/rpc/stockflow_usage_gateway');
+      expect(JSON.parse(fetcher.mock.calls[0][1].body)).toMatchObject({ p_action: action });
+      expect(begin).not.toHaveBeenCalled();
+      expect(finish).not.toHaveBeenCalled();
+    } finally { begin.mockRestore(); finish.mockRestore(); }
+  });
   it.each(['request_po_quantity_correction', 'decide_po_quantity_correction', 'confirm_purchase_order_supplier', 'list_po_corrections'])('routes %s through the PO revision gateway', async action => {
     const { send, fetcher } = fixture();
     expect((await send(action)).status).toBe(200);

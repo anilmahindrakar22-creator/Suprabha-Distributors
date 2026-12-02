@@ -64,6 +64,7 @@ insert into rms_actions(action,gateway)
  ('action','get_actions_due,get_opportunity_actions,get_action_owners'),('my_actions','get_my_actions'),('contract_window','get_contract_windows'),('today','get_today'),('customer_tier','get_customer_tiers'),
  ('customer_map','get_map_pins,get_not_on_map,get_pin_labs,get_customer_sheet,get_prospects'),('power_map','get_power_map'),('brand_mapping','get_brand_mapping'),
  ('growth','get_growth,get_growth_lab_tiers,get_growth_cohorts,get_growth_period,get_growth_lab_months_period,get_growth_labs_period,get_growth_margin_period,get_growth_brands_period,get_growth_labs,get_growth_brands,get_growth_lab_months,get_growth_margin,get_growth_margin_detail,get_growth_billed_below,get_growth_inbox'),
+ ('go_live','get_go_live_daily'),('usage','get_usage_summary'),
  ('growth_account','get_growth_account'),('growth_stopped_items','get_growth_stopped_items')
  ) routing(gateway,actions);
 update rms_actions set payload=jsonb_build_object('orderId',pg_temp.rms_id(2)) where action in ('get_order_events','get_order_details','get_order_pricing');

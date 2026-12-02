@@ -1914,6 +1914,13 @@
     "remoteVersion": null,
     "remoteSha256": null,
     "status": "not_deployed"
+},
+{
+    "localFile": "20270221110000_usage_events.sql",
+    "localSha256": "6131345f78296c0bdbc41b7f3afcc12d73bd3fd1364ba4a2ce32d9173f1b6030",
+    "remoteVersion": null,
+    "remoteSha256": null,
+    "status": "not_deployed"
 }
                    ],
     "liveCheck":  {

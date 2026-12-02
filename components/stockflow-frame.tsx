@@ -16,6 +16,9 @@ import { readOpenCustomerMessage, readOrderDashboardMessage, readRequestsDashboa
 import { canManagePurchaseOrders } from '@/lib/order-permissions';
 import { stockFlowSurfaces, type Surface } from '@/lib/stockflow-surfaces';
 import { RoleGuideCard } from './role-guide-card';
+import { UsageFeedback } from './usage-feedback';
+import { startUsage, setUsageScreen } from '@/lib/usage-client';
+import { MessageSquareWarning } from 'lucide-react';
 import { prepareDeviceForAccount } from '@/lib/device-account-privacy';
 import { hasAnyStockFlowRole, type StockFlowRole } from '@/lib/user-types';
 import { revokeOfflineVault } from '@/lib/offline-vault-storage';
@@ -65,6 +68,8 @@ export function StockFlowFrame({ actorEmail, actorRole, actorRoles, staffAuth = 
   }, [actorEmail, canCreatePo, canSeeBuyers, canSeeForecast]);
   const canSeeToday = hasAnyStockFlowRole(roles, ['administrator', 'management']);
   const [surface, setSurface] = useState<Surface>(() => canSeeToday ? 'today' : 'stock');
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  useEffect(() => { startUsage(surface); setUsageScreen(surface); }, [surface]);
   const desktopNavRef = useRef<HTMLElement>(null);
   const [priceReview, setPriceReview] = useState<PriceReview>();
   const priceReviewHandoff = useMemo(() => ({ review: priceReview, onConsumed: () => setPriceReview(undefined) }), [priceReview]);
@@ -471,6 +476,7 @@ export function StockFlowFrame({ actorEmail, actorRole, actorRoles, staffAuth = 
         </nav>
         <div className="flex shrink-0 items-center gap-2">
         {notifiable ? <NotificationBell state={work} desktop={{ state: desktopPopups, onEnable: () => void enableDesktopPopups().then(setDesktopPopups), onDisable: () => setDesktopPopups(disableDesktopPopups()) }} ordersFilterFor={(queue) => workService.current?.ordersFilterFor(queue) ?? queue.statuses[0]} phone={pushState === 'hidden' ? undefined : { state: pushState, onEnable: () => void changePush(true), onDisable: () => void changePush(false) }} onSeen={markWorkSeen} onOpenOrder={openOrder} onOpenQueue={openQueue} onRetry={() => workService.current?.retry()} /> : null}
+          <button type="button" aria-label="Something wrong?" onClick={() => setFeedbackOpen(open => !open)} className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-lg border border-sf-line-soft px-2 text-sm font-bold sm:px-3"><MessageSquareWarning size={18} aria-hidden="true" /></button>
           <button type="button" aria-label="What I can do" onClick={() => setRoleGuideChoice('open')} className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-lg border border-sf-line-soft px-2 text-sm font-bold sm:px-3"><CircleHelp size={18} aria-hidden="true" /><span className="hidden sm:inline">What I can do</span></button>
         {/* Sites owns the session cookie: use a full navigation, not a client router link. */}
         {/* oxlint-disable-next-line next/no-html-link-for-pages */}
@@ -479,6 +485,7 @@ export function StockFlowFrame({ actorEmail, actorRole, actorRoles, staffAuth = 
       </header>
       {deviceNotice ? <output className="flex shrink-0 items-center justify-between gap-3 border-b border-sf-warning-line bg-sf-warning-soft px-4 py-2 text-xs font-semibold text-sf-warning sm:px-6"><span className="inline-flex items-center gap-1"><TriangleAlert size={16} aria-hidden="true" className="shrink-0" />{deviceNotice}</span><button type="button" onClick={() => setDeviceNotice('')} className="min-h-8 shrink-0 rounded-lg px-3 font-bold hover:bg-sf-warning-line">Dismiss</button></output> : null}
       {roleGuideOpen ? <RoleGuideCard roles={roles} onClose={closeRoleGuide} /> : null}
+      {feedbackOpen ? <UsageFeedback screen={surface} onClose={() => setFeedbackOpen(false)} /> : null}
       {readyEmail === actorEmail && <DataFreshnessNotice key={actorEmail} canAct={hasAnyStockFlowRole(roles, ['administrator', 'management'])} showEconomics={surfaces.includes('economics')} />}
       {roleChangeMessage ? <output aria-live="polite" className="fixed inset-x-0 top-0 z-50 flex min-h-14 max-w-full items-center justify-between gap-2 border-b border-sf-warning-line bg-white px-3 py-1 text-sm shadow sm:px-6"><span className="min-w-0 flex-1">{roleChangeMessage}</span><button type="button" onClick={() => window.location.reload()} className="min-h-11 shrink-0 rounded-lg bg-sf-ink px-4 font-bold text-white">Reload</button><button type="button" onClick={() => setRoleChangeMessage('')} className="min-h-11 shrink-0 rounded-lg px-2 text-sf-muted">Later</button></output> : null}
       {surface === 'today' && todayOpenError ? <p role="alert" className="px-4 text-sm text-sf-danger">{todayOpenError}</p> : null}
