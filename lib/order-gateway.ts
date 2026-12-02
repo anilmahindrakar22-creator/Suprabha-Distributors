@@ -69,6 +69,7 @@ export type GatewayAction =
   | 'get_data_checks'
   | 'get_data_speed_report'
   | 'get_go_live'
+  | 'get_go_live_daily'
   | 'acknowledge_economic_exceptions'
   | 'exclude_accounting_only_sale'
   | 'exclude_errored_voucher'

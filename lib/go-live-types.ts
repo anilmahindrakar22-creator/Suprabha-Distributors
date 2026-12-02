@@ -27,3 +27,32 @@ export function normalizeGoLive(body: unknown): GoLiveResponse {
     || !Object.values(body.membersByRole).every(integer)) throw new Error('Invalid go-live report');
   return body as unknown as GoLiveResponse;
 }
+
+export type GoLiveDay = { day: string; activePeople: number; ordersEntered: number; ordersLinkedToTally: number; visitsLogged: number };
+export type GoLiveDaily = {
+  days: GoLiveDay[];
+  people: { email: string; actionsToday: number; visitsToday: number }[];
+  labsSized: { total: number; thisWeek: number };
+  generatedAt: string;
+};
+export function normalizeGoLiveDaily(body: unknown): GoLiveDaily {
+  if (!object(body) || !keys(body, ['days','people','labsSized','generatedAt']) || !iso(body.generatedAt)
+    || !Array.isArray(body.days) || body.days.length !== 14 || !body.days.every(row => object(row)
+      && keys(row, ['day','activePeople','ordersEntered','ordersLinkedToTally','visitsLogged']) && date(row.day)
+      && ['activePeople','ordersEntered','ordersLinkedToTally','visitsLogged'].every(k => integer(row[k]))
+      && (row.ordersLinkedToTally as number) <= (row.ordersEntered as number))
+    || !Array.isArray(body.people) || body.people.length > 50 || !body.people.every(row => object(row)
+      && keys(row, ['email','actionsToday','visitsToday']) && typeof row.email === 'string' && row.email.length > 0
+      && integer(row.actionsToday) && integer(row.visitsToday))
+    || !object(body.labsSized) || !keys(body.labsSized, ['total','thisWeek'])
+    || !integer(body.labsSized.total) || !integer(body.labsSized.thisWeek)
+    || (body.labsSized.thisWeek as number) > (body.labsSized.total as number)) throw new Error('Invalid go-live daily report');
+  return body as unknown as GoLiveDaily;
+}
+export type GoLiveView = GoLiveResponse & { daily: GoLiveDaily | null };
+export function normalizeGoLiveView(body: unknown): GoLiveView {
+  if (!object(body) || !(keys(body, ['weeks','people','membersByRole','generatedAt'])
+    || keys(body, ['weeks','people','membersByRole','generatedAt','daily']))) throw new Error('Invalid go-live report');
+  const { daily, ...weekly } = body;
+  return { ...normalizeGoLive(weekly), daily: Object.hasOwn(body, 'daily') && daily !== null ? normalizeGoLiveDaily(daily) : null };
+}

@@ -30,4 +30,19 @@ describe('GoLiveCard', () => {
  expect(html).toContain('staff · management · 4 actions · 2 orders · 3 visits · Last active: never');
  expect(html).toContain('overflow-x-auto');
  });
+ it('renders daily activity and lab sizing when daily data is present', () => {
+ const daily = {
+ days: Array.from({ length: 14 }, (_, index) => ({ day: `2026-11-${26 - index}`, activePeople: 4, ordersEntered: 3, ordersLinkedToTally: 2, visitsLogged: 5 })),
+ people: [{ email: 'staff@example.test', actionsToday: 3, visitsToday: 2 }],
+ labsSized: { total: 12, thisWeek: 3 },
+ generatedAt: valid.generatedAt,
+ };
+ vi.mocked(useState).mockReturnValueOnce([{ ...valid, daily }, vi.fn()]);
+ const html = renderToStaticMarkup(<GoLiveCard />);
+ expect(html).toContain(' · today: 4 active, 5 visits');
+ expect(html).toContain('<h3 class="font-semibold">Last 14 days</h3>');
+ expect(html).toContain('<th>Day</th><th>Orders</th><th>Linked to Tally</th><th>Visits</th><th>Active people</th>');
+ expect(html).toContain('Labs with a lab size: 12 (3 this week)');
+ expect(html).toContain('Last active: never · 2 visits today');
+ });
 });

@@ -1900,6 +1900,20 @@
     "remoteVersion": null,
     "remoteSha256": null,
     "status": "not_deployed"
+},
+{
+    "localFile": "20270221090000_accounts_money_mask.sql",
+    "localSha256": "eedbec9f0ec7aae2e9683baf02ea20201413e6cccfa6d0ec178ee1a903041e98",
+    "remoteVersion": null,
+    "remoteSha256": null,
+    "status": "not_deployed"
+},
+{
+    "localFile": "20270221100000_go_live_daily.sql",
+    "localSha256": "83f70d7d937350d6945188c4149d5ccda899eb7244dc5beb6ebba111215a4655",
+    "remoteVersion": null,
+    "remoteSha256": null,
+    "status": "not_deployed"
 }
                    ],
     "liveCheck":  {
