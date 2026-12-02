@@ -42,7 +42,7 @@ test('To order is expanded, keeps unknown stock last and opens waiting orders on
   }
 });
 
-test('To order groups items by stock group, collapsed, with waiting groups first and lowest price on one line', async ({ page }) => {
+test('To order groups items by stock group, collapsed, with waiting groups first and suggested supplier on one line', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.route('**/api/requirements?*', async (route) => {
     const url = new URL(route.request().url());
@@ -66,7 +66,7 @@ test('To order groups items by stock group, collapsed, with waiting groups first
   await groups.first().locator('summary').click();
   const row = section.getByRole('article', { name: 'Beta waiting reagent' });
   await expect(row).toBeVisible();
-  await expect(row.getByText(/Lowest price: Generic supplier/)).toBeVisible();
+  await expect(row.getByText(/Suggested supplier: Generic supplier/)).toBeVisible();
   await expect(section.getByRole('article', { name: 'Alpha calm reagent' })).toBeHidden();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });

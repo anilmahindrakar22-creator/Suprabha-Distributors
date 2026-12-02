@@ -190,7 +190,7 @@ export function PurchaseOrderReview({ items, onClose, onCreated, onConflict, pre
             <label htmlFor={`${id}-supplier`} className="block text-sm">Supplier</label>
             <select id={`${id}-supplier`} aria-label={`Supplier for ${line.item.itemName}`} className={input} required disabled={!line.options?.length} value={line.supplierName} onChange={(e) => update(line.item.itemKey, { supplierName: e.target.value })}>
               {!line.supplierName || !line.options?.length ? <option value="">{line.options ? 'Choose a supplier' : 'Loading suppliers…'}</option> : null}
-              {line.options?.map((option) => <option key={option.supplierName} value={option.supplierName}>{option.supplierName}{option.lowest ? ' (lowest)' : ''}{Object.hasOwn(option, 'rate') ? ` · ₹${option.rate}` : ''}</option>)}
+              {line.options?.map((option) => <option key={option.supplierName} value={option.supplierName}>{option.supplierName}{option.lowest ? ' (lowest)' : ''}{typeof option.rate === 'number' ? ` · ₹${option.rate}` : ''}</option>)}
             </select>
             </div>
             </div>
@@ -358,7 +358,7 @@ function PurchaseOrderCard({ po, roles, actorEmail, tallyCount, lateDays, onRefr
     {po.supplierConfirmedAt ? <p className="text-xs text-sf-muted">Supplier confirmed {date(po.supplierConfirmedAt)}</p> : null}
     {expanded ? <ul className="min-w-0 space-y-2 text-sm">{po.lines.map((line) => {
       const pending = po.pendingCorrections?.find(request => request.itemKey === line.itemKey);
-      return <li key={line.itemKey} className="min-w-0 break-words [overflow-wrap:anywhere]"><span>{line.itemName} — {line.quantity} {line.unit}{line.receivedQuantity > 0 ? ` · received ${line.receivedQuantity}` : ''}{Object.hasOwn(line, 'rate') ? ` · ₹${line.rate ?? '—'}` : ''}{line.originalQuantity !== undefined && line.originalQuantity !== line.quantity ? ` (first ${line.originalQuantity})` : ''}</span>
+      return <li key={line.itemKey} className="min-w-0 break-words [overflow-wrap:anywhere]"><span>{line.itemName} — {line.quantity} {line.unit}{line.receivedQuantity > 0 ? ` · received ${line.receivedQuantity}` : ''}{typeof line.rate === 'number' ? ` · ₹${line.rate ?? '—'}` : ''}{line.originalQuantity !== undefined && line.originalQuantity !== line.quantity ? ` (first ${line.originalQuantity})` : ''}</span>
         {po.status === 'open' ? <div className="mt-1">{line.locked ? <span className="text-xs text-sf-muted">Locked: Tally receipt</span> : pending ? <span className="text-xs text-sf-muted">Waiting: {pending.fromQuantity} → {pending.toQuantity}</span> : <button className={button} aria-label={`Correct quantity for ${line.itemName}`} disabled={sharing.locked || command.locked || pdfBusy} onClick={() => setCorrectLine(line)}>Correct</button>}</div> : null}
       </li>;
     })}</ul> : null}
@@ -366,7 +366,7 @@ function PurchaseOrderCard({ po, roles, actorEmail, tallyCount, lateDays, onRefr
       <p>{po.lines.find(line => line.itemKey === request.itemKey)?.itemName ?? request.itemKey}: {request.fromQuantity} → {request.toQuantity} · by {request.requestedByEmail}</p>
       {canReview && request.requestedByEmail.toLowerCase() !== actorEmail.toLowerCase() ? <button className={button} aria-label={`Review correction for ${po.lines.find(line => line.itemKey === request.itemKey)?.itemName ?? request.itemKey}`} disabled={sharing.locked || command.locked || pdfBusy} onClick={() => setReviewRequest(request)}>Review</button> : null}
     </li>)}</ul> : null}
-    {Object.hasOwn(po, 'totalValue') ? <p className="text-sm font-semibold">Total ₹{po.totalValue ?? '—'}</p> : null}
+    {typeof po.totalValue === 'number' ? <p className="text-sm font-semibold">Total ₹{po.totalValue ?? '—'}</p> : null}
     {po.status === 'open' ? <div className="flex flex-wrap gap-2">
       <button className={button} aria-label={`Share ${po.poNumber}`} disabled={sharing.busy || command.locked || pdfBusy || (sharing.locked && shareChannel !== 'text')} onClick={async () => {
         try {

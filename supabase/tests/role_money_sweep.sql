@@ -56,7 +56,7 @@ insert into rms_actions(action,gateway)
  ('order_summary','get_order_summary'),('order_list','list_orders'),('order_activity','get_order_events'),('order_detail','get_order_details'),
  ('pricing','get_order_pricing,list_price_contracts,list_pricing_policies,get_customer_price_book,preview_customer_prices,preview_customer_group_margin,get_product_price_impact,list_standard_item_prices'),
  ('submission_recovery','recover_order_submission'),('service','get_service_workspace'),('accounts','get_accounts'),('product_request','list_product_requests'),
- ('purchase','supplier_options,list_purchase_orders'),('po_revision','list_po_corrections'),('letterhead_extras','get_letterhead_extras'),('letterhead','get_letterhead'),
+ ('purchase','supplier_options,list_purchase_orders'),('po_revision','list_po_corrections'),('letterhead_extras','get_letterhead_extras'),('letterhead','get_letterhead'),('letterhead_ids','get_letterhead_ids'),
  ('po_unlinked','get_unlinked_receipts'),('po_receipt','get_tally_receipts,get_tally_receipt_counts'),('push','push_config'),
  ('requirements','get_requirements'),('requirement_orders','get_requirement_orders'),('stock_alert','get_stock_alerts'),
  ('economics','get_link_suggestions,get_data_checks,get_data_speed_report,get_go_live,get_economic_source_lines,get_economic_exceptions,get_economic_products,get_economic_cost_review,get_economic_line_refs,get_instrument_economics,get_sales_coverage'),

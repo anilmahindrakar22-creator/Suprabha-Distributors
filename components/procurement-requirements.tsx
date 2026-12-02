@@ -345,7 +345,7 @@ export function ProcurementRequirements({ onOpenOrder, roles = [], refreshKey = 
               <h3 className="min-w-0 flex-1 break-words text-left text-sm font-semibold">{item.itemName}</h3>
               <p className="shrink-0 text-right text-sm font-bold">Order {item.state === 'stock_unknown' || item.suggestedQty === null ? '—' : quantity(item.suggestedQty)}</p>
             </div>
-            <p className="break-words text-xs text-sf-muted"><span className="text-sf-body">{toOrderReasonText(item)}</span>{permitted && runsOutKeys?.has(item.itemKey) ? <> · <span className="text-xs text-sf-warning">Runs out before delivery</span></> : null} · {toOrderStockText(item)}{item.lowestSupplier ? <> · Lowest price: {item.lowestSupplier.supplierName}</> : null}</p>
+            <p className="break-words text-xs text-sf-muted"><span className="text-sf-body">{toOrderReasonText(item)}</span>{permitted && runsOutKeys?.has(item.itemKey) ? <> · <span className="text-xs text-sf-warning">Runs out before delivery</span></> : null} · {toOrderStockText(item)}{item.lowestSupplier ? <> · Suggested supplier: {item.lowestSupplier.supplierName}</> : null}</p>
             {item.waitingOrders > 0 ? <button type="button" aria-expanded={waitingOrigin === item.itemKey} onClick={() => toggleWaitingOrders(item.itemKey)} className="mt-1 min-h-11 rounded-lg border border-sf-line px-3 text-xs font-bold text-sf-body">
               {waitingOrigin === item.itemKey ? 'Hide waiting orders' : 'View waiting orders'}
             </button> : null}
