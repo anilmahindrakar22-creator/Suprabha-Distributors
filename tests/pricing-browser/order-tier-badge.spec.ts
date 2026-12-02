@@ -31,7 +31,7 @@ async function mockOrders(page: Page, failTiers = false) {
   return requested;
 }
 
-for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
+for (const viewport of [{ width: 375, height: 812 }, { width: 1280, height: 800 }]) {
   test(`Orders tier badges and cached filter changes at ${viewport.width}`, async ({ page }) => {
     await page.setViewportSize(viewport);
     const requested = await mockOrders(page);
@@ -41,11 +41,11 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 
     const untiered = page.getByRole('button', { name: /^SF-TIER-003,/ });
     const badge = diamond.getByTitle('Diamond lab', { exact: true });
     await expect(badge).toBeVisible();
-    await expect(badge.locator('svg')).toHaveCount(4);
+    await expect(badge).toHaveText('Diamond');
     await expect(untiered).toBeVisible();
-    await expect(silver.getByTitle('Silver lab', { exact: true }).locator('svg')).toHaveCount(1);
+    await expect(silver.getByTitle('Silver lab', { exact: true })).toHaveText('Silver');
     await expect(untiered.locator('[title$=" lab"]')).toHaveCount(0);
-    // A long name truncates without clipping the icon at either viewport.
+    // A long name truncates without clipping the badge at either viewport.
     const rowBox = await diamond.boundingBox();
     const badgeBox = await badge.boundingBox();
     expect(badgeBox!.x + badgeBox!.width).toBeLessThanOrEqual(rowBox!.x + rowBox!.width);

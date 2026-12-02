@@ -927,7 +927,7 @@ export function OrderWorkspace({ actorEmail, initialStatus = 'open', initialQuer
             <div className="flex items-center gap-1">
               <button type="button" autoFocus aria-label="Back to orders" onClick={() => setOpenOrderId('')} className="grid min-h-11 min-w-11 place-items-center rounded-xl text-sf-ink hover:bg-sf-soft"><BackIcon /></button>
               <div className="min-w-0 flex-1">
-                <p className="flex min-w-0 items-center gap-1 text-base font-black text-sf-ink"><span className="min-w-0 truncate">{openOrder.customerName}</span><CustomerTierBadge tier={tiers[openOrder.id]} withLabel /></p>
+                <p className="flex min-w-0 items-center gap-1 text-base font-black text-sf-ink"><span className="min-w-0 truncate">{openOrder.customerName}</span><CustomerTierBadge tier={tiers[openOrder.id]} /></p>
                 <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-sf-subtle"><span className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${orderStageStyle(openOrder.status).chip}`}>{orderStageStyle(openOrder.status).label}</span><OrderFlagBadge order={openOrder} /><span>{openOrder.orderNumber}</span><time dateTime={openOrder.createdAt} className="basis-full sm:basis-auto">Ordered {orderDateTime(openOrder.createdAt)}</time></p>
               </div>
             </div>
