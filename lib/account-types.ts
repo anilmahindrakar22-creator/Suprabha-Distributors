@@ -54,7 +54,7 @@ export type AccountRow = {
   nextVisitOn: string | null; lastOrderOn: string | null;
 };
 export type AccountsResponse = {
-  classPolicy: { aMinPaise: string; bMinPaise: string };
+  classPolicy: { aMinPaise: string; bMinPaise: string } | null;
   accounts: AccountRow[];
   page: { page: number; pageSize: number; total: number };
   owners: { email: string; name: string | null }[];
@@ -62,6 +62,27 @@ export type AccountsResponse = {
   canAssign: boolean; canSeeMyActions?: boolean; canSeeProspects?: boolean; canEraseContacts: boolean; canSeePowerMap: boolean; actorEmail: string; today: string;
 };
 export type AccountsGatewayResponse = Omit<AccountsResponse, 'canAssign' | 'canEraseContacts' | 'actorEmail'>;
+
+export const accountMoneyRoles = ['administrator', 'management', 'sales'] as const;
+
+export function maskAccountMoney<T>(body: T, roles: readonly string[]): T {
+  if (roles.some(role => accountMoneyRoles.includes(role as typeof accountMoneyRoles[number]))) return body;
+  const copy = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(copy);
+    if (!value || typeof value !== 'object') return value;
+    const source = value as Record<string, unknown>;
+    const result: Record<string, unknown> = {};
+    for (const [key, child] of Object.entries(source)) {
+      if (key === 'classPolicy') result[key] = null;
+      else if (key === 'class' && child && typeof child === 'object' && !Array.isArray(child) && Object.hasOwn(child, 'monthlyPaise')) {
+        result[key] = { ...copy(child) as Record<string, unknown>, monthlyPaise: null };
+      } else result[key] = copy(child);
+    }
+    return result;
+  };
+  return copy(body) as T;
+}
+
 export type GetAccountsPayload = { search: string; scope: 'all' | 'mine'; page: number; ownerEmail?: string; territoryId?: string; unassignedTerritory?: true; class?: string; alert?: PowerAlert };
 export function validateGetAccountsPayload(input: unknown): GetAccountsPayload | null {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return null;

@@ -5,6 +5,7 @@ vi.mock('@/lib/stockflow-session', () => ({ getStockFlowSession: mocks.session }
 vi.mock('@/lib/order-gateway', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/order-gateway')>(), callOrderGateway: mocks.gateway }));
 import { GET, POST } from '@/app/api/accounts/route';
 import { OrderGatewayError } from '@/lib/order-gateway';
+import { maskAccountMoney } from '@/lib/account-types';
 
 const id = '12345678-1234-4234-8234-123456789abc';
 const command = { action: 'assign_account', customerId: id, territoryId: id, ownerEmail: 'sales@example.test', expectedVersion: null, idempotencyKey: 'accounts-route-key-001' };
@@ -45,6 +46,50 @@ describe('accounts API', () => {
     mocks.gateway.mockResolvedValue({ ok: true, customerId: id, visitId: id });
     const response = await POST(post({ action: 'log_visit', customerId: id, visitedOn: '2026-10-14', outcome: 'met', idempotencyKey: 'social-route-visit-0001' }));
     expect(await response.json()).toHaveProperty('visitId', id);
+  });
+  it('masks account money for Operations only and preserves class details', async () => {
+    mocks.session.mockResolvedValue({ email: 'ops@example.test', roles: ['operations'] });
+    const seeded = { ...workspace, accounts: [
+      { id, class: { state: 'A', monthlyPaise: '42000000', window: { from: '2026-07-01', to: '2026-09-30' } } },
+      { id: 'other', class: { state: 'B', monthlyPaise: '21000000', window: { from: '2026-04-01', to: '2026-06-30' } } },
+    ] };
+    mocks.gateway.mockResolvedValue(seeded);
+    const response = await get();
+    const body = await response.json() as { accounts: { class: { monthlyPaise: string | null; state: string; window: unknown } }[]; classPolicy: unknown };
+    expect(body.accounts.map((row: { class: { monthlyPaise: string | null } }) => row.class.monthlyPaise)).toEqual([null, null]);
+    expect(body.classPolicy).toBeNull();
+    expect(body.accounts[0].class.state).toBe('A');
+    expect(body.accounts[0].class.window).toEqual(seeded.accounts[0].class.window);
+    expect(JSON.stringify(body)).not.toContain('42000000');
+    expect(JSON.stringify(body)).not.toContain('21000000');
+  });
+  it.each([[['operations', 'sales']], [['management']], [['administrator']]] as string[][][])('preserves money for roles %j', async roles => {
+    mocks.session.mockResolvedValue({ email: 'member@example.test', roles });
+    const classPolicy = { aMinPaise: '20000000', bMinPaise: '7500000' };
+    const seeded = { ...workspace, classPolicy, accounts: [
+      { id, class: { state: 'A', monthlyPaise: '42000000', window: { from: '2026-07-01', to: '2026-09-30' } } },
+      { id: 'other', class: { state: 'B', monthlyPaise: '21000000', window: { from: '2026-04-01', to: '2026-06-30' } } },
+    ] };
+    mocks.gateway.mockResolvedValue(seeded);
+    const body = await (await get()).json() as { accounts: { class: { monthlyPaise: string | null } }[]; classPolicy: unknown };
+    expect(body.accounts[0].class.monthlyPaise).toBe('42000000');
+    expect(body.classPolicy).toEqual(classPolicy);
+  });
+  it('masks money in POST command results for Operations only', async () => {
+    mocks.session.mockResolvedValue({ email: 'ops@example.test', roles: ['operations'] });
+    mocks.gateway.mockResolvedValue({ ok: true, class: { state: 'A', monthlyPaise: '42000000', window: { from: '2026-07-01', to: '2026-09-30' } } });
+    expect(await (await POST(post(command))).json()).toMatchObject({ class: { state: 'A', monthlyPaise: null } });
+  });
+  it('deep-copies and recursively masks nested values, and preserves reference for money roles', () => {
+    const input = { classPolicy: { aMinPaise: '20000000' }, rows: [{ class: { state: 'A', monthlyPaise: '42000000', window: { from: 'a', to: 'b' } } }] };
+    const masked = maskAccountMoney(input, ['operations']);
+    expect(masked).not.toBe(input);
+    expect(masked.rows[0].class.monthlyPaise).toBeNull();
+    expect(masked.rows[0].class.state).toBe('A');
+    expect(masked.classPolicy).toBeNull();
+    expect(input.rows[0].class.monthlyPaise).toBe('42000000');
+    expect(input.classPolicy).toEqual({ aMinPaise: '20000000' });
+    expect(maskAccountMoney(input, ['sales'])).toBe(input);
   });
   it.each(['no_decision_maker', 'decision_maker_not_met', 'influential_blocker'])('maps alert=%s with class filtering', async alert => {
     expect((await get(`?alert=${alert}&class=A`)).status).toBe(200);
