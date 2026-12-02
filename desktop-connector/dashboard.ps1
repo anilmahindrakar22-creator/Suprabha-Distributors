@@ -701,6 +701,36 @@ function Get-TallyPurchaseData {
     }
 }
 
+function Resolve-ReorderGroup([string]$GroupName, [hashtable]$GroupParents, [string]$DiasysGroup) {
+    if ($GroupName -in @('SYS 480', 'SYS Aurora', 'Sysmex')) { return $GroupName }
+    $cursor = $GroupName
+    $seen = @{}
+    while ($cursor -and -not $seen.ContainsKey($cursor)) {
+        if ($cursor -eq $DiasysGroup) { return $DiasysGroup }
+        $seen[$cursor] = $true
+        $cursor = $GroupParents[$cursor]
+    }
+    $GroupName = $GroupName.Trim()
+    if (-not $GroupName) { return 'Uncategorised' }
+    return $GroupName
+}
+
+function Get-ReorderGroupList([string[]]$Preferred, $Rows) {
+    $groups = New-Object 'System.Collections.Generic.List[string]'
+    $otherGroups = New-Object 'System.Collections.Generic.List[string]'
+    $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($group in $Preferred) {
+        if ($seen.Add($group)) { $groups.Add($group) }
+    }
+    foreach ($row in $Rows) {
+        $group = [string]$row.group
+        if ($seen.Add($group)) { $otherGroups.Add($group) }
+    }
+    $otherGroups.Sort([StringComparer]::OrdinalIgnoreCase)
+    $groups.AddRange($otherGroups)
+    return ,$groups.ToArray()
+}
+
 function Read-ReorderData {
     $today = (Get-Date).Date
     $financialYear = if ($today.Month -ge 4) { $today.Year } else { $today.Year - 1 }
@@ -772,17 +802,6 @@ function Read-ReorderData {
     foreach ($item in $stockDoc.SelectNodes('//STOCKITEM')) { $groupMap[$item.GetAttribute('NAME')] = [string]$item.PARENT.'#text' }
     $groupParents = @{}
     foreach ($stockGroup in $stockDoc.SelectNodes('//STOCKGROUP')) { $groupParents[$stockGroup.GetAttribute('NAME')] = [string]$stockGroup.PARENT.'#text' }
-    function Resolve-TrackedGroup([string]$GroupName) {
-        if ($GroupName -in @('SYS 480', 'SYS Aurora', 'Sysmex')) { return $GroupName }
-        $cursor = $GroupName
-        $seen = @{}
-        while ($cursor -and -not $seen.ContainsKey($cursor)) {
-            if ($cursor -eq $diasysGroup) { return $diasysGroup }
-            $seen[$cursor] = $true
-            $cursor = $groupParents[$cursor]
-        }
-        return $null
-    }
     $names = @($reportDoc.ENVELOPE.ROSNAME)
     $reportByItem = @{}
     for ($i = 0; $i -lt $names.Count; $i++) {
@@ -796,7 +815,7 @@ function Read-ReorderData {
     }
     $rows = for ($i = 0; $i -lt $names.Count; $i++) {
         $name = [string]$names[$i]
-        $group = Resolve-TrackedGroup $groupMap[$name]
+        $group = Resolve-ReorderGroup $groupMap[$name] $groupParents $diasysGroup
         if ($null -ne $group) {
             $order = Get-Number ([string]$reportDoc.ENVELOPE.ROSREQDQTY[$i])
             if ($order -gt 0) {
@@ -821,8 +840,7 @@ function Read-ReorderData {
     $catalog = foreach ($item in $stockDoc.SelectNodes('//STOCKITEM')) {
         $itemName = ([string]$item.GetAttribute('NAME')).Trim()
         if (-not $itemName) { continue }
-        # Orders must use the complete Tally stock-item ledger. Reorder rows
-        # remain restricted to the explicitly tracked diagnostic groups above.
+        # Orders must use the complete Tally stock-item ledger.
         $group = ([string]$groupMap[$itemName]).Trim()
         if (-not $group) { $group = 'Uncategorised' }
         $orderState = $reportByItem[$itemName]
@@ -869,7 +887,7 @@ function Read-ReorderData {
             returnsPending = $null
             urgentExceptions = $null
         }
-        groups = $allowedGroups
+        groups = Get-ReorderGroupList $allowedGroups $sorted
         rows = $sorted
         catalog = $catalog
         customers = $customers
