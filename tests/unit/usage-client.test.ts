@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { flushUsage, recordUsage, searchUsageDetail, setUsageScreen, startUsage, stopUsage, useSearchUsage } from '../../lib/usage-client';
+import { flushUsage, recordUsage, searchUsageDetail, sendFeedback, setUsageScreen, startUsage, stopUsage, useSearchUsage } from '../../lib/usage-client';
 import { normalizeUsageBatch, type UsageEvent } from '../../lib/usage-types';
 
 let original: ReturnType<typeof vi.fn>;
@@ -51,6 +51,21 @@ afterEach(() => {
   stopUsage(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers();
 });
 describe('usage recorder', () => {
+  it('sends feedback directly and returns true on 204', async () => {
+    original.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    expect(await sendFeedback('Order Details!', '  please fix this  ')).toBe(true);
+    expect(original).toHaveBeenCalledTimes(1);
+    const [url, init] = original.mock.calls[0];
+    expect(url).toBe('/api/usage');
+    expect(init).toMatchObject({ method: 'POST', headers: { 'content-type': 'text/plain' } });
+    const body = JSON.parse(init.body);
+    expect(body.events).toHaveLength(1);
+    expect(body.events[0]).toMatchObject({ kind: 'feedback', screen: 'order-details-', detail: { note: 'please fix this' } });
+  });
+  it('returns false for non-204 feedback responses', async () => { original.mockResolvedValueOnce(new Response(null, { status: 503 })); expect(await sendFeedback('orders', 'check')).toBe(false); });
+  it('returns false when feedback fetch rejects', async () => { original.mockRejectedValueOnce(new Error('offline')); expect(await sendFeedback('orders', 'check')).toBe(false); });
+  it('returns false when not started', async () => { stopUsage(); expect(await sendFeedback('orders', 'check')).toBe(false); });
+  it('returns false for a blank feedback note', async () => { expect(await sendFeedback('orders', '  ')).toBe(false); expect(original).not.toHaveBeenCalled(); });
   it('returns the identical response and leaves the body readable', async () => {
     const response = new Response('original'); original.mockResolvedValueOnce(response);
     expect(await window.fetch('/api/orders')).toBe(response);

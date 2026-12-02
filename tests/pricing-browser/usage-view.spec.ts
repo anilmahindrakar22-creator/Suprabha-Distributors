@@ -51,3 +51,15 @@ test('Staff can send feedback to management', async ({ page }) => {
  await expect(page.getByText('Thanks — sent to management.', { exact: true })).toBeVisible();
  await expect.poll(() => bodies.some(body => body.includes('"kind":"feedback"')), { timeout: 2000 }).toBe(true);
 });
+
+test('Staff keep feedback text when sending fails', async ({ page }) => {
+ await page.route('**/api/usage', route => route.request().method() === 'POST' ? route.fulfill({ status: 503 }) : route.continue());
+ await page.setViewportSize({ width: 375, height: 900 });
+ await page.goto('/?view=frame&role=operations&roles=operations');
+ await page.getByRole('button', { name: 'Something wrong?', exact: true }).click();
+ const textarea = page.getByRole('textbox', { name: 'What went wrong?', exact: true });
+ await textarea.fill('The account search needs a check.');
+ await page.getByRole('button', { name: 'Send', exact: true }).click();
+ await expect(page.getByRole('alert')).toHaveText("Couldn't send. Please try again.");
+ await expect(textarea).toHaveValue('The account search needs a check.');
+});

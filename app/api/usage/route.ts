@@ -33,6 +33,9 @@ export async function POST(request: Request) {
   finally { reader.releaseLock(); }
   const batch = normalizeUsageBatch(input);
   if (!batch) return failure('Invalid usage batch', 400);
-  try { await callOrderGateway(session.email, 'record_usage', batch); } catch { /* Best effort. */ }
+  try {
+    const result = await callOrderGateway(session.email, 'record_usage', batch);
+    if (result && typeof result === 'object' && 'accepted' in result && result.accepted === 0) return failure('Too many usage events', 429);
+  } catch { return failure('Not recorded', 503); }
   return new Response(null, { status: 204, headers });
 }

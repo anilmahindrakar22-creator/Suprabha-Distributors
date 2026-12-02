@@ -14,5 +14,6 @@ describe('usage route', () => {
   it('bounds actual bytes without a content length', async () => { expect((await request('é'.repeat(8193))).status).toBe(413); expect(mocks.gateway).not.toHaveBeenCalled(); });
   it.each(['{', '{}'])('rejects invalid JSON or batch %s', async body => { const r = await request(body); expect(r.status).toBe(400); expect(await r.json()).toEqual({ error: 'Invalid usage batch' }); expect(mocks.gateway).not.toHaveBeenCalled(); });
   it('accepts an operations beacon as text/plain', async () => { const r = await request(); expect(r.status).toBe(204); expect(await r.text()).toBe(''); expect(r.headers.get('cache-control')).toBe('private, no-store'); expect(mocks.gateway).toHaveBeenCalledExactlyOnceWith('ops@test.local', 'record_usage', batch); });
-  it('remains best effort on gateway failure', async () => { mocks.gateway.mockRejectedValue(new Error('offline')); expect((await request()).status).toBe(204); });
+  it('reports gateway failure', async () => { mocks.gateway.mockRejectedValue(new Error('offline')); expect((await request()).status).toBe(503); });
+  it('reports when the gateway rejects all usage events', async () => { mocks.gateway.mockResolvedValue({ accepted: 0 }); expect((await request()).status).toBe(429); });
 });

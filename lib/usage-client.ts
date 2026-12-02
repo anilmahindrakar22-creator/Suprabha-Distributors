@@ -37,6 +37,14 @@ export function recordUsage(kind: UsageKind, screen: string, detail: UsageEvent[
     if (queue.length >= 10) flush(false);
   } catch { /* Analytics is best effort. */ }
 }
+export async function sendFeedback(screen: string, note: string): Promise<boolean> {
+  try {
+    if (!started || !note.trim()) return false;
+    const body = JSON.stringify({ sessionId, device, events: [{ kind: 'feedback', screen: sanitize(screen), at: new Date().toISOString(), detail: { note: note.trim().slice(0, 500) } }] });
+    const response = await (originalFetch ?? fetch).call(window, '/api/usage', { method: 'POST', headers: { 'content-type': 'text/plain' }, body });
+    return response.status === 204;
+  } catch { return false; }
+}
 const clientError = () => { try { recordUsage('error', currentScreen, { status: 0, path: 'client' }); } catch {} };
 const visibility = () => { try { if (document.visibilityState === 'hidden') flush(true); } catch {} };
 
