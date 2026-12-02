@@ -6,22 +6,28 @@ import { rupeesInWords } from './amount-in-words';
 export type PoPdfExtras = { logo: { type: 'image/png' | 'image/jpeg'; bytes: Uint8Array } | null; terms: string[] };
 export type PoPdfRow = { serial: string; item: string; quantity: string; unit: string; rate?: string; amount?: string };
 export type PoPdfContent = {
-  companyName: string; letterheadLines: string[]; title: 'Purchase order';
+  companyName: string; title: 'Purchase order';
   poNumber: string; date: string; supplier: string; showRates: boolean;
   columns: string[]; rows: PoPdfRow[]; total?: string;
-  deliveryTo: string[]; signatureNote: string; fileName: string;
+  billTo: string[]; shipTo: string[]; itemCountLabel: string; cancelled: boolean;
+  signatory: { forLine: string; label: string }; signatureNote: string; fileName: string;
   logo: PoPdfExtras['logo']; amountInWords?: string; gstNote: string | null; instructions: string[]; footer: string;
 };
 
-const lines = (value: string) => value.split('\n').map((line) => line.trim()).filter(Boolean);
+const cleanLine = (value: string) => value.replace(/(?:,\s*)+/g, ', ').replace(/\s+/g, ' ').replace(/^[, ]+|[, ]+$/g, '');
+const lines = (value: string) => value.split('\n').map(cleanLine).filter(Boolean);
 
 export function buildPoPdfContent(po: PurchaseOrder, letterhead: Letterhead | null, extras?: PoPdfExtras | null): PoPdfContent {
   const companyName = letterhead?.companyName || 'Suprabha Distributors';
-  const letterheadLines = letterhead ? [
-    ...lines(letterhead.address),
+  const address = letterhead ? lines(letterhead.address) : [];
+  const delivery = letterhead ? lines(letterhead.deliveryAddress) : [];
+  const comparable = (values: string[]) => values.join('').toLowerCase().replace(/\s/g, '');
+  const billTo = letterhead ? [
+    companyName, ...address,
     ...(letterhead.gstin ? [`GSTIN: ${letterhead.gstin}`] : []),
     ...(letterhead.phone ? [`Phone: ${letterhead.phone}`] : []),
-  ] : [];
+  ] : [companyName];
+  const shipTo = delivery.length && comparable(delivery) !== comparable(address) ? delivery : ['Same as billing address'];
   const parsedDate = new Date(po.createdAt);
   const date = Number.isFinite(parsedDate.getTime())
     ? new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric' }).format(parsedDate)
@@ -33,7 +39,7 @@ export function buildPoPdfContent(po: PurchaseOrder, letterhead: Letterhead | nu
       serial: String(index + 1),
       item: line.itemName,
       quantity: String(Math.round(line.quantity * 1000) / 1000),
-      unit: line.unit ?? '',
+      unit: line.unit?.trim() || '—',
     };
     if (showRates) {
       if (line.rate === null) {
@@ -47,14 +53,17 @@ export function buildPoPdfContent(po: PurchaseOrder, letterhead: Letterhead | nu
     return row;
   });
   const content: PoPdfContent = {
-    companyName, letterheadLines, title: 'Purchase order', poNumber: po.poNumber, date,
+    companyName, title: 'Purchase order', poNumber: po.poNumber, date,
     supplier: po.supplierName, showRates, columns, rows,
-    deliveryTo: letterhead ? (lines(letterhead.deliveryAddress).length ? lines(letterhead.deliveryAddress) : lines(letterhead.address)) : [],
+    billTo, shipTo, itemCountLabel: `${rows.length} ${rows.length === 1 ? 'item' : 'items'}`,
+    signatory: { forLine: `For ${companyName}`, label: 'Authorised signatory' },
+    cancelled: po.status === 'cancelled',
     signatureNote: 'This is a computer-generated purchase order and does not need a signature.',
     fileName: `${po.poNumber.replaceAll('/', '-')}.pdf`,
     logo: extras?.logo ?? null,
     gstNote: showRates ? 'Rates are exclusive of GST; GST as applicable.' : null,
     instructions: [`Please quote ${po.poNumber} on your invoice and delivery challan.`,
+      'Please confirm this order and your expected delivery date.',
       ...(extras?.terms ?? []).map(term => term.trim()).filter(Boolean).slice(0, 5)],
     footer: `Computer-generated purchase order · ${po.poNumber}`,
   };

@@ -56,6 +56,8 @@ async function render(label: string, order = po, letterhead: Letterhead | null =
     texts.forEach((text, index) => {
       expect(text).toContain(`${content.footer} · StockFlow`);
       expect(text).toContain(`Page ${index + 1} of ${doc.getPageCount()}`);
+      if (index === texts.length - 1) expect(text).toContain('Authorised signatory');
+      else expect(text).not.toContain('Authorised signatory');
     });
     if (regularTexts) expect(texts).toEqual(regularTexts);
     else regularTexts = texts;
@@ -64,6 +66,14 @@ async function render(label: string, order = po, letterhead: Letterhead | null =
 }
 
 describe('renderPoPdf', { timeout: 30_000 }, () => {
+  it('renders a cancelled PO with billing, shipping and a signatory', async () => {
+    const doc = await render('cancelled', { ...po, status: 'cancelled' });
+    expect(doc.getPageCount()).toBe(1);
+    const text = pageTexts(doc).join('\n');
+    for (const value of ['CANCELLED', 'BILL TO', 'SHIP TO', 'Authorised signatory', 'For Suprabha Distributors']) {
+      expect(text).toContain(value);
+    }
+  });
   it.each([
     ['3:1 PNG', 'image/png', 'iVBORw0KGgoAAAANSUhEUgAAAAMAAAABCAYAAAAb4BS0AAAAFElEQVR4nGP4z8DAwMDAwMDAxAADAAH4AQHqehRlAAAAAElFTkSuQmCC'],
     ['1:1 JPEG', 'image/jpeg', '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAb/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIQAxAAAAHYAP/EABQQAQAAAAAAAAAAAAAAAAAAACD/2gAIAQEAAQUCcf/EABQRAQAAAAAAAAAAAAAAAAAAACD/2gAIAQMBAT8B/8QAFBEBAAAAAAAAAAAAAAAAAAAAIP/aAAgBAgEBPwF//8QAFBABAAAAAAAAAAAAAAAAAAAAIP/aAAgBAQAGPwJ//8QAFBABAAAAAAAAAAAAAAAAAAAAIP/aAAgBAQABPyF//9oADAMBAAIAAwAAABAD/8QAFBEBAAAAAAAAAAAAAAAAAAAAIP/aAAgBAwEBPxB//8QAFBEBAAAAAAAAAAAAAAAAAAAAIP/aAAgBAgEBPxB//8QAFBABAAAAAAAAAAAAAAAAAAAAIP/aAAgBAQABPxB//9k='],
@@ -95,7 +105,10 @@ describe('renderPoPdf', { timeout: 30_000 }, () => {
     expect(doc.getPageCount()).toBeGreaterThan(2);
     const tablePages = texts.filter(text => text.includes('Long item'));
     expect(tablePages.length).toBeGreaterThan(1);
-    tablePages.forEach(text => expect(text).toMatch(/Items(?: \(continued\))?\n/));
+    tablePages.forEach(text => {
+      expect(text).toMatch(/Items(?: \(continued\))?\n/);
+      expect(text).toContain('#\nITEM\nQTY\nUNIT\nRATE\nAMOUNT\n');
+    });
     expect(texts.at(-1)).toContain('This is a computer-generated purchase order and does not need a signature.');
   });
   it('renders management prices with the PO title on one page', async () => {
@@ -112,11 +125,14 @@ describe('renderPoPdf', { timeout: 30_000 }, () => {
     const doc = await render('operations', order);
     expect(doc.getPageCount()).toBe(1);
     const text = pageTexts(doc).join('\n');
-    expect(text).toContain('3 pcs');
+    expect(text).toContain('3\npcs');
     expect(text).not.toContain('₹');
     expect(text).not.toContain('1,370.34');
     expect(text).not.toContain('per pcs');
     expect(text).not.toContain('exclusive of GST');
+    expect(text).toContain('#\nITEM\nQTY\nUNIT\n');
+    expect(text).not.toContain('RATE\n');
+    expect(text).not.toContain('AMOUNT\n');
   });
   it('paginates sixty lines', async () => {
     const order = { ...po, lines: Array.from({ length: 60 }, (_, index) => ({ ...po.lines[0], itemKey: String(index), itemName: `Reagent ${index}` })) };
@@ -129,16 +145,16 @@ describe('renderPoPdf', { timeout: 30_000 }, () => {
       gstin: null, phone: '', deliveryAddress: '', version: 1, updatedAt: '2026-11-01T00:00:00Z',
     }, { logo: { type: 'image/png', bytes: readFileSync('tests/fixtures/po-logo.png') }, terms: ['Payment within 30 days of invoice.'] });
     expect(doc.getPageCount()).toBe(1);
-    expect(pageTexts(doc)[0]).toContain('2. Payment within 30 days of invoice.');
+    expect(pageTexts(doc)[0]).toContain('3. Payment within 30 days of invoice.');
     expect(pageTexts(doc)[0]).toContain('This is a computer-generated purchase order and does not need a signature.');
   });
   it('keeps five long terms after 25 items with the note on the final instructions page', async () => {
     const order = { ...po, lines: Array.from({ length: 25 }, (_, index) => ({ ...po.lines[0], itemKey: String(index), itemName: `Reagent ${index}` })) };
     const terms = Array.from({ length: 5 }, (_, index) => `Term ${index + 1}: ${'Deliver carefully and confirm the schedule. '.repeat(8)}`);
     const doc = await render('25 lines and 5 long terms', order, null, { logo: null, terms });
-    // Each priced row is 48 pt: 7 fit on the first page, 10 on each continuation.
+    // Each short table row is 30 pt: 11 fit on the first page, 17 on each continuation.
     // The intact instructions panel needs one further page and shares it with the note.
-    const expectedPages = 1 + Math.ceil((25 - 7) / 10) + 1;
+    const expectedPages = 1 + Math.ceil((25 - 11) / 17) + 1;
     expect(doc.getPageCount()).toBe(expectedPages);
     const texts = pageTexts(doc);
     expect(texts.at(-1)).toContain('Instructions');

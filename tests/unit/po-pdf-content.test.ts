@@ -48,9 +48,10 @@ describe('buildPoPdfContent', () => {
       logo: null, terms: ['  First  ', '', '  ', 'Second', '\nThird\n', 'Fourth', 'Fifth', 'Sixth'],
     });
     expect(content.instructions).toEqual([
-      'Please quote PO/26-27/0001 on your invoice and delivery challan.', 'First', 'Second', 'Third', 'Fourth', 'Fifth',
+      'Please quote PO/26-27/0001 on your invoice and delivery challan.',
+      'Please confirm this order and your expected delivery date.', 'First', 'Second', 'Third', 'Fourth', 'Fifth',
     ]);
-    expect(buildPoPdfContent(basePo(managementLines), null).instructions).toEqual([content.instructions[0]]);
+    expect(buildPoPdfContent(basePo(managementLines), null).instructions).toEqual(content.instructions.slice(0, 2));
   });
 
   it('keeps operations free of monetary fields even when the order has a total', () => {
@@ -63,7 +64,7 @@ describe('buildPoPdfContent', () => {
   });
 
   it('uses the explicit delivery address when present', () => {
-    expect(buildPoPdfContent(basePo(managementLines), { ...letterhead, deliveryAddress: ' Warehouse \n Dock 2 ' }).deliveryTo)
+    expect(buildPoPdfContent(basePo(managementLines), { ...letterhead, deliveryAddress: ' Warehouse \n Dock 2 ' }).shipTo)
       .toEqual(['Warehouse', 'Dock 2']);
   });
   it('builds management rows and totals using integer paise formatting', () => {
@@ -100,14 +101,47 @@ describe('buildPoPdfContent', () => {
   it('uses default company details without a letterhead', () => {
     const content = buildPoPdfContent(basePo(managementLines), null);
     expect(content.companyName).toBe('Suprabha Distributors');
-    expect(content.letterheadLines).toEqual([]);
-    expect(content.deliveryTo).toEqual([]);
+    expect(content.billTo).toEqual(['Suprabha Distributors']);
+    expect(content.shipTo).toEqual(['Same as billing address']);
+    expect(content).not.toHaveProperty('letterheadLines');
+    expect(content).not.toHaveProperty('deliveryTo');
   });
 
-  it('orders letterhead metadata and falls back to the address for delivery', () => {
+  it('orders billing metadata and refers shipping to billing', () => {
     const content = buildPoPdfContent(basePo(managementLines), letterhead);
-    expect(content.letterheadLines).toEqual(['12 Market Road', 'Kolkata', 'GSTIN: 19ABCDE1234F1Z5', 'Phone: 9876543210']);
-    expect(content.deliveryTo).toEqual(['12 Market Road', 'Kolkata']);
+    expect(content.billTo).toEqual(['Suprabha Distributors', '12 Market Road', 'Kolkata', 'GSTIN: 19ABCDE1234F1Z5', 'Phone: 9876543210']);
+    expect(content.shipTo).toEqual(['Same as billing address']);
+  });
+
+  it('cleans comma runs, repeated spaces and empty address lines', () => {
+    const content = buildPoPdfContent(basePo(managementLines), { ...letterhead,
+      address: ' , #1-892/71/G/1, Ground  Floor,, \n , , \nCity, , , State, ',
+      deliveryAddress: ', Warehouse,, , Dock  2, ,\n, ,',
+    });
+    expect(content.billTo.slice(1, 3)).toEqual(['#1-892/71/G/1, Ground Floor', 'City, State']);
+    expect(content.shipTo).toEqual(['Warehouse, Dock 2']);
+  });
+
+  it('recognises equal cleaned addresses ignoring case, whitespace and line breaks', () => {
+    const content = buildPoPdfContent(basePo(managementLines), { ...letterhead,
+      address: '12 Market Road,,\nKolkata', deliveryAddress: ' 12 market road\n KOL KATA, , ',
+    });
+    expect(content.shipTo).toEqual(['Same as billing address']);
+  });
+
+  it('adds singular and plural counts, signatory and cancellation status', () => {
+    const content = buildPoPdfContent(basePo([line('Widget', 1)]), letterhead);
+    expect(content.itemCountLabel).toBe('1 item');
+    expect(buildPoPdfContent(basePo(managementLines), null).itemCountLabel).toBe('2 items');
+    expect(buildPoPdfContent(basePo([]), null).itemCountLabel).toBe('0 items');
+    expect(content.signatory).toEqual({ forLine: 'For Suprabha Distributors', label: 'Authorised signatory' });
+    expect(content.cancelled).toBe(false);
+    expect(buildPoPdfContent({ ...basePo([]), status: 'cancelled' }, null).cancelled).toBe(true);
+  });
+
+  it('uses a dash for blank units', () => {
+    const content = buildPoPdfContent(basePo([null, '', '  '].map(unit => ({ ...line('Widget', 1), unit }))), null);
+    expect(content.rows.map(row => row.unit)).toEqual(['—', '—', '—']);
   });
 
   it('formats dates in Kolkata and creates the PDF file name', () => {

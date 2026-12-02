@@ -29,8 +29,6 @@ export async function renderPoPdf(content: PoPdfContent, fontBytes: Uint8Array |
   const ink = rgb(0x17 / 255, 0x32 / 255, 0x39 / 255);
   const body = rgb(0x31 / 255, 0x58 / 255, 0x5d / 255);
   const muted = rgb(0x6b / 255, 0x7e / 255, 0x81 / 255);
-  const pill = rgb(0xea / 255, 0xf8 / 255, 0xf1 / 255);
-  const pilltext = rgb(0x12 / 255, 0x60 / 255, 0x44 / 255);
   const white = rgb(1, 1, 1);
   const characterSets = new Map([font, bold].map(face => [face, new Set(face.getCharacterSet())]));
   const encodedCharacters = new Map([font, bold].map(face => [face, new Map<string, string>()]));
@@ -84,98 +82,101 @@ export async function renderPoPdf(content: PoPdfContent, fontBytes: Uint8Array |
   };
   const ensure = (space: number, bottom = 180) => { if (y - space < bottom) newPage(); };
 
-  const headerHeight = content.logo ? 116 : 96;
-  roundedRect(page, margin, y, usable, headerHeight, 14, { fill: forest });
   const headerTop = y, right = width - margin - 18;
   const numberWidth = Math.min(usable * 0.43, measure(content.poNumber, 10.5, bold) + 20);
   const numberLines = wrap(content.poNumber, 10.5, numberWidth - 20, bold);
   const numberHeight = numberLines.length * 14 + 8;
+  const brandX = margin + 18 + (content.logo ? 48 : 0);
+  const nameLines = wrap(content.companyName, 20, right - numberWidth - brandX - 14, bold).slice(0, 2);
+  const brandHeight = nameLines.length * 24 + 19;
+  const headerHeight = 36 + Math.max(content.logo ? 38 : 0, brandHeight, numberHeight + 22);
+  roundedRect(page, margin, y, usable, headerHeight, 14, { fill: forest });
   roundedRect(page, right - numberWidth, y - 16, numberWidth, numberHeight, numberHeight / 2, { fill: mint });
   numberLines.forEach((value, index) => text(value, right - numberWidth + 10, y - 30 - index * 14, 10.5, bold, forest));
   text(content.date, right, y - 16 - numberHeight - 17, 9.5, font, white, 'right', 0.8);
-  let brandX = margin + 18;
   if (content.logo) {
     // Own the byte range: Node Buffers can be views into a pooled ArrayBuffer.
     const bytes = new Uint8Array(content.logo.bytes);
     const logo = content.logo.type === 'image/png' ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
-    const tileSize = 38, tileX = brandX, tileY = headerTop - 57;
+    const tileSize = 38, tileX = margin + 18, tileY = headerTop - 57;
     roundedRect(page, tileX, tileY + tileSize, tileSize, tileSize, 9, { fill: white });
     const scale = Math.min((tileSize - 8) / logo.width, (tileSize - 8) / logo.height);
     page.drawImage(logo, { x: tileX + (tileSize - logo.width * scale) / 2,
       y: tileY + (tileSize - logo.height * scale) / 2, width: logo.width * scale, height: logo.height * scale });
-    brandX += tileSize + 10;
   }
-  wrap(content.companyName.toUpperCase(), 8.5, right - numberWidth - brandX - 14, bold)
-    .forEach((value, index, values) => {
-      const textY = brandX === margin + 18 ? headerTop - 29 : headerTop - 38 + (values.length - 1) * 5.5;
-      text(value, brandX, textY - index * 11, 8.5, bold, white);
-    });
-  text('Purchase order', margin + 18, headerTop - (content.logo ? 98 : 77), 24, bold, white);
-  y -= headerHeight + 8;
-  if (content.letterheadLines.length) {
-    for (const value of wrap(content.letterheadLines.join(' · '), 8.5, usable)) {
-      ensure(12); y -= 12; text(value, margin, y, 8.5, font, muted);
-    }
+  nameLines.forEach((value, index) => text(value, brandX, headerTop - 34 - index * 24, 20, bold, white));
+  text('PURCHASE ORDER', brandX, headerTop - 34 - (nameLines.length - 1) * 24 - 19, 9, bold, mint);
+  y -= headerHeight + 12;
+  if (content.cancelled) {
+    const warning = wrap('CANCELLED — do not supply against this purchase order.', 10, usable - 24, bold);
+    const warningHeight = 20 + warning.length * 14;
+    roundedRect(page, margin, y, usable, warningHeight, 8, { fill: rgb(0xfd / 255, 0xec / 255, 0xec / 255) });
+    warning.forEach((value, index) => text(value, margin + 12, y - 21 - index * 14, 10, bold, rgb(0.55, 0.12, 0.12)));
+    y -= warningHeight + 12;
   }
-  y -= 16;
-  const cardWidth = (usable - 10) / 2;
-  const supplier = wrap(content.supplier, 10, cardWidth - 24, bold);
-  const delivery = wrap(content.deliveryTo.join(', ') || '—', 10, cardWidth - 24, bold);
-  const cardHeight = 37 + Math.max(supplier.length, delivery.length) * 14;
+  const cardWidth = (usable - 20) / 3;
+  const parties = [
+    { label: 'SUPPLIER', values: [content.supplier], boldFirst: true },
+    { label: 'BILL TO', values: content.billTo, boldFirst: true },
+    { label: 'SHIP TO', values: content.shipTo, boldFirst: false },
+  ].map(party => ({ ...party, lines: party.values.flatMap((value, index) => {
+    const face = index === 0 && party.boldFirst ? bold : font;
+    return wrap(value, 9, cardWidth - 24, face).map(value => ({ value, face }));
+  }) }));
+  const cardHeight = 37 + Math.max(...parties.map(party => party.lines.length)) * 13;
   ensure(cardHeight + 14);
-  for (const [index, label, values] of [[0, 'SUPPLIER', supplier], [1, 'DELIVER TO', delivery]] as const) {
+  for (const [index, party] of parties.entries()) {
     const x = margin + index * (cardWidth + 10);
     roundedRect(page, x, y, cardWidth, cardHeight, 10, { fill: soft, border: line });
-    text(label, x + 12, y - 19, 7.5, bold, muted);
-    values.forEach((value, i) => text(value, x + 12, y - 35 - i * 14, 10, bold));
+    text(party.label, x + 12, y - 19, 7.5, bold, muted);
+    party.lines.forEach(({ value, face }, i) => text(value, x + 12, y - 35 - i * 13, 9, face));
   }
   y -= cardHeight + 14;
 
   let panelTop = y;
+  const tableWidth = usable - 24;
+  const itemWidth = tableWidth - 22 - 54 - 50 - (content.showRates ? 70 + 80 : 0);
+  const tableColumns = [
+    { key: 'serial', label: '#', width: 22, align: 'right' },
+    { key: 'item', label: 'ITEM', width: itemWidth, align: 'left' },
+    { key: 'quantity', label: 'QTY', width: 54, align: 'right' },
+    { key: 'unit', label: 'UNIT', width: 50, align: 'left' },
+    ...(content.showRates ? [
+      { key: 'rate', label: 'RATE', width: 70, align: 'right' },
+      { key: 'amount', label: 'AMOUNT', width: 80, align: 'right' },
+    ] as const : []),
+  ] as const;
+  const drawCells = (values: string[], baseline: number, size: number, face = font, color = ink) => {
+    let x = margin + 12;
+    tableColumns.forEach((column, index) => {
+      text(values[index] ?? '', column.align === 'right' ? x + column.width - 4 : x + 4,
+        baseline, size, face, color, column.align);
+      x += column.width;
+    });
+  };
   const openPanel = (continued = false) => {
     ensure(70, 210);
     panelTop = y;
     text(continued ? 'Items (continued)' : 'Items', margin + 12, y - 22, 11, bold);
-    text(`${content.rows.length} items`, width - margin - 12, y - 22, 9, font, muted, 'right');
-    y -= 36;
-    rule(y);
+    text(content.itemCountLabel, width - margin - 12, y - 22, 9, font, muted, 'right');
+    drawCells(tableColumns.map(column => column.label), y - 42, 7.5, bold, muted);
+    y -= 50;
+    rule(y, margin + 12, width - margin - 12);
   };
   const closePanel = () => roundedRect(page, margin, panelTop, usable, panelTop - y, 12, { border: line });
   const continuePanel = () => { closePanel(); newPage(); openPanel(true); };
   openPanel();
   for (const [rowIndex, row] of content.rows.entries()) {
-    const quantity = [row.quantity, row.unit].filter(Boolean).join(' ');
-    const pillWidth = Math.min(120, measure(quantity, 9, bold) + 18);
-    const quantityLines = wrap(quantity, 9, pillWidth - 18, bold);
-    const amountWidth = content.showRates ? Math.max(80, Math.min(130, measure(row.amount ?? '', 10, bold))) : 0;
-    const pillRight = width - margin - 12 - (content.showRates ? amountWidth + 14 : 0);
-    const nameWidth = pillRight - pillWidth - margin - 26;
-    const nameLines = wrap(row.item, 10, nameWidth);
-    const rateLines = content.showRates && row.rate !== undefined
-      ? wrap(`${row.rate}${row.unit ? ` per ${row.unit}` : ''}`, 8.5, nameWidth) : [];
-    const leftLines = [...nameLines.map(value => ({ value, size: 10, color: ink })),
-      ...rateLines.map(value => ({ value, size: 8.5, color: muted }))];
-    const amountLines = content.showRates ? wrap(row.amount ?? '', 10, amountWidth, bold) : [];
-    const count = Math.max(leftLines.length, quantityLines.length, amountLines.length);
-    if (y - (count * 14 + 20) < 210 && y < panelTop - 36) continuePanel();
+    const cells = tableColumns.map(column => wrap(row[column.key] ?? '', 9.5, column.width - 8));
+    const count = Math.max(...cells.map(cell => cell.length));
+    if (y - (count * 14 + 16) < 210 && y < panelTop - 50) continuePanel();
     let offset = 0;
     while (offset < count) {
-      const capacity = Math.floor((y - 210 - 20) / 14);
+      const capacity = Math.floor((y - 210 - 16) / 14);
       if (capacity < 1) { continuePanel(); continue; }
-      const take = Math.min(capacity, count - offset), rowHeight = take * 14 + 20;
-      const qty = quantityLines.slice(offset, offset + take);
-      if (qty.length) {
-        const pillHeight = qty.length * 14 + 6, pillTop = y - (rowHeight - pillHeight) / 2;
-        roundedRect(page, pillRight - pillWidth, pillTop, pillWidth, pillHeight, pillHeight / 2, { fill: pill });
-        qty.forEach((value, i) => text(value, pillRight - pillWidth + 9, pillTop - 13 - i * 14, 9, bold, pilltext));
-      }
+      const take = Math.min(capacity, count - offset), rowHeight = take * 14 + 16;
       for (let i = 0; i < take; i++) {
-        const entry = leftLines[offset + i];
-        if (entry) text(entry.value, margin + 12, y - 20 - i * 14, entry.size, font, entry.color);
-        if (amountLines[offset + i]) {
-          const baseline = amountLines.length === 1 ? y - rowHeight / 2 - 3.5 : y - 20 - i * 14;
-          text(amountLines[offset + i], width - margin - 12, baseline, 10, bold, ink, 'right');
-        }
+        drawCells(cells.map(cell => cell[offset + i] ?? ''), y - 18 - i * 14, 9.5);
       }
       y -= rowHeight;
       offset += take;
@@ -202,9 +203,12 @@ export async function renderPoPdf(content: PoPdfContent, fontBytes: Uint8Array |
     y -= 14;
   }
   const instructions = content.instructions.flatMap((value, index) => wrap(`${index + 1}. ${value}`, 9, usable - 24));
-  const signatureLines = wrap(content.signatureNote, 9.5, usable);
-  const signatureExtra = (signatureLines.length - 1) * 14;
-  const signatureHeight = 24 + signatureExtra;
+  const signatureLines = wrap(content.signatureNote, 7.5, usable * 0.56);
+  const forLines = wrap(content.signatory.forLine, 9.5, usable * 0.4, bold);
+  const labelLines = wrap(content.signatory.label, 9, usable * 0.4);
+  const signatureBlockHeight = Math.max(signatureLines.length * 12,
+    forLines.length * 14 + 28 + labelLines.length * 12 + 6);
+  const signatureHeight = 24 + signatureBlockHeight;
   const contentBottom = margin + FOOTER_RESERVE;
   const continuationTop = height - margin - Math.max(30,
     wrap(`Purchase order · ${content.poNumber}`, 10, usable - 24, bold).length * 14 + 16) - 14;
@@ -241,8 +245,12 @@ export async function renderPoPdf(content: PoPdfContent, fontBytes: Uint8Array |
 
   // In PDF coordinates the lower of these positions leaves the note low on the page,
   // while preserving at least 24 pt below the instructions panel.
-  const signatureTop = Math.min(140 + signatureExtra, y - 24);
-  signatureLines.forEach((value, i) => text(value, margin + 2, signatureTop - i * 14, 9.5, font, muted));
+  const signatureTop = Math.min(contentBottom + signatureBlockHeight, y - 24);
+  signatureLines.forEach((value, i) => text(value, margin + 2, signatureTop - i * 12, 7.5, font, muted));
+  forLines.forEach((value, i) => text(value, width - margin - 2, signatureTop - i * 14, 9.5, bold, ink, 'right'));
+  const labelTop = signatureTop - forLines.length * 14 - 28;
+  labelLines.forEach((value, i) => text(value, width - margin - 2, labelTop - i * 12, 9, font, muted, 'right'));
+  rule(labelTop - (labelLines.length - 1) * 12 - 6, width - margin - 160, width - margin - 2);
   const footer = content.footer || 'Computer-generated purchase order';
   const brandedFooter = /StockFlow/i.test(footer) ? footer : `${footer} · StockFlow`;
   const pages = doc.getPages();
