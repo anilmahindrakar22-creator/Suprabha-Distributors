@@ -1,9 +1,9 @@
 {
     "projectId":  "aormuidjbdqruglmyseh",
-    "checkedAt":  "2026-11-27",
+    "checkedAt":  "2026-12-02",
     "purpose":  "Read-only release evidence; NOT an executable migration plan or authority to repair history.",
     "normalization":  "Remove CR characters and trim surrounding whitespace only; SHA-256 over UTF-8.",
-    "localGitHead":  "cbc1235348af4a7bf76d376ce44ecf10eadc7d71",
+    "localGitHead":  "fbc525f402b16e653046db044cf2d8fb92c6cb63",
     "remoteOnly":  [
                        {
                            "localFile":  "20260829054025_create_stockflow_private_snapshots.sql",
@@ -1834,30 +1834,30 @@
                        {
                            "localFile":  "20270117100000_go_live_adoption.sql",
                            "localSha256":  "1db136f596a7706c8cd0c1bdf3a96da08325154bb897865ab1a77028d4ffabde",
-                           "remoteVersion":  null,
-                           "remoteSha256":  null,
-                           "status":  "not_deployed"
+                           "remoteVersion":  "20261201150820",
+                           "remoteSha256":  "1db136f596a7706c8cd0c1bdf3a96da08325154bb897865ab1a77028d4ffabde",
+                           "status":  "exact_normalized_match"
                        },
                        {
                            "localFile":  "20270117110000_customer_tiers.sql",
                            "localSha256":  "19e7c042ab56f439ebed3e35efcffb822267f5862af6d5860e2d3a2eb5d1e1b9",
-                           "remoteVersion":  null,
-                           "remoteSha256":  null,
-                           "status":  "not_deployed"
+                           "remoteVersion":  "20261201150826",
+                           "remoteSha256":  "19e7c042ab56f439ebed3e35efcffb822267f5862af6d5860e2d3a2eb5d1e1b9",
+                           "status":  "exact_normalized_match"
                        },
                        {
                            "localFile":  "20270117120000_lab_tiers_quarterly.sql",
                            "localSha256":  "cb04e325799d6fcf5c439d3a7c94e691cc7cd5e72a115168b255cfff77531dcf",
-                           "remoteVersion":  null,
-                           "remoteSha256":  null,
-                           "status":  "not_deployed"
+                           "remoteVersion":  "20261201150833",
+                           "remoteSha256":  "cb04e325799d6fcf5c439d3a7c94e691cc7cd5e72a115168b255cfff77531dcf",
+                           "status":  "exact_normalized_match"
                        },
                        {
                            "localFile":  "20270117130000_health_per_instrument.sql",
                            "localSha256":  "ccb3d6b49672936442505abe9929477a1823ce74019ffbc1882b5905d29b8da1",
-                           "remoteVersion":  null,
-                           "remoteSha256":  null,
-                           "status":  "not_deployed"
+                           "remoteVersion":  "20261201150839",
+                           "remoteSha256":  "ccb3d6b49672936442505abe9929477a1823ce74019ffbc1882b5905d29b8da1",
+                           "status":  "exact_normalized_match"
                        },
                        {
                            "localFile":  "20270124100000_errored_voucher_exclusion.sql",
@@ -1918,9 +1918,9 @@
                    ],
     "liveCheck":  {
                       "method":  "Read-only full migration version/hash comparison; normalized SQL removes CR and trims ASCII whitespace",
-                      "remoteMigrationCount":  256,
-                      "matchedMigrationHashes":  256,
-                      "latestRemoteVersion":  "20261127140500",
-                      "checkedAt":  "2026-11-27"
+                      "remoteMigrationCount":  260,
+                      "matchedMigrationHashes":  260,
+                      "latestRemoteVersion":  "20261201150839",
+                      "checkedAt":  "2026-12-02"
                   }
 }

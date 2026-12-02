@@ -223,9 +223,9 @@ end $guard$;`;
   it('registers per-instrument health after quarterly lab tiers with a fail-closed patch', () => {
     const result = pricingReleasePreflight(current, source);
     const name = '20270117130000_health_per_instrument.sql';
-    expect(result.pending.at(-9)).toBe(name);
+    expect(result.deployed.at(-1)?.localFile).toBe(name);
     expect(result.sqlTests.at(-9)).toBe('supabase/tests/health_per_instrument.sql');
-    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
+    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('exact_normalized_match');
     const migration = source.get(name)!;
     expect(migration).toContain('r.target_id is null');
     expect(migration).toContain('pg_get_functiondef');
@@ -243,9 +243,9 @@ end $guard$;`;
   it('registers quarterly lab tiers after customer tiers and keeps the read body', () => {
     const result = pricingReleasePreflight(current, source);
     const name = '20270117120000_lab_tiers_quarterly.sql';
-    expect(result.pending.at(-10)).toBe(name);
+    expect(result.deployed.at(-2)?.localFile).toBe(name);
     expect(result.sqlTests.at(-10)).toBe('supabase/tests/lab_tiers_quarterly.sql');
-    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
+    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('exact_normalized_match');
     const migration = source.get(name)!;
     expect(migration).toContain("date_trunc('quarter'");
     expect(migration).toContain("interval '3 months'");
@@ -265,9 +265,10 @@ end $guard$;`;
   it('registers the order-visible customer tiers gateway after go-live adoption', () => {
     const result = pricingReleasePreflight(current, source);
     const name = '20270117110000_customer_tiers.sql';
-    expect(result.pending).toEqual(['20270117100000_go_live_adoption.sql', name, '20270117120000_lab_tiers_quarterly.sql', '20270117130000_health_per_instrument.sql', '20270124100000_errored_voucher_exclusion.sql', '20270131100000_economics_read_deterministic_order.sql', '20270131110000_economics_detail_open_exceptions_once.sql', '20270131120000_economics_detail_slim_targets.sql', '20270131130000_opportunity_outcomes_ist_date.sql', '20270207100000_growth_account_read.sql', '20270221090000_accounts_money_mask.sql', '20270221100000_go_live_daily.sql']);
+    expect(result.deployed.at(-3)?.localFile).toBe(name);
+    expect(result.pending).toEqual(['20270124100000_errored_voucher_exclusion.sql', '20270131100000_economics_read_deterministic_order.sql', '20270131110000_economics_detail_open_exceptions_once.sql', '20270131120000_economics_detail_slim_targets.sql', '20270131130000_opportunity_outcomes_ist_date.sql', '20270207100000_growth_account_read.sql', '20270221090000_accounts_money_mask.sql', '20270221100000_go_live_daily.sql']);
     expect(result.sqlTests.slice(-12, -10)).toEqual(['supabase/tests/go_live_adoption.sql', 'supabase/tests/customer_tiers.sql']);
-    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
+    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('exact_normalized_match');
     const migration = source.get(name)!;
     expect(migration).toContain('stockflow_role_can_read_order(v_email, v_roles, o.created_by_email)');
     expect(migration).toContain("set statement_timeout to '5s'");
@@ -287,12 +288,12 @@ end $guard$;`;
   it('registers go-live adoption after FOC', () => {
     const result = pricingReleasePreflight(current, source);
     expect(result.deployed.find(entry => entry.localFile === '20270110110000_foc_cost_charged.sql')?.remoteVersion).toBe('20261127140500');
-    expect(result.pending.at(-12)).toBe('20270117100000_go_live_adoption.sql');
+    expect(result.deployed.at(-4)?.localFile).toBe('20270117100000_go_live_adoption.sql');
     expect(result.sqlTests.at(-12)).toBe('supabase/tests/go_live_adoption.sql');
     const migration = source.get('20270117100000_go_live_adoption.sql')!;
     expect(migration).toContain('stockflow_economics_gateway_before_go_live');
     expect(migration).toContain('get_go_live');
-    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === '20270117100000_go_live_adoption.sql')?.status).toBe('not_deployed');
+    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === '20270117100000_go_live_adoption.sql')?.status).toBe('exact_normalized_match');
     const changed = new Map(source);
     changed.set('20270117100000_go_live_adoption.sql', migration + '\nselect 1;');
     expect(() => pricingReleasePreflight(original, changed)).toThrow('Migration hash changed: 20270117100000_go_live_adoption.sql');
@@ -1259,7 +1260,7 @@ it('registers billed-below after margin with guarded read-only dispatch', () => 
     expect(fixture).toContain('PASS economic prune schedule (pg_cron absent; schedule not asserted)');
     expect(fixture.trimEnd()).toMatch(/rollback;$/);
   });
-  it('records all 256 live migrations and the 1 pending migration', () => {
+  it('records all 260 live migrations and the eight pending migrations', () => {
     const result = pricingReleasePreflight(current, source);
     expect(result.deployed.find(entry => entry.localFile === '20261130200000_economic_prune_schedule.sql')?.remoteVersion).toBe('20261120074510');
     expect(result.deployed.find(entry => entry.localFile === '20261130190000_brand_group_inherit.sql')?.remoteVersion).toBe('20261120074504');
@@ -1309,13 +1310,9 @@ it('registers billed-below after margin with guarded read-only dispatch', () => 
     const exceptionDate = source.get('20261130100000_coverage_exception_date.sql')!;
     expect(exceptionDate.match(/Unexpected sales coverage exception-date definition/g)).toHaveLength(2);
     expect(exceptionDate).toContain("replace(definition,needle,'e.evidence_sales_date')");
-    expect(result.deployed).toHaveLength(256);
-    expect(result.deployed.at(-1)?.remoteVersion).toBe('20261127140500');
+    expect(result.deployed).toHaveLength(260);
+    expect(result.deployed.at(-1)?.remoteVersion).toBe('20261201150839');
     expect(result.pending).toEqual([
-      '20270117100000_go_live_adoption.sql',
-      '20270117110000_customer_tiers.sql',
-      '20270117120000_lab_tiers_quarterly.sql',
-      '20270117130000_health_per_instrument.sql',
       '20270124100000_errored_voucher_exclusion.sql',
       '20270131100000_economics_read_deterministic_order.sql',
       '20270131110000_economics_detail_open_exceptions_once.sql',
@@ -1324,10 +1321,10 @@ it('registers billed-below after margin with guarded read-only dispatch', () => 
       '20270221090000_accounts_money_mask.sql',
       '20270221100000_go_live_daily.sql',
     ]);
-    expect(current.liveCheck.matchedMigrationHashes).toBe(256);
-    expect(current.liveCheck.remoteMigrationCount).toBe(256);
-    expect(current.liveCheck.latestRemoteVersion).toBe('20261127140500');
-    expect(current.liveCheck.checkedAt).toBe('2026-11-27');
+    expect(current.liveCheck.matchedMigrationHashes).toBe(260);
+    expect(current.liveCheck.remoteMigrationCount).toBe(260);
+    expect(current.liveCheck.latestRemoteVersion).toBe('20261201150839');
+    expect(current.liveCheck.checkedAt).toBe('2026-12-02');
     expect(result.releaseReady).toBe(false);
   });
   it('registers the isolated company GP model and its guarded gateway read', () => {
