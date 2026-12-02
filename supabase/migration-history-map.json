@@ -1921,6 +1921,13 @@
     "remoteVersion": null,
     "remoteSha256": null,
     "status": "not_deployed"
+},
+{
+    "localFile": "20270221120000_clear_test_orders.sql",
+    "localSha256": "b6b5e42a30ec4e34743a51f0421b641b134833faa3bd567331fa2fb63ca633bf",
+    "remoteVersion": null,
+    "remoteSha256": null,
+    "status": "not_deployed"
 }
                    ],
     "liveCheck":  {

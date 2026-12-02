@@ -111,6 +111,7 @@ const pricingReleaseFiles = new Set([
   '20270221090000_accounts_money_mask.sql',
   '20270221100000_go_live_daily.sql',
   '20270221110000_usage_events.sql',
+  '20270221120000_clear_test_orders.sql',
   '20261102090000_po_tally_receipts.sql',
   '20261031140000_power_map_enhancement.sql',
   '20261030090000_instrument_register.sql',
@@ -333,6 +334,7 @@ export const pricingReleaseSqlTests = [
   'supabase/tests/accounts_money_mask.sql',
   'supabase/tests/go_live_daily.sql',
   'supabase/tests/usage_events.sql',
+  'supabase/tests/clear_test_orders.sql',
   'supabase/tests/role_money_sweep.sql',
 ];
 
