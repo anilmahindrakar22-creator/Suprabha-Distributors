@@ -9,7 +9,7 @@ export type PoPdfContent = {
   companyName: string; title: 'Purchase order';
   poNumber: string; date: string; supplier: string; showRates: boolean;
   columns: string[]; rows: PoPdfRow[]; total?: string;
-  billTo: string[]; shipTo: string[]; itemCountLabel: string; cancelled: boolean;
+  headerIds: string[]; billTo: string[]; shipTo: string[]; itemCountLabel: string; cancelled: boolean;
   signatory: { forLine: string; label: string }; signatureNote: string; fileName: string;
   logo: PoPdfExtras['logo']; amountInWords?: string; gstNote: string | null; instructions: string[]; footer: string;
 };
@@ -17,16 +17,20 @@ export type PoPdfContent = {
 const cleanLine = (value: string) => value.replace(/(?:,\s*)+/g, ', ').replace(/\s+/g, ' ').replace(/^[, ]+|[, ]+$/g, '');
 const lines = (value: string) => value.split('\n').map(cleanLine).filter(Boolean);
 
-export function buildPoPdfContent(po: PurchaseOrder, letterhead: Letterhead | null, extras?: PoPdfExtras | null): PoPdfContent {
+export function buildPoPdfContent(po: PurchaseOrder, letterhead: Letterhead | null, extras?: PoPdfExtras | null, ids?: { dlNumber: string; email: string } | null): PoPdfContent {
   const companyName = letterhead?.companyName || 'Suprabha Distributors';
   const address = letterhead ? lines(letterhead.address) : [];
   const delivery = letterhead ? lines(letterhead.deliveryAddress) : [];
   const comparable = (values: string[]) => values.join('').toLowerCase().replace(/\s/g, '');
-  const billTo = letterhead ? [
+  const headerIds = [
+    ...(letterhead?.gstin ? [`GSTIN ${letterhead.gstin}`] : []),
+    ...(ids?.dlNumber.trim() ? [`DL ${ids.dlNumber.trim()}`] : []),
+  ];
+  const billTo = [
     companyName, ...address,
-    ...(letterhead.gstin ? [`GSTIN: ${letterhead.gstin}`] : []),
-    ...(letterhead.phone ? [`Phone: ${letterhead.phone}`] : []),
-  ] : [companyName];
+    ...(letterhead?.phone ? [`Phone: ${letterhead.phone}`] : []),
+    ...(ids?.email.trim() ? [`Email: ${ids.email.trim()}`] : []),
+  ];
   const shipTo = delivery.length && comparable(delivery) !== comparable(address) ? delivery : ['Same as billing address'];
   const parsedDate = new Date(po.createdAt);
   const date = Number.isFinite(parsedDate.getTime())
@@ -55,7 +59,7 @@ export function buildPoPdfContent(po: PurchaseOrder, letterhead: Letterhead | nu
   const content: PoPdfContent = {
     companyName, title: 'Purchase order', poNumber: po.poNumber, date,
     supplier: po.supplierName, showRates, columns, rows,
-    billTo, shipTo, itemCountLabel: `${rows.length} ${rows.length === 1 ? 'item' : 'items'}`,
+    headerIds, billTo, shipTo, itemCountLabel: `${rows.length} ${rows.length === 1 ? 'item' : 'items'}`,
     signatory: { forLine: `For ${companyName}`, label: 'Authorised signatory' },
     cancelled: po.status === 'cancelled',
     signatureNote: 'This is a computer-generated purchase order and does not need a signature.',

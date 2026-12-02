@@ -20,6 +20,25 @@ const letterhead: Letterhead = {
 };
 
 describe('buildPoPdfContent', () => {
+  it('puts GSTIN and trimmed DL in the header and email after the billing phone', () => {
+    const content = buildPoPdfContent(basePo(managementLines), letterhead, null, {
+      dlNumber: '  KA-GL2-20B-301055/ 21B-301056  ', email: 'suprbhacc@yahoo.co.in',
+    });
+    expect(content.headerIds).toEqual(['GSTIN 19ABCDE1234F1Z5', 'DL KA-GL2-20B-301055/ 21B-301056']);
+    expect(content.billTo).toEqual(['Suprabha Distributors', '12 Market Road', 'Kolkata', 'Phone: 9876543210', 'Email: suprbhacc@yahoo.co.in']);
+    expect(content.billTo.some(value => value.includes('GSTIN'))).toBe(false);
+  });
+
+  it('supports three arguments with only GSTIN, and omits blank ids and email', () => {
+    const content = buildPoPdfContent(basePo(managementLines), letterhead, { logo: null, terms: [] });
+    expect(content.headerIds).toEqual(['GSTIN 19ABCDE1234F1Z5']);
+    expect(content.billTo.some(value => value.startsWith('Email:'))).toBe(false);
+    const blank = buildPoPdfContent(basePo(managementLines), { ...letterhead, gstin: null }, null, { dlNumber: '  ', email: '' });
+    expect(blank.headerIds).toEqual([]);
+    expect(blank.billTo.some(value => value.startsWith('Email:'))).toBe(false);
+    expect(buildPoPdfContent(basePo(managementLines), null).headerIds).toEqual([]);
+  });
+
   it('keeps revision zero unchanged and describes changed quantities on revised POs', () => {
     const po = basePo([{ ...line('Widget A', 12), originalQuantity: 10 }, { ...line('Widget B', 3), originalQuantity: 4 }, line('Unchanged', 2)]);
     const original = buildPoPdfContent(po, letterhead);
@@ -109,7 +128,7 @@ describe('buildPoPdfContent', () => {
 
   it('orders billing metadata and refers shipping to billing', () => {
     const content = buildPoPdfContent(basePo(managementLines), letterhead);
-    expect(content.billTo).toEqual(['Suprabha Distributors', '12 Market Road', 'Kolkata', 'GSTIN: 19ABCDE1234F1Z5', 'Phone: 9876543210']);
+    expect(content.billTo).toEqual(['Suprabha Distributors', '12 Market Road', 'Kolkata', 'Phone: 9876543210']);
     expect(content.shipTo).toEqual(['Same as billing address']);
   });
 

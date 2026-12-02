@@ -134,9 +134,53 @@ async function usersScreen(page: Page, handler: (route: Route) => Promise<void>)
   await page.route('**/api/users', route => route.fulfill({ json: { users: [] } }));
   await page.route('**/api/letterhead', handler);
   await page.route('**/api/letterhead/extras', route => route.fulfill({ json: { logo: null, terms: [], version: 7 } }));
+  await page.route('**/api/letterhead/ids', route => route.request().method() === 'GET'
+    ? route.fulfill({ json: { dlNumber: '', email: '', version: 7, updatedAt: '2026-12-01T00:00:00.000Z' } })
+    : route.fallback());
   await page.goto('/?view=staff-users');
   return page.locator('details').filter({ has: page.locator('summary').filter({ hasText: 'Company details' }) });
 }
+
+test('administrator saves the DL number and email', async ({ page }) => {
+  const card = await usersScreen(page, route => route.fulfill({ json: letterhead }));
+  const posts: unknown[] = [];
+  await page.route('**/api/letterhead/ids', async route => {
+    if (route.request().method() === 'POST') {
+      const body = route.request().postDataJSON();
+      posts.push(body);
+      await route.fulfill({ json: { dlNumber: body.payload.dlNumber, email: body.payload.email, version: 8, updatedAt: '2026-12-01T00:00:00.000Z' } });
+    } else await route.fallback();
+  });
+  await card.locator('summary').click();
+  const ids = card.getByRole('region', { name: 'DL number and email', exact: true });
+  await ids.getByLabel('Drug licence (DL) number', { exact: true }).fill('  KA-GL2-20B-301055/ 21B-301056  ');
+  await ids.getByLabel('Email', { exact: true }).fill('Orders@Example.com');
+  await ids.getByRole('button', { name: 'Save DL and email', exact: true }).click();
+  await expect(ids.getByRole('status')).toHaveText('Saved.');
+  expect(posts).toEqual([{ action: 'set_letterhead_ids', payload: {
+    idempotencyKey: expect.any(String), expectedVersion: 7,
+    dlNumber: 'KA-GL2-20B-301055/ 21B-301056', email: 'orders@example.com',
+  } }]);
+});
+
+test('an invalid email shows the inline error and sends no POST', async ({ page }) => {
+  const card = await usersScreen(page, route => route.fulfill({ json: letterhead }));
+  let posts = 0;
+  await page.route('**/api/letterhead/ids', async route => {
+    if (route.request().method() === 'POST') {
+      posts++;
+      await route.fulfill({ json: { dlNumber: '', email: '', version: 8, updatedAt: '2026-12-01T00:00:00.000Z' } });
+    } else await route.fallback();
+  });
+  await card.locator('summary').click();
+  const ids = card.getByRole('region', { name: 'DL number and email', exact: true });
+  await ids.getByLabel('Email', { exact: true }).fill('nope');
+  await ids.getByLabel('Email', { exact: true }).blur();
+  await expect(ids.getByText('Enter an email like name@example.com', { exact: true })).toBeVisible();
+  await ids.getByRole('button', { name: 'Save DL and email', exact: true }).click();
+  await expect(ids.getByRole('alert')).toHaveText('Check the highlighted fields');
+  expect(posts).toBe(0);
+});
 
 test('company details are collapsed and load on first open', async ({ page }) => {
   let gets = 0;

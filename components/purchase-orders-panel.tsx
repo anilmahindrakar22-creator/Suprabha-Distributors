@@ -11,6 +11,7 @@ import { buildPoPdfContent } from '@/lib/po-pdf-content';
 import { prefersShareSheet } from '@/lib/share-sheet';
 import { parseLetterhead } from '@/lib/letterhead';
 import { logoBytes, parseLetterheadExtras } from '@/lib/letterhead-extras';
+import { parseLetterheadIds } from '@/lib/letterhead-ids';
 import type { StockFlowRole } from '@/lib/user-types';
 import { parsePoCorrectionsWeek, type PoCorrectionsWeek, type PurchaseOrderLine, type PendingCorrection } from '@/lib/purchase-orders';
 import { CorrectionSheet, ReviewSheet, ConfirmSupplierSheet, CorrectionHistory } from './po-correction';
@@ -40,6 +41,13 @@ function loadPdfExtras() {
     const extras = parseLetterheadExtras(await response.json());
     const bytes = logoBytes(extras);
     return { logo: extras.logo && bytes ? { type: extras.logo.type, bytes } : null, terms: extras.terms };
+  }).catch(() => null);
+}
+function loadPdfIds() {
+  return fetch('/api/letterhead/ids', { cache: 'no-store', signal: AbortSignal.timeout(15000) }).then(async response => {
+    if (!response.ok) throw new Error('DL number and email could not be loaded');
+    const { dlNumber, email } = parseLetterheadIds(await response.json());
+    return { dlNumber, email };
   }).catch(() => null);
 }
 function downloadPdf(file: File) {
@@ -310,10 +318,10 @@ function PurchaseOrderCard({ po, roles, actorEmail, tallyCount, lateDays, onRefr
     setPdfBusy(true);
     setNote('');
     try {
-      const [{ renderPoPdf }, font, letterhead, boldFont, extras] = await Promise.all([
-        import('@/lib/po-pdf-render'), loadPdfFont(), loadPdfLetterhead(), loadPdfBoldFont(), loadPdfExtras(),
+      const [{ renderPoPdf }, font, letterhead, boldFont, extras, ids] = await Promise.all([
+        import('@/lib/po-pdf-render'), loadPdfFont(), loadPdfLetterhead(), loadPdfBoldFont(), loadPdfExtras(), loadPdfIds(),
       ]);
-      const content = buildPoPdfContent(po, letterhead, extras);
+      const content = buildPoPdfContent(po, letterhead, extras, ids);
       const bytes = await renderPoPdf(content, font, boldFont);
       const file = new File([new Uint8Array(bytes)], content.fileName, { type: 'application/pdf' });
       let delivered = false;

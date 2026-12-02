@@ -49,6 +49,7 @@ async function setup(page: Page, { role = 'operations', orders = [purchaseOrder(
     phone: '9876543210', deliveryAddress: 'Warehouse\nKolkata', version: 1, updatedAt: '2026-11-01T00:00:00Z',
   } }));
   await page.route('**/api/letterhead/extras', route => route.fulfill({ json: { logo: null, terms: [], version: 1 } }));
+  await page.route('**/api/letterhead/ids', route => route.fulfill({ json: { dlNumber: 'KA-GL2-20B-301055/ 21B-301056', email: 'suprbhacc@yahoo.co.in', version: 1, updatedAt: '2026-11-01T00:00:00Z' } }));
   await page.route('**/fonts/noto-sans-po-subset.ttf', (route) => route.fulfill({
     body: readFileSync(path.resolve('public/fonts/noto-sans-po-subset.ttf')), contentType: 'font/ttf',
   }));

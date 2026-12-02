@@ -88,7 +88,8 @@ export async function renderPoPdf(content: PoPdfContent, fontBytes: Uint8Array |
   const numberHeight = numberLines.length * 14 + 8;
   const brandX = margin + 18 + (content.logo ? 48 : 0);
   const nameLines = wrap(content.companyName, 20, right - numberWidth - brandX - 14, bold).slice(0, 2);
-  const brandHeight = nameLines.length * 24 + 19;
+  const idLines = content.headerIds.length ? wrap(content.headerIds.join('   ·   '), 8.5, right - numberWidth - brandX - 14).slice(0, 2) : [];
+  const brandHeight = nameLines.length * 24 + 19 + idLines.length * 12;
   const headerHeight = 36 + Math.max(content.logo ? 38 : 0, brandHeight, numberHeight + 22);
   roundedRect(page, margin, y, usable, headerHeight, 14, { fill: forest });
   roundedRect(page, right - numberWidth, y - 16, numberWidth, numberHeight, numberHeight / 2, { fill: mint });
@@ -106,6 +107,7 @@ export async function renderPoPdf(content: PoPdfContent, fontBytes: Uint8Array |
   }
   nameLines.forEach((value, index) => text(value, brandX, headerTop - 34 - index * 24, 20, bold, white));
   text('PURCHASE ORDER', brandX, headerTop - 34 - (nameLines.length - 1) * 24 - 19, 9, bold, mint);
+  idLines.forEach((value, index) => text(value, brandX, headerTop - 34 - (nameLines.length - 1) * 24 - 33 - index * 12, 8.5, font, white, 'left', 0.85));
   y -= headerHeight + 12;
   if (content.cancelled) {
     const warning = wrap('CANCELLED — do not supply against this purchase order.', 10, usable - 24, bold);

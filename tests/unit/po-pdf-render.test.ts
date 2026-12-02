@@ -43,8 +43,8 @@ function pageTexts(doc: PDFDocument): string[] {
   });
 }
 
-async function render(label: string, order = po, letterhead: Letterhead | null = null, extras?: Parameters<typeof buildPoPdfContent>[2]) {
-  const content = buildPoPdfContent(order, letterhead, extras);
+async function render(label: string, order = po, letterhead: Letterhead | null = null, extras?: Parameters<typeof buildPoPdfContent>[2], ids?: Parameters<typeof buildPoPdfContent>[3]) {
+  const content = buildPoPdfContent(order, letterhead, extras, ids);
   let doc!: PDFDocument;
   let regularTexts: string[] | undefined;
   for (const boldFont of [undefined, font]) {
@@ -66,6 +66,17 @@ async function render(label: string, order = po, letterhead: Letterhead | null =
 }
 
 describe('renderPoPdf', { timeout: 30_000 }, () => {
+  it('renders GSTIN and DL in the header and the company email with the subset font', async () => {
+    const doc = await render('letterhead ids and email', po, {
+      companyName: 'Suprabha Distributors', address: '12 Market Road', gstin: '29AIAPM2705Q1ZX',
+      phone: '9876543210', deliveryAddress: '', version: 1, updatedAt: '2026-11-01T00:00:00Z',
+    }, null, { dlNumber: 'KA-GL2-20B-301055/ 21B-301056', email: 'suprbhacc@yahoo.co.in' });
+    const text = pageTexts(doc).join('\n').replace(/\s+/g, ' ');
+    expect(text).toContain('GSTIN 29AIAPM2705Q1ZX');
+    expect(text).toContain('DL KA-GL2-20B-301055/ 21B-301056');
+    expect(text).toContain('suprbhacc@yahoo.co.in');
+  });
+
   it('renders a cancelled PO with billing, shipping and a signatory', async () => {
     const doc = await render('cancelled', { ...po, status: 'cancelled' });
     expect(doc.getPageCount()).toBe(1);
