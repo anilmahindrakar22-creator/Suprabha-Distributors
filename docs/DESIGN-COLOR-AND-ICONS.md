@@ -57,13 +57,13 @@ Order stages are a sequence with their own hues (Confirm blue, Pack purple, Bill
 | Order changed since editing | `RefreshCw` | Open (request) | `CircleDot` |
 | Pricing review required | `ShieldQuestionMark` | | |
 
-**Customer tier badge** (3 Dec 2026). A tier is a category, not a status, so the pill stays neutral (white, `sf-line` border, ink text) and only the pictogram carries the material colour. Amber is never used for tiers, because amber means "attention". Diamond alone gets a faint cyan tint, so the top tier stands out.
+**Customer tier badge** (3 Dec 2026). A tier is a category, not a status, so badge strength steps down by rank. Diamond has a cyan-tinted pill and Platinum a platinum-grey pill (slate-200, slate-400 border). Gold and Silver are neutral white pills, where only the pictogram carries the material colour. Amber is never used for tiers, because amber means "attention".
 
 | Tier | Icon | Icon colour |
 | --- | --- | --- |
 | Diamond | `Gem` | cyan-600 |
-| Platinum | `Award` | slate-600 |
-| Gold | `Medal` | yellow-600 |
+| Platinum | `Award` | slate-800 |
+| Gold | `Medal` | yellow-700 |
 | Silver | `Medal` | zinc-400 |
 | Untiered | none | — |
 
