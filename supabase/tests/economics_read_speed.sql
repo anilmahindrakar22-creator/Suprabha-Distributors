@@ -8,7 +8,11 @@ begin
  if ok is distinct from true then raise exception 'Economics speed: %',label;end if;
 end$$;
 create function pg_temp.speed_canonical(doc jsonb) returns jsonb language sql immutable as $$
- select case when jsonb_typeof(doc->'sourceLines')='array'
+ select case when jsonb_typeof(doc->'attributionLines')='array'
+  then jsonb_set(case when jsonb_typeof(doc->'sourceLines')='array'
+    then jsonb_set(doc,'{sourceLines}',coalesce((select jsonb_agg(e order by e->>'id',e::text) from jsonb_array_elements(doc->'sourceLines') e),'[]'::jsonb))
+    else doc end,'{attributionLines}',coalesce((select jsonb_agg(e order by e->>'id',e::text) from jsonb_array_elements(doc->'attributionLines') e),'[]'::jsonb))
+  when jsonb_typeof(doc->'sourceLines')='array'
   then jsonb_set(doc,'{sourceLines}',coalesce((select jsonb_agg(e order by e->>'id',e::text) from jsonb_array_elements(doc->'sourceLines') e),'[]'::jsonb))
   else doc end
 $$;
@@ -16,7 +20,7 @@ $$;
 create function pg_temp.speed_parity(actual jsonb,expected jsonb,label text) returns void language plpgsql as $$
 declare differing_key text;
 begin
- -- sourceLines is aggregated without ORDER BY in both bodies: compare it as a multiset.
+ -- sourceLines and attributionLines are aggregated without ORDER BY in both bodies: compare them as multisets.
  if pg_temp.speed_canonical(actual) is distinct from pg_temp.speed_canonical(expected) then
   select k into differing_key from (
    select jsonb_object_keys(actual) k union select jsonb_object_keys(expected)
@@ -24,6 +28,7 @@ begin
   raise exception 'Economics speed parity %: first differing top-level key %',label,coalesce(differing_key,'<whole value>');
  end if;
  perform pg_temp.speed_assert(jsonb_array_length(coalesce(actual->'sourceLines','[]'::jsonb))=jsonb_array_length(coalesce(expected->'sourceLines','[]'::jsonb)),label||' sourceLines count');
+ perform pg_temp.speed_assert(jsonb_array_length(coalesce(actual->'attributionLines','[]'::jsonb))=jsonb_array_length(coalesce(expected->'attributionLines','[]'::jsonb)),label||' attributionLines count');
 end$$;
 
 do $test$
