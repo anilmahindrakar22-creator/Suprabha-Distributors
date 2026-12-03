@@ -57,6 +57,16 @@ Order stages are a sequence with their own hues (Confirm blue, Pack purple, Bill
 | Order changed since editing | `RefreshCw` | Open (request) | `CircleDot` |
 | Pricing review required | `ShieldQuestionMark` | | |
 
+**Customer tier badge** (3 Dec 2026). A tier is a category, not a status, so the pill stays neutral (white, `sf-line` border, ink text) and only the pictogram carries the material colour. Amber is never used for tiers, because amber means "attention". Diamond alone gets a faint cyan tint, so the top tier stands out.
+
+| Tier | Icon | Icon colour |
+| --- | --- | --- |
+| Diamond | `Gem` | cyan-600 |
+| Platinum | `Award` | slate-600 |
+| Gold | `Medal` | yellow-600 |
+| Silver | `Medal` | zinc-400 |
+| Untiered | none | — |
+
 **Social Style rating icons** (content icons, one for Slightly, two for Clearly) are listed in `components/accounts-workspace.tsx` next to the behaviour texts.
 
 ## 3. Applying it

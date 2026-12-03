@@ -1,21 +1,25 @@
+import { Award, Gem, Medal, type LucideIcon } from 'lucide-react';
 import type { GrowthTier } from '@/lib/growth-tier-types';
 
-const tierStyles: Record<GrowthTier, { label: string; color: string }> = {
-  diamond: { label: 'Diamond', color: 'border-indigo-200 bg-indigo-50 text-indigo-900' },
-  platinum: { label: 'Platinum', color: 'border-slate-300 bg-slate-200 text-slate-900' },
-  gold: { label: 'Gold', color: 'border-amber-200 bg-amber-50 text-amber-900' },
-  silver: { label: 'Silver', color: 'border-zinc-300 bg-white text-zinc-700' },
-  untiered: { label: 'Untiered', color: 'border-sf-line bg-white text-sf-muted' },
+const tierStyles: Record<GrowthTier, { label: string; Icon?: LucideIcon; iconClass?: string }> = {
+  diamond: { label: 'Diamond', Icon: Gem, iconClass: 'text-cyan-600' },
+  platinum: { label: 'Platinum', Icon: Award, iconClass: 'text-slate-600' },
+  gold: { label: 'Gold', Icon: Medal, iconClass: 'text-yellow-600' },
+  silver: { label: 'Silver', Icon: Medal, iconClass: 'text-zinc-400' },
+  untiered: { label: 'Untiered' },
 };
 
 export function CustomerTierBadge({ tier }: { tier?: GrowthTier | null }) {
   if (!tier) return null;
 
-  const { label, color } = tierStyles[tier];
+  const { label, Icon, iconClass } = tierStyles[tier];
+  const untiered = tier === 'untiered';
   return <span
-    className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full border px-1.5 py-0.5 text-[11px] font-semibold leading-none ${color}`}
+    data-tier={tier}
+    className={`inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full border ${tier === 'diamond' ? 'border-cyan-200 bg-cyan-50' : 'border-sf-line bg-white'} py-0.5 ${untiered ? 'px-1.5 text-sf-muted' : 'pl-1 pr-1.5 text-sf-ink'} text-[11px] font-semibold leading-none`}
     title={`${label} lab`}
   >
+    {Icon && <Icon aria-hidden="true" className={`shrink-0 ${iconClass}`} size={12} strokeWidth={2.25} />}
     {label}
   </span>;
 }
