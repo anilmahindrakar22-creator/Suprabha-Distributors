@@ -47,7 +47,7 @@ export function StaffPasswordReset() {
         if (response.status >= 500 || response.status === 401) { setToken(''); capturedToken.current = ''; }
         setMessage(result.error || 'Reset could not be completed.'); return;
       }
-      setToken(''); window.location.assign('/staff-signin');
+      setToken(''); window.location.assign('/staff-signin?setup=done');
     } catch {
       setToken(''); capturedToken.current = '';
       setMessage('Reset outcome is unknown. Contact your administrator before retrying.');

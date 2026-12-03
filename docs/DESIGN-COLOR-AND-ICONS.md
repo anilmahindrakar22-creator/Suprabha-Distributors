@@ -55,7 +55,7 @@ Order stages are a sequence with their own hues (Confirm blue, Pack purple, Bill
 | Approval required | `ShieldAlert` | Short by N / shortage | `PackageX` |
 | Assigned to | `UserCheck` | Possible repeat order | `Copy` |
 | Order changed since editing | `RefreshCw` | Open (request) | `CircleDot` |
-| Pricing review required | `ShieldQuestionMark` | | |
+| Pricing review required | `ShieldQuestionMark` | Install app | `Download` |
 
 **Customer tier badge** (3 Dec 2026). A tier is a category, not a status, so badge strength steps down by rank. Diamond has a cyan-tinted pill and Platinum a platinum-grey pill (slate-200, slate-400 border). Gold and Silver are neutral white pills, where only the pictogram carries the material colour. Amber is never used for tiers, because amber means "attention".
 
