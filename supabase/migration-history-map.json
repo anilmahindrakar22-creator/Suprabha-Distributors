@@ -1,9 +1,9 @@
 {
     "projectId":  "aormuidjbdqruglmyseh",
-    "checkedAt":  "2026-11-27",
+    "checkedAt":  "2026-12-03",
     "purpose":  "Read-only release evidence; NOT an executable migration plan or authority to repair history.",
     "normalization":  "Remove CR characters and trim surrounding whitespace only; SHA-256 over UTF-8.",
-    "localGitHead":  "cbc1235348af4a7bf76d376ce44ecf10eadc7d71",
+    "localGitHead":  "02baf17d5c5fa59b4e2733a00565da4558ffe660",
     "remoteOnly":  [
                        {
                            "localFile":  "20260829054025_create_stockflow_private_snapshots.sql",
@@ -1834,86 +1834,86 @@
                        {
                            "localFile":  "20270117100000_go_live_adoption.sql",
                            "localSha256":  "1db136f596a7706c8cd0c1bdf3a96da08325154bb897865ab1a77028d4ffabde",
-                           "remoteVersion":  null,
-                           "remoteSha256":  null,
-                           "status":  "not_deployed"
+                           "remoteVersion":  "20261201150820",
+                           "remoteSha256":  "1db136f596a7706c8cd0c1bdf3a96da08325154bb897865ab1a77028d4ffabde",
+                           "status":  "exact_normalized_match"
                        },
                        {
                            "localFile":  "20270117110000_customer_tiers.sql",
                            "localSha256":  "19e7c042ab56f439ebed3e35efcffb822267f5862af6d5860e2d3a2eb5d1e1b9",
-                           "remoteVersion":  null,
-                           "remoteSha256":  null,
-                           "status":  "not_deployed"
+                           "remoteVersion":  "20261201150826",
+                           "remoteSha256":  "19e7c042ab56f439ebed3e35efcffb822267f5862af6d5860e2d3a2eb5d1e1b9",
+                           "status":  "exact_normalized_match"
                        },
                        {
                            "localFile":  "20270117120000_lab_tiers_quarterly.sql",
                            "localSha256":  "cb04e325799d6fcf5c439d3a7c94e691cc7cd5e72a115168b255cfff77531dcf",
-                           "remoteVersion":  null,
-                           "remoteSha256":  null,
-                           "status":  "not_deployed"
+                           "remoteVersion":  "20261201150833",
+                           "remoteSha256":  "cb04e325799d6fcf5c439d3a7c94e691cc7cd5e72a115168b255cfff77531dcf",
+                           "status":  "exact_normalized_match"
                        },
                        {
                            "localFile":  "20270117130000_health_per_instrument.sql",
                            "localSha256":  "ccb3d6b49672936442505abe9929477a1823ce74019ffbc1882b5905d29b8da1",
-                           "remoteVersion":  null,
-                           "remoteSha256":  null,
-                           "status":  "not_deployed"
+                           "remoteVersion":  "20261201150839",
+                           "remoteSha256":  "ccb3d6b49672936442505abe9929477a1823ce74019ffbc1882b5905d29b8da1",
+                           "status":  "exact_normalized_match"
                        },
                        {
                            "localFile":  "20270124100000_errored_voucher_exclusion.sql",
                            "localSha256":  "a7fcc73a03e71e9a8700e5bc7de81df909bdc6940be88fb5dee9ee24eac5f2cb",
-                           "remoteVersion":  null,
-                           "remoteSha256":  null,
-                           "status":  "not_deployed"
+                           "remoteVersion":  "20261203072600",
+                           "remoteSha256":  "a7fcc73a03e71e9a8700e5bc7de81df909bdc6940be88fb5dee9ee24eac5f2cb",
+                           "status":  "exact_normalized_match"
                        },
                        {
                            "localFile":  "20270131100000_economics_read_deterministic_order.sql",
                            "localSha256":  "c7ffc792e65970ae8ac8761c73bc3b117dad436bc5fb1f896598fb0e7bbe6832",
-                           "remoteVersion":  null,
-                           "remoteSha256":  null,
-                           "status":  "not_deployed"
+                           "remoteVersion":  "20261203072607",
+                           "remoteSha256":  "c7ffc792e65970ae8ac8761c73bc3b117dad436bc5fb1f896598fb0e7bbe6832",
+                           "status":  "exact_normalized_match"
                        },
                        {
                            "localFile":  "20270131110000_economics_detail_open_exceptions_once.sql",
                            "localSha256":  "90d8e0286cba971f2eac0188bb3c6853eac10f143473dc0613ce7220a1c2363c",
-                           "remoteVersion":  null,
-                           "remoteSha256":  null,
-                           "status":  "not_deployed"
+                           "remoteVersion":  "20261203072613",
+                           "remoteSha256":  "90d8e0286cba971f2eac0188bb3c6853eac10f143473dc0613ce7220a1c2363c",
+                           "status":  "exact_normalized_match"
                        },
                        {
                            "localFile":  "20270131120000_economics_detail_slim_targets.sql",
                            "localSha256":  "f740694879c57ac2b0b1301acdf3141627ad7a9957764857d4e215b4e2d320c0",
-                           "remoteVersion":  null,
-                           "remoteSha256":  null,
-                           "status":  "not_deployed"
+                           "remoteVersion":  "20261203072620",
+                           "remoteSha256":  "f740694879c57ac2b0b1301acdf3141627ad7a9957764857d4e215b4e2d320c0",
+                           "status":  "exact_normalized_match"
                        },
                        {
                            "localFile":  "20270131130000_opportunity_outcomes_ist_date.sql",
                            "localSha256":  "9ef2328eb4082206ad68209ed01caf84e21549629d0f5d33cdf60ea8fa81d8c2",
-                           "remoteVersion":  null,
-                           "remoteSha256":  null,
-                           "status":  "not_deployed"
+                           "remoteVersion":  "20261203072625",
+                           "remoteSha256":  "9ef2328eb4082206ad68209ed01caf84e21549629d0f5d33cdf60ea8fa81d8c2",
+                           "status":  "exact_normalized_match"
                        },
 {
     "localFile": "20270207100000_growth_account_read.sql",
     "localSha256": "1a8a88cf40bea44db52e054ce3738bb68058a50d16ce0658d71a901729e313ff",
-    "remoteVersion": null,
-    "remoteSha256": null,
-    "status": "not_deployed"
+    "remoteVersion": "20261203072632",
+    "remoteSha256": "1a8a88cf40bea44db52e054ce3738bb68058a50d16ce0658d71a901729e313ff",
+    "status": "exact_normalized_match"
 },
 {
     "localFile": "20270221090000_accounts_money_mask.sql",
     "localSha256": "eedbec9f0ec7aae2e9683baf02ea20201413e6cccfa6d0ec178ee1a903041e98",
-    "remoteVersion": null,
-    "remoteSha256": null,
-    "status": "not_deployed"
+    "remoteVersion": "20261203072638",
+    "remoteSha256": "eedbec9f0ec7aae2e9683baf02ea20201413e6cccfa6d0ec178ee1a903041e98",
+    "status": "exact_normalized_match"
 },
 {
     "localFile": "20270221100000_go_live_daily.sql",
     "localSha256": "83f70d7d937350d6945188c4149d5ccda899eb7244dc5beb6ebba111215a4655",
-    "remoteVersion": null,
-    "remoteSha256": null,
-    "status": "not_deployed"
+    "remoteVersion": "20261203072644",
+    "remoteSha256": "83f70d7d937350d6945188c4149d5ccda899eb7244dc5beb6ebba111215a4655",
+    "status": "exact_normalized_match"
 },
 {
     "localFile": "20270221110000_usage_events.sql",
@@ -1939,9 +1939,9 @@
                    ],
     "liveCheck":  {
                       "method":  "Read-only full migration version/hash comparison; normalized SQL removes CR and trims ASCII whitespace",
-                      "remoteMigrationCount":  256,
-                      "matchedMigrationHashes":  256,
-                      "latestRemoteVersion":  "20261127140500",
-                      "checkedAt":  "2026-11-27"
+                      "remoteMigrationCount":  268,
+                      "matchedMigrationHashes":  268,
+                      "latestRemoteVersion":  "20261203072644",
+                      "checkedAt":  "2026-12-03"
                   }
 }

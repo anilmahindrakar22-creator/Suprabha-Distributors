@@ -60,7 +60,7 @@ describe('read-only pricing release preflight', () => {
     const result = pricingReleasePreflight(current, source);
     const name = '20270221110000_usage_events.sql';
     expect(result.pending.at(-3)).toBe(name);
-    expect(result.pending.at(-4)).toBe('20270221100000_go_live_daily.sql');
+    expect(releaseOrder(result).at(-4)).toBe('20270221100000_go_live_daily.sql');
     expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
     const sql = source.get(name)!;
     expect(sql.trim()).toMatch(/^begin;[\s\S]*commit;$/);
@@ -74,9 +74,9 @@ describe('read-only pricing release preflight', () => {
   it('registers the accounts money mask after the growth account read', () => {
     const result = pricingReleasePreflight(current, source);
     const name = '20270221090000_accounts_money_mask.sql';
-    expect(result.pending.at(-5)).toBe(name);
-    expect(result.pending.at(-6)).toBe('20270207100000_growth_account_read.sql');
-    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
+    expect(releaseOrder(result).at(-5)).toBe(name);
+    expect(releaseOrder(result).at(-6)).toBe('20270207100000_growth_account_read.sql');
+    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('exact_normalized_match');
     const sql = source.get(name)!;
     expect(sql.trim()).toMatch(/^begin;[\s\S]*commit;$/);
     expect(sql).toContain('rename to stockflow_accounts_gateway_before_money_mask');
@@ -89,7 +89,7 @@ describe('read-only pricing release preflight', () => {
   it('registers the go-live daily read last with the role money sweep', () => {
     const result = pricingReleasePreflight(current, source);
     const name = '20270221100000_go_live_daily.sql';
-    expect(result.pending.at(-4)).toBe(name);
+    expect(releaseOrder(result).at(-4)).toBe(name);
     expect(result.sqlTests.slice(-6)).toEqual([
       'supabase/tests/accounts_money_mask.sql',
       'supabase/tests/go_live_daily.sql',
@@ -98,7 +98,7 @@ describe('read-only pricing release preflight', () => {
       'supabase/tests/letterhead_ids.sql',
       'supabase/tests/role_money_sweep.sql',
     ]);
-    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
+    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('exact_normalized_match');
     const sql = source.get(name)!;
     expect(sql.trim()).toMatch(/^begin;[\s\S]*commit;$/);
     expect(sql.match(/create function /g)).toHaveLength(2);
@@ -115,9 +115,9 @@ describe('read-only pricing release preflight', () => {
   it('registers the dedicated growth account read and rolled-back fixture', () => {
     const result = pricingReleasePreflight(current, source);
     const name = '20270207100000_growth_account_read.sql';
-    expect(result.pending.at(-6)).toBe(name);
+    expect(releaseOrder(result).at(-6)).toBe(name);
     expect(result.sqlTests.at(-7)).toBe('supabase/tests/growth_account_read.sql');
-    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
+    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('exact_normalized_match');
     const sql = source.get(name)!;
     expect(sql.trim()).toMatch(/^begin;[\s\S]*commit;$/);
     expect(sql).toContain('stockflow_growth_account_gateway');
@@ -132,9 +132,9 @@ describe('read-only pricing release preflight', () => {
   it('registers opportunity outcomes India date patch and source test', () => {
     const result = pricingReleasePreflight(current, source);
     const name = '20270131130000_opportunity_outcomes_ist_date.sql';
-    expect(result.pending.at(-7)).toBe(name);
+    expect(releaseOrder(result).at(-7)).toBe(name);
     expect(result.sqlTests.at(-8)).toBe('supabase/tests/opportunity_outcomes_ist_date.sql');
-    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
+    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('exact_normalized_match');
     const migration = source.get(name)!;
     expect(migration.trim()).toMatch(/^begin;[\s\S]*commit;$/);
     const runner = readFileSync(new URL('../pricing-migration-local.ps1', import.meta.url), 'utf8');
@@ -146,9 +146,9 @@ describe('read-only pricing release preflight', () => {
   it('registers slim detail targets after the open-exceptions patch', () => {
     const result = pricingReleasePreflight(current, source);
     const name = '20270131120000_economics_detail_slim_targets.sql';
-    expect(result.pending.at(-8)).toBe(name);
+    expect(releaseOrder(result).at(-8)).toBe(name);
     expect(result.sqlTests.at(-9)).toBe('supabase/tests/economics_detail_slim_targets.sql');
-    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
+    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('exact_normalized_match');
     const migration = source.get(name)!;
     expect(migration.trim()).toMatch(/^begin;[\s\S]*commit;$/);
     const guard = `do $guard$
@@ -207,9 +207,9 @@ end $guard$;`;
   it('registers detail open exceptions once after deterministic read ordering', () => {
     const result = pricingReleasePreflight(current, source);
     const name = '20270131110000_economics_detail_open_exceptions_once.sql';
-    expect(result.pending.at(-9)).toBe(name);
+    expect(releaseOrder(result).at(-9)).toBe(name);
     expect(result.sqlTests.at(-10)).toBe('supabase/tests/economics_detail_open_once.sql');
-    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
+    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('exact_normalized_match');
     const migration = source.get(name)!;
     expect(migration).toContain('open_exception_ids bigint[];');
     expect(migration).toContain('Expected exactly two detail import exception filter anchors');
@@ -230,9 +230,9 @@ end $guard$;`;
   it('registers deterministic full-read ordering before the candidate rebuild replay', () => {
     const result = pricingReleasePreflight(current, source);
     const name = '20270131100000_economics_read_deterministic_order.sql';
-    expect(result.pending.at(-10)).toBe(name);
+    expect(releaseOrder(result).at(-10)).toBe(name);
     expect(result.sqlTests).not.toContain('supabase/tests/economics_read_deterministic_order.sql');
-    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
+    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('exact_normalized_match');
     const migration = source.get(name)!;
     const foundation = source.get('20261007180000_instrument_economics_foundation.sql')!;
     for (const table of ['instrument_billings', 'acquisition_links']) {
@@ -258,9 +258,9 @@ end $guard$;`;
   it('registers the errored voucher exclusion after per-instrument health with a fail-closed patch', () => {
     const result = pricingReleasePreflight(current, source);
     const name = '20270124100000_errored_voucher_exclusion.sql';
-    expect(result.pending.at(-11)).toBe(name);
+    expect(releaseOrder(result).at(-11)).toBe(name);
     expect(result.sqlTests.at(-11)).toBe('supabase/tests/errored_voucher_exclusion.sql');
-    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
+    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('exact_normalized_match');
     const migration = source.get(name)!;
     expect(migration).toContain('stockflow_economic_errored_voucher_exclusions');
     expect(migration).toContain('Expected one incomplete-voucher anchor');
@@ -278,9 +278,9 @@ end $guard$;`;
   it('registers per-instrument health after quarterly lab tiers with a fail-closed patch', () => {
     const result = pricingReleasePreflight(current, source);
     const name = '20270117130000_health_per_instrument.sql';
-    expect(result.pending.at(-12)).toBe(name);
+    expect(releaseOrder(result).at(-12)).toBe(name);
     expect(result.sqlTests.at(-12)).toBe('supabase/tests/health_per_instrument.sql');
-    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
+    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('exact_normalized_match');
     const migration = source.get(name)!;
     expect(migration).toContain('r.target_id is null');
     expect(migration).toContain('pg_get_functiondef');
@@ -298,9 +298,9 @@ end $guard$;`;
   it('registers quarterly lab tiers after customer tiers and keeps the read body', () => {
     const result = pricingReleasePreflight(current, source);
     const name = '20270117120000_lab_tiers_quarterly.sql';
-    expect(result.pending.at(-13)).toBe(name);
+    expect(releaseOrder(result).at(-13)).toBe(name);
     expect(result.sqlTests.at(-13)).toBe('supabase/tests/lab_tiers_quarterly.sql');
-    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
+    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('exact_normalized_match');
     const migration = source.get(name)!;
     expect(migration).toContain("date_trunc('quarter'");
     expect(migration).toContain("interval '3 months'");
@@ -320,9 +320,9 @@ end $guard$;`;
   it('registers the order-visible customer tiers gateway after go-live adoption', () => {
     const result = pricingReleasePreflight(current, source);
     const name = '20270117110000_customer_tiers.sql';
-    expect(result.pending).toEqual(['20270117100000_go_live_adoption.sql', name, '20270117120000_lab_tiers_quarterly.sql', '20270117130000_health_per_instrument.sql', '20270124100000_errored_voucher_exclusion.sql', '20270131100000_economics_read_deterministic_order.sql', '20270131110000_economics_detail_open_exceptions_once.sql', '20270131120000_economics_detail_slim_targets.sql', '20270131130000_opportunity_outcomes_ist_date.sql', '20270207100000_growth_account_read.sql', '20270221090000_accounts_money_mask.sql', '20270221100000_go_live_daily.sql', '20270221110000_usage_events.sql', '20270221120000_clear_test_orders.sql','20270221130000_letterhead_ids.sql']);
+    expect(releaseOrder(result).slice(-15)).toEqual(['20270117100000_go_live_adoption.sql', name, '20270117120000_lab_tiers_quarterly.sql', '20270117130000_health_per_instrument.sql', '20270124100000_errored_voucher_exclusion.sql', '20270131100000_economics_read_deterministic_order.sql', '20270131110000_economics_detail_open_exceptions_once.sql', '20270131120000_economics_detail_slim_targets.sql', '20270131130000_opportunity_outcomes_ist_date.sql', '20270207100000_growth_account_read.sql', '20270221090000_accounts_money_mask.sql', '20270221100000_go_live_daily.sql', '20270221110000_usage_events.sql', '20270221120000_clear_test_orders.sql','20270221130000_letterhead_ids.sql']);
     expect(result.sqlTests.slice(-15, -13)).toEqual(['supabase/tests/go_live_adoption.sql', 'supabase/tests/customer_tiers.sql']);
-    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
+    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('exact_normalized_match');
     const migration = source.get(name)!;
     expect(migration).toContain('stockflow_role_can_read_order(v_email, v_roles, o.created_by_email)');
     expect(migration).toContain("set statement_timeout to '5s'");
@@ -342,12 +342,12 @@ end $guard$;`;
   it('registers go-live adoption after FOC', () => {
     const result = pricingReleasePreflight(current, source);
     expect(result.deployed.find(entry => entry.localFile === '20270110110000_foc_cost_charged.sql')?.remoteVersion).toBe('20261127140500');
-    expect(result.pending.at(-15)).toBe('20270117100000_go_live_adoption.sql');
+    expect(releaseOrder(result).at(-15)).toBe('20270117100000_go_live_adoption.sql');
     expect(result.sqlTests.at(-15)).toBe('supabase/tests/go_live_adoption.sql');
     const migration = source.get('20270117100000_go_live_adoption.sql')!;
     expect(migration).toContain('stockflow_economics_gateway_before_go_live');
     expect(migration).toContain('get_go_live');
-    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === '20270117100000_go_live_adoption.sql')?.status).toBe('not_deployed');
+    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === '20270117100000_go_live_adoption.sql')?.status).toBe('exact_normalized_match');
     const changed = new Map(source);
     changed.set('20270117100000_go_live_adoption.sql', migration + '\nselect 1;');
     expect(() => pricingReleasePreflight(original, changed)).toThrow('Migration hash changed: 20270117100000_go_live_adoption.sql');
@@ -1314,7 +1314,7 @@ it('registers billed-below after margin with guarded read-only dispatch', () => 
     expect(fixture).toContain('PASS economic prune schedule (pg_cron absent; schedule not asserted)');
     expect(fixture.trimEnd()).toMatch(/rollback;$/);
   });
-  it('records all 256 live migrations and the 1 pending migration', () => {
+  it('records all 268 live migrations and the three pending migrations', () => {
     const result = pricingReleasePreflight(current, source);
     expect(result.deployed.find(entry => entry.localFile === '20261130200000_economic_prune_schedule.sql')?.remoteVersion).toBe('20261120074510');
     expect(result.deployed.find(entry => entry.localFile === '20261130190000_brand_group_inherit.sql')?.remoteVersion).toBe('20261120074504');
@@ -1364,27 +1364,16 @@ it('registers billed-below after margin with guarded read-only dispatch', () => 
     const exceptionDate = source.get('20261130100000_coverage_exception_date.sql')!;
     expect(exceptionDate.match(/Unexpected sales coverage exception-date definition/g)).toHaveLength(2);
     expect(exceptionDate).toContain("replace(definition,needle,'e.evidence_sales_date')");
-    expect(result.deployed).toHaveLength(256);
-    expect(result.deployed.at(-1)?.remoteVersion).toBe('20261127140500');
+    expect(result.deployed).toHaveLength(268);
+    expect(result.deployed.at(-1)?.remoteVersion).toBe('20261203072644');
     expect(result.pending).toEqual([
-      '20270117100000_go_live_adoption.sql',
-      '20270117110000_customer_tiers.sql',
-      '20270117120000_lab_tiers_quarterly.sql',
-      '20270117130000_health_per_instrument.sql',
-      '20270124100000_errored_voucher_exclusion.sql',
-      '20270131100000_economics_read_deterministic_order.sql',
-      '20270131110000_economics_detail_open_exceptions_once.sql',
-      '20270131120000_economics_detail_slim_targets.sql',
-      '20270131130000_opportunity_outcomes_ist_date.sql', '20270207100000_growth_account_read.sql',
-      '20270221090000_accounts_money_mask.sql',
-      '20270221100000_go_live_daily.sql',
       '20270221110000_usage_events.sql',
       '20270221120000_clear_test_orders.sql','20270221130000_letterhead_ids.sql',
     ]);
-    expect(current.liveCheck.matchedMigrationHashes).toBe(256);
-    expect(current.liveCheck.remoteMigrationCount).toBe(256);
-    expect(current.liveCheck.latestRemoteVersion).toBe('20261127140500');
-    expect(current.liveCheck.checkedAt).toBe('2026-11-27');
+    expect(current.liveCheck.matchedMigrationHashes).toBe(268);
+    expect(current.liveCheck.remoteMigrationCount).toBe(268);
+    expect(current.liveCheck.latestRemoteVersion).toBe('20261203072644');
+    expect(current.liveCheck.checkedAt).toBe('2026-12-03');
     expect(result.releaseReady).toBe(false);
   });
   it('registers the isolated company GP model and its guarded gateway read', () => {
