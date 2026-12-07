@@ -53,19 +53,29 @@ Do not force an exact 20% cutoff. The engine should calculate cumulative opportu
 
 Before price is changed, the system should identify the primary constraint preventing wallet capture.
 
-Candidate constraint categories:
+Constraint categories are an issue tree for one question: "Why is this wallet not ours?" The tree must be MECE (mutually exclusive, collectively exhaustive) so that two people diagnosing the same account choose the same primary constraint and the learning data stays clean.
 
-- PRICE — competitor price / commercial terms;
-- PORTFOLIO — Suprabha does not currently carry the required product/company;
-- INSTRUMENT — competitor instrument or placement controls reagent consumption;
-- SERVICE — service quality or unresolved issue is blocking business;
-- RELATIONSHIP — doctor/owner/lab relationship requires intervention;
-- CREDIT — payment terms or credit availability;
-- AVAILABILITY — stock/procurement/lead-time problem;
-- CLINICAL — method, quality, validation, regulatory or clinical preference;
-- CONTRACT/TENDER — commercial or procurement structure;
-- COMPETITOR_LOCK_IN — switching cost, installed base or bundled agreement;
-- UNKNOWN — evidence is insufficient and investigation is required.
+| Group (level 1) | Constraint (level 2) | Meaning |
+|---|---|---|
+| We cannot supply | PORTFOLIO | Suprabha does not carry the required product, company or test menu. |
+| | AVAILABILITY | We carry it but cannot supply reliably: stock, procurement, lead time or cold-chain capacity. |
+| Customer cannot switch | INSTRUMENT | A competitor's installed instrument, placement or closed system controls reagent consumption. |
+| | CONTRACT_TENDER | A rate contract, tender award or bundled agreement commits the customer elsewhere. |
+| | CLINICAL | Method, validation, quality-control, regulatory or clinical preference blocks a change. |
+| Customer will not switch | PRICE | Competitor price or commercial terms are demonstrably better for a comparable offer. |
+| | SERVICE | Our service quality, response time or an unresolved issue is the reason. |
+| | RELATIONSHIP | The decision-maker relationship sits with a competitor or needs intervention. |
+| We will not sell | CREDIT | Payment behaviour or credit exposure makes more business undesirable on current terms. |
+| Not yet diagnosed | UNKNOWN | Evidence is insufficient; the action is investigation, never a discount. |
+
+Earlier drafts listed a separate COMPETITOR_LOCK_IN category. It overlapped INSTRUMENT (installed base) and CONTRACT_TENDER (bundled agreement), so it is retired: an installed-base lock-in is INSTRUMENT, a contractual or bundled lock-in is CONTRACT_TENDER.
+
+Choosing the primary constraint:
+
+1. Record exactly one primary constraint per opportunity, with evidence and confidence. Secondary observations may be stored but do not drive the action.
+2. Choose the constraint whose removal would release the most wallet.
+3. When two constraints look equally binding, prefer the earlier group in the table. Structural blocks (cannot supply, cannot switch) come before preference (will not switch), because a lower price cannot overcome a closed instrument, a tender award, or a stock-out.
+4. PRICE is a valid primary constraint only when no supply or switching constraint applies and comparable competitor pricing is evidenced.
 
 Non-negotiable rule:
 

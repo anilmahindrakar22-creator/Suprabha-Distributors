@@ -254,7 +254,11 @@ Manual estimate is allowed only where no authoritative source exists and must re
 
 Choose one primary constraint:
 
-PRICE, PORTFOLIO, INSTRUMENT, SERVICE, RELATIONSHIP, CREDIT, AVAILABILITY, CLINICAL, CONTRACT_TENDER, COMPETITOR_LOCK_IN, UNKNOWN.
+PORTFOLIO, AVAILABILITY, INSTRUMENT, CONTRACT_TENDER, CLINICAL, PRICE, SERVICE, RELATIONSHIP, CREDIT, UNKNOWN.
+
+Present them grouped as the MECE issue tree defined in [Suprabha 80 — Engine B](SUPRABHA80-PROFITABLE-WALLET-CAPTURE.md#4-engine-b--constraint-engine-why-we-are-not-winning): we cannot supply / customer cannot switch / customer will not switch / we will not sell / not yet diagnosed. Show each category's one-line meaning in the picker. COMPETITOR_LOCK_IN is retired; use INSTRUMENT or CONTRACT_TENDER.
+
+When a user selects PRICE while also recording a supply or switching observation, warn that the structural constraint should normally be primary.
 
 Optional secondary observations may be stored, but the system must not create an unbounded tag soup.
 
