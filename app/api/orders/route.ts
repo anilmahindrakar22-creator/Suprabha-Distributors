@@ -1,5 +1,5 @@
 import { getChatGPTUser } from '@/app/chatgpt-auth';
-import { callOrderGateway, OrderGatewayError } from '@/lib/order-gateway';
+import { callOrderGateway as rawOrderGateway, OrderGatewayError } from '@/lib/order-gateway';
 import type { CatalogItem, CustomerDirectoryEntry, DeliveryException, EquipmentInstallation, OrderBootstrap, OrderEvent } from '@/lib/order-types';
 import { isOrderDeliveryOverdue, orderNeedsBillingAttention, ordersCsv, validateOrderCommand } from '@/lib/order-types';
 import { measuredJsonResponse } from '@/lib/measured-json-response';
@@ -7,6 +7,7 @@ import { matchingOrderList, parseOrderListQuery, queryBillingAttentionList, quer
 import { BoundedJsonRequestError, readBoundedJsonRequest } from '@/lib/bounded-json-request';
 import type { TallyRecentProducts } from '@/lib/tally-recent-products';
 
+const callOrderGateway = rawOrderGateway;
 const privateHeaders = { 'cache-control': 'private, no-store' };
 
 // Keep the new server filter within the same pagination/date validation as other lists.
@@ -28,7 +29,7 @@ async function authorizedUser() {
   return user;
 }
 
-async function billingAttentionOrders(userEmail: string, query: string, captureDate: string, captureDateTo = '') {
+async function billingAttentionOrders(callOrderGateway: typeof rawOrderGateway, userEmail: string, query: string, captureDate: string, captureDateTo = '') {
   const payload = { page: 1, pageSize: 200, query, status: 'billing_candidates', date: captureDate, dateTo: captureDateTo };
   const first = await callOrderGateway<OrderBootstrap>(userEmail, 'list_orders', payload);
   const pages = [first];
@@ -47,12 +48,37 @@ async function billingAttentionOrders(userEmail: string, query: string, captureD
   };
 }
 
-export async function GET(request: Request) {
+type Timing = { auth?: number; gateway?: number };
+
+function timedGateway(timing: Timing): typeof rawOrderGateway {
+  return (async (...args: Parameters<typeof rawOrderGateway>) => {
+    const at = performance.now();
+    try {
+      return await rawOrderGateway(...args);
+    } finally {
+      timing.gateway = (timing.gateway || 0) + (performance.now() - at);
+    }
+  }) as typeof rawOrderGateway;
+}
+
+function withTiming(response: Response, timing: Timing, startedAt: number): Response {
+  const parts: string[] = [];
+  if (timing.auth !== undefined) parts.push(`auth;dur=${Math.round(timing.auth)}`);
+  if (timing.gateway !== undefined) parts.push(`gateway;dur=${Math.round(timing.gateway)}`);
+  parts.push(`total;dur=${Math.round(performance.now() - startedAt)}`);
+  const existing = response.headers.get('server-timing');
+  response.headers.set('server-timing', existing ? `${existing}, ${parts.join(', ')}` : parts.join(', '));
+  return response;
+}
+
+async function handleGet(request: Request, timing: Timing) {
   const startedAt = performance.now();
+  const callOrderGateway = timedGateway(timing);
   try {
     const user = await authorizedUser();
     // Sign-in check time: about 1 ms when the verified-session cache hits.
     const authMs = performance.now() - startedAt;
+    timing.auth = authMs;
     const parameters = new URL(request.url).searchParams;
     const recentProductsFor = parameters.get('recentProductsFor');
     if (recentProductsFor !== null) {
@@ -103,7 +129,7 @@ export async function GET(request: Request) {
       const pageSize = exporting ? 200 : 20;
       try {
         if (listQuery.status === 'billing_attention') {
-          const attention = await billingAttentionOrders(user.email, listQuery.query, listQuery.captureDate, listQuery.captureDateTo);
+          const attention = await billingAttentionOrders(callOrderGateway, user.email, listQuery.query, listQuery.captureDate, listQuery.captureDateTo);
           if (exporting) {
             const matching = attention.orders.filter((order) => orderNeedsBillingAttention(order, attention.invoices, new Date(), attention.template.snapshot.fetchedAt));
             return new Response(`\uFEFF${ordersCsv(matching, { invoices: attention.invoices, fetchedAt: attention.template.snapshot.fetchedAt })}`, {
@@ -165,6 +191,12 @@ export async function GET(request: Request) {
     }
     return failure('Order service is temporarily unavailable', 502);
   }
+}
+
+export async function GET(request: Request) {
+  const t0 = performance.now();
+  const timing: Timing = {};
+  return withTiming(await handleGet(request, timing), timing, t0);
 }
 
 export async function POST(request: Request) {
