@@ -45,6 +45,28 @@ describe('trusted-device account switching', () => {
     expect(readOfflineOrderDraft(local, 'second@example.com')).toBeNull();
   });
 
+  it('removes the previous account saved order list when the account switches', () => {
+    const local = memoryStorage();
+    const session = memoryStorage();
+    prepareDeviceForAccount(local, session, 'first@example.com');
+    local.setItem('stockflow-order-list-v1:first%40example.com', 'saved list');
+    local.setItem('stockflow-order-list-v1:second%40example.com', 'other list');
+    expect(prepareDeviceForAccount(local, session, 'second@example.com').switched).toBe(true);
+    expect(local.getItem('stockflow-order-list-v1:first%40example.com')).toBeNull();
+    expect(local.getItem('stockflow-order-list-v1:second%40example.com')).toBe('other list');
+  });
+
+  it('removes the previous account saved Today when the account switches', () => {
+    const local = memoryStorage();
+    const session = memoryStorage();
+    prepareDeviceForAccount(local, session, 'first@example.com');
+    local.setItem('stockflow-today-v1:first%40example.com', 'saved today');
+    local.setItem('stockflow-today-v1:second%40example.com', 'other today');
+    expect(prepareDeviceForAccount(local, session, 'second@example.com').switched).toBe(true);
+    expect(local.getItem('stockflow-today-v1:first%40example.com')).toBeNull();
+    expect(local.getItem('stockflow-today-v1:second%40example.com')).toBe('other today');
+  });
+
   it('does not clear storage when the normalized account is unchanged', () => {
     const local = memoryStorage();
     const session = memoryStorage();

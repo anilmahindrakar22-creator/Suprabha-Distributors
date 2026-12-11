@@ -1935,6 +1935,27 @@
     "remoteVersion": null,
     "remoteSha256": null,
     "status": "not_deployed"
+},
+{
+    "localFile": "20270222090000_po_auto_link.sql",
+    "localSha256": "9c85486e2c90c303544b8c8dc0c913f5f0502b3217abf063be65f2c2bcef1cdb",
+    "remoteVersion": null,
+    "remoteSha256": null,
+    "status": "not_deployed"
+},
+{
+    "localFile": "20270223090000_instrument_watch.sql",
+    "localSha256": "4e0eedbaabfa2b00ed197bd1623f65eac7a747fbf7e4fa89f752e82b574634cc",
+    "remoteVersion": null,
+    "remoteSha256": null,
+    "status": "not_deployed"
+},
+{
+    "localFile": "20270223100000_week_visits.sql",
+    "localSha256": "27b160ea3ca62da76b0f8f6d1e864e3adf4df7140b65b73bf96ac941ab44bb20",
+    "remoteVersion": null,
+    "remoteSha256": null,
+    "status": "not_deployed"
 }
                    ],
     "liveCheck":  {

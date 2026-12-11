@@ -36,7 +36,7 @@ async function fixture(page: Page, options: Options = {}) {
     return route.fulfill({ json: { policy, coverage, view: (url.searchParams.get('view') ?? 'all') as WalletWorkspace['view'], page: 1, pageSize: 50, total: 1, rows: [row], summary: { focusCount: 1, focusGapPaise: 6000000, estimatedAccounts: 1, accountsWithSales: 1, unlinkedSalesPaise: 0, unlinkedLedgers: 0 } } satisfies WalletWorkspace });
   });
   await page.goto('/?view=accounts');
-  await page.getByRole('button', { name: 'Wallet', exact: true }).click();
+  await page.getByRole('button', { name: 'More account views' }).click(); await page.getByRole('button', { name: 'Wallet', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Actions due', exact: true })).toBeVisible();
   expect(reads).toEqual([]);
   await page.getByRole('button', { name: 'Actions due', exact: true }).click();

@@ -43,6 +43,9 @@ async function setup(page: Page, initial: PowerMap = mapFixture, options: { visi
   });
   await page.goto('/?view=accounts');
   await expect(page.getByRole('heading', { name: 'Care Lab', exact: true })).toBeVisible();
+  // The Influence panel lives on the lab page, People tab.
+  await page.getByRole('heading', { name: 'Care Lab', exact: true }).getByRole('button').click();
+  await page.getByRole('tab', { name: 'People', exact: true }).click();
   const panel = page.getByRole('region', { name: 'Influence for Care Lab', exact: true });
   if (options.visible !== false && !options.readFailsOnce) await expect(panel.getByRole('button', { name: /^Influence \(/ })).toBeVisible();
   return { panel, posts, reads: () => reads };

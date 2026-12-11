@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { AccountsResponse } from '../../lib/account-types';
 import type { CustomerLinkRow } from '../../lib/customer-link-types';
+import { openDataHealth } from './data-health-helpers';
 
 const rows: CustomerLinkRow[] = [
   { customerId: '11111111-1111-4111-8111-111111111111', customerName: 'Care Lab', city: 'Pune', ledgerName: 'Care ledger', guid: 'ledger-12345678', state: 'suggested' },
@@ -49,7 +50,9 @@ async function mockLinks(page: Page, options: { canAssign?: boolean; waiting?: b
   return { gets, posts };
 }
 async function openLinks(page: Page) {
-  await page.getByRole('button', { name: 'Link to Tally', exact: true }).click();
+  // Links moved to Growth > Data health: open that section, then the Link to Tally section.
+  await openDataHealth(page);
+  await page.locator('#data-health summary').filter({ hasText: /^Link to Tally$/ }).click();
   await expect(page.getByRole('heading', { name: 'Link customers to Tally' })).toBeVisible();
   await expect(page.getByText('Loading customer links…')).toHaveCount(0);
 }
@@ -58,7 +61,7 @@ test('management can open links and return; sales has no entry', async ({ page }
   await openLinks(page);
   await expect(page.getByLabel('Search accounts', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Back to accounts', exact: true }).click();
-  await expect(page.getByLabel('Search accounts', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Link customers to Tally' })).toHaveCount(0);
   await mockLinks(page, { canAssign: false });
   await expect(page.getByRole('button', { name: 'Link to Tally', exact: true })).toHaveCount(0);
 });

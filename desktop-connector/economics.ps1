@@ -200,6 +200,11 @@ function Convert-TallyEconomicEvidence([xml]$CompanyDocument,[xml]$LedgerDocumen
                 $entry.nativePartyName=$party
                 $entry.nativeReference=Get-EconomicXmlText $voucher './REFERENCE'
             }
+            if($entry.kind -eq 'purchase' -and $party){
+                # Purchase auto-link matches the supplier by this ledger name (owner, 10 Dec 2026).
+                $entry.nativePartyName=$party
+                if($ledgers.ContainsKey($party)){$entry.nativePartySourceId=$ledgers[$party].guid}
+            }
             if ($entry.kind -notin @('purchase','purchase_return')) {
                 if (-not $ledgers.ContainsKey($party)) { throw 'Canonical customer GUID unavailable in the master export.' }
                 $entry.customerSourceId = $ledgers[$party].guid

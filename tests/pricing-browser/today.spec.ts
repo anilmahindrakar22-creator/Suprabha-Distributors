@@ -200,7 +200,8 @@ for (const width of [375, 1280]) {
     test('sales does not see Today', async ({ page }) => {
       await mockFrame(page);
       await page.goto('/?view=frame&role=sales&roles=sales');
-      await expect(page.getByTitle('Suprabha stock dashboard')).toBeVisible();
+      // Staff without Today land on Orders (owner, 11 Dec 2026).
+      await expect(page.locator('[data-surface="orders"]')).toBeVisible();
       const more = page.getByRole('button', { name: 'More', exact: true });
       if (await more.isVisible()) await more.click();
       await expect(page.getByRole('button', { name: 'today', exact: true })).toHaveCount(0);

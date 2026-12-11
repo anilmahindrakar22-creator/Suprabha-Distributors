@@ -51,7 +51,7 @@ async function fixture(page: Page, role = 'sales', diagnosisStatus: number | num
   if (!await accounts.isVisible()) await page.getByRole('button', { name: 'More', exact: true }).click();
   await accounts.click();
   if (role !== 'operations') {
-    await page.getByRole('button', { name: 'Prospects', exact: true }).click();
+    await page.getByRole('button', { name: 'Filter', exact: true }).click(); await page.getByLabel('Not yet buying').check(); await page.getByRole('button', { name: 'Done', exact: true }).click();
     await expect(page.getByRole('list', { name: 'Prospect labs' })).toBeVisible();
   }
   return { requests, opportunityPosts, section: page.getByRole('region', { name: 'Prospects', exact: true }) };
@@ -59,7 +59,8 @@ async function fixture(page: Page, role = 'sales', diagnosisStatus: number | num
 
 test('Operations has no Prospects button', async ({ page }) => {
   await fixture(page, 'operations');
-  await expect(page.getByRole('button', { name: 'Prospects', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  await expect(page.getByLabel('Not yet buying')).toHaveCount(0);
 });
 
 test('The first Focus-band prospect shows Focus lab', async ({ page }) => {

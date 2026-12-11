@@ -45,6 +45,7 @@ export type WalletDiagnosisCommand =
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const kinds: OpportunityKind[] = ['capture', 'defend', 'recover'];
 const outcomes: OpportunityOutcome[] = ['won', 'lost', 'dropped'];
+export const constraintCategoryChoices: ConstraintCategory[] = ['price', 'portfolio', 'instrument', 'service', 'relationship', 'credit', 'availability', 'clinical', 'contract_tender', 'unknown'];
 const categories: ConstraintCategory[] = ['price', 'portfolio', 'instrument', 'service', 'relationship', 'credit', 'availability', 'clinical', 'contract_tender', 'competitor_lock_in', 'unknown'];
 const sources: EvidenceSource[] = ['document', 'customer_stated', 'our_view'];
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -102,7 +103,7 @@ function validRecordPayload(p: Record<string, unknown>): boolean {
   const category = p.category as ConstraintCategory;
   return exactKeys(p, ['requestId','opportunityId','category','facts','evidence','source','sourcePerson','observedOn','expectedCurrentConstraintId'])
     && typeof p.requestId === 'string' && uuid.test(p.requestId) && typeof p.opportunityId === 'string' && uuid.test(p.opportunityId)
-    && categories.includes(category) && validFacts(category, p.facts) && text(p.evidence, 3, 1000)
+    && constraintCategoryChoices.includes(category) && validFacts(category, p.facts) && text(p.evidence, 3, 1000)
     && sources.includes(p.source as EvidenceSource)
     && (p.source === 'customer_stated' ? text(p.sourcePerson, 2, 120) : p.sourcePerson === null)
     && isoDate(p.observedOn) && p.observedOn <= todayIST() && p.observedOn >= `${Number(todayIST().slice(0, 4)) - 2}${todayIST().slice(4)}`

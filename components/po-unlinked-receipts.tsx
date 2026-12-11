@@ -57,6 +57,7 @@ export function UnlinkedReceipts({ refreshKey, onOpenPo }: { refreshKey: number;
           <button type="button" className={`${button} max-w-full whitespace-normal [overflow-wrap:anywhere]`} onClick={() => onOpenPo(row.openPo!.id, row.openPo!.poNumber)}>Mark received on {row.openPo.poNumber}</button>
           <p className="text-sm text-sf-muted">{quantity(row.openPo.stillDue)} still due on that PO</p>
         </> : null}
+        {row.reason ? <p className="text-xs text-sf-muted">Why not linked: {row.reason}{row.reason.startsWith('Several open POs fit:') ? ' · pick the PO with Mark received' : ''}</p> : null}
       </li>)}</ul>
       {data.page * data.pageSize < data.total ? <button type="button" className={button} disabled={loading} onClick={() => void showMore()}>Show more</button> : null}
     </> : null}

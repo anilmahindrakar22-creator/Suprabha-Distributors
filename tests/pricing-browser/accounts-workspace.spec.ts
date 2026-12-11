@@ -39,7 +39,24 @@ async function mockAccounts(page: Page, options: { location?: AccountRow['locati
   await expect(page.getByText('Loading accounts…')).toHaveCount(0);
   return { gets, posts };
 }
-const firstCard = (page: Page) => page.getByRole('list', { name: 'Accounts' }).getByRole('listitem').first();
+const firstCard = (page: Page) => page.getByRole('list', { name: 'Accounts', exact: true }).getByRole('listitem').first();
+type LabTab = 'Overview' | 'People' | 'Instruments' | 'Visits' | 'Wallet';
+/** Opens the first lab (a full page below 1024 px, a side panel above) and, when asked, one of its tabs. Returns the lab page. */
+async function openLab(page: Page, tab?: LabTab) {
+  const lab = page.getByRole('region', { name: /lab page$/ });
+  if (!await lab.count()) { await firstCard(page).locator('h3 button').click(); await expect(lab).toBeVisible(); }
+  if (tab) {
+    const button = lab.getByRole('tab', { name: tab, exact: true });
+    if (await button.isVisible() && await button.getAttribute('aria-selected') !== 'true') await button.click();
+  }
+  return lab;
+}
+/** Sets one filter in the Filter sheet and closes the sheet again. */
+async function setFilter(page: Page, label: string, value: string) {
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  await page.getByLabel(label, { exact: true }).selectOption(value);
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+}
 const emptyLabSheet = { customerId, name: 'Care Lab', town: 'Pune', labAccess: true, labSize: null, decisionMaker: { label: 'No decider known', canAddContact: true }, actions: { pin: 'place', orderCustomerId: customerId, call: null } };
 
 const growthFixture: GrowthAccount = {
@@ -63,14 +80,13 @@ test('Growth loads only on opening and shows consumables trend, falling before g
     await route.fulfill({ json: growthFixture });
   });
   await mockAccounts(page, { canAssign: true, canSeeProspects: true });
-  const card = firstCard(page);
-  const opener = card.getByRole('button', { name: `Growth for Care Lab (${customerId})`, exact: true });
+  const card = await openLab(page);
+  const opener = card.getByRole('tab', { name: 'Wallet', exact: true });
   await expect(opener).toBeVisible();
-  await expect(opener).toHaveText('Growth');
-  await expect(opener).toHaveAttribute('aria-expanded', 'false');
+  await expect(opener).toHaveAttribute('aria-selected', 'false');
   expect(reads).toBe(0);
   await opener.click();
-  await expect(opener).toHaveAttribute('aria-expanded', 'true');
+  await expect(opener).toHaveAttribute('aria-selected', 'true');
   await expect(card.getByText(growthHeadline, { exact: true })).toBeVisible();
   await expect(card.getByText('−40%', { exact: true }).locator('..')).toHaveClass(/text-sf-danger/);
   const bars = card.getByRole('group', { name: 'Consumables sales by month' }).getByRole('img');
@@ -89,21 +105,19 @@ test('Growth loads only on opening and shows consumables trend, falling before g
   await expect(card.getByText(growthFooter, { exact: true })).toBeVisible();
   expect(reads).toBe(1);
   await card.getByRole('button', { name: 'Close', exact: true }).click();
-  await expect(opener).toHaveAttribute('aria-expanded', 'false');
-  await expect(opener).toBeFocused();
+  await expect(card.getByRole('tab', { name: 'Overview', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(card.getByText(growthHeadline, { exact: true })).toHaveCount(0);
 });
 
 test('Growth is hidden from sales users', async ({ page }) => {
   await mockAccounts(page, { canAssign: false });
-  await expect(page.getByRole('button', { name: /^Growth for / })).toHaveCount(0);
+  await expect((await openLab(page)).getByRole('tab', { name: 'Wallet', exact: true })).toHaveCount(0);
 });
 
 test('Growth rounds nonzero changes below one percent without showing zero percent', async ({ page }) => {
   await page.route('**/api/growth/account?customer=*', route => route.fulfill({ json: { ...growthFixture, previousNinetyPaise: 100000, lastNinetyPaise: 99800 } }));
   await mockAccounts(page, { canAssign: true });
-  const card = firstCard(page);
-  await card.getByRole('button', { name: /^Growth for / }).click();
+  const card = await openLab(page, 'Wallet');
   await expect(card.getByText('−<1%', { exact: true }).locator('..')).toHaveClass(/text-sf-danger/);
   await expect(card.getByText('−0%', { exact: true })).toHaveCount(0);
 });
@@ -111,8 +125,7 @@ test('Growth rounds nonzero changes below one percent without showing zero perce
 test('Growth without linked sales opens the existing Link to Tally view', async ({ page }) => {
   await page.route('**/api/growth/account?customer=*', route => route.fulfill({ json: { ...growthFixture, linked: false } }));
   await mockAccounts(page, { canAssign: true });
-  const card = firstCard(page);
-  await card.getByRole('button', { name: /^Growth for / }).click();
+  const card = await openLab(page, 'Wallet');
   await expect(card.getByText('No Tally sales linked to this account yet.', { exact: true })).toBeVisible();
   await expect(card.getByRole('button', { name: 'Close', exact: true })).toBeVisible();
   await card.getByRole('button', { name: 'Link to Tally', exact: true }).click();
@@ -128,8 +141,7 @@ for (const failure of ['server', 'parse'] as const) {
       await route.fulfill(reads > 1 ? { json: growthFixture } : failure === 'server' ? { status: 500, json: { error: 'Unavailable' } } : { json: { ...growthFixture, months: [] } });
     });
     await mockAccounts(page, { canAssign: true });
-    const card = firstCard(page);
-    await card.getByRole('button', { name: /^Growth for / }).click();
+    const card = await openLab(page, 'Wallet');
     const alert = card.getByRole('alert');
     await expect(alert).toContainText('Growth could not be loaded.');
     await expect(alert.getByRole('button', { name: 'Close', exact: true })).toBeVisible();
@@ -145,8 +157,7 @@ test('Growth fits a 375px card with long item names without horizontal scrolling
   const itemName = `Consumable ${'VeryLongUnbrokenItemName'.repeat(20)}`;
   await page.route('**/api/growth/account?customer=*', route => route.fulfill({ json: { ...growthFixture, falling: [{ ...growthFixture.falling[0], itemName }] } }));
   await mockAccounts(page, { canAssign: true, canSeeProspects: true });
-  const card = firstCard(page);
-  await card.getByRole('button', { name: /^Growth for / }).click();
+  const card = await openLab(page, 'Wallet');
   await expect(card.getByText(`${itemName} · ₹8,000 → ₹3,000`, { exact: true })).toBeVisible();
   expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
@@ -158,7 +169,7 @@ test('Lab size is visible and saves from an account without a location', async (
     await route.fulfill({ json: emptyLabSheet });
   });
   const { posts } = await mockAccounts(page, { canSeeProspects: true });
-  const card = firstCard(page);
+  const card = await openLab(page);
   const opener = card.getByRole('button', { name: `Lab size for Care Lab (${customerId})`, exact: true });
   await expect(opener).toBeVisible();
   await expect(opener).toHaveText('Lab size');
@@ -188,7 +199,7 @@ test('Lab size load error offers Retry and Cancel and Retry loads the form', asy
     await route.fulfill(reads === 1 ? { status: 500, json: { error: 'Unavailable' } } : { json: emptyLabSheet });
   });
   await mockAccounts(page, { canSeeProspects: true });
-  const card = firstCard(page);
+  const card = await openLab(page);
   await card.getByRole('button', { name: /^Lab size for / }).click();
   const alert = card.getByRole('alert');
   await expect(alert).toContainText('Lab size could not be loaded.');
@@ -203,9 +214,9 @@ test('Lab size card actions wrap at 375px without horizontal scrolling', async (
   await page.setViewportSize({ width: 375, height: 812 });
   await page.route('**/api/customer-map?customer=*', route => route.fulfill({ json: emptyLabSheet }));
   await mockAccounts(page, { canSeeProspects: true, canAssign: true });
-  const card = firstCard(page);
+  const card = await openLab(page);
   const actions = card.getByRole('button', { name: /^Lab size for / }).locator('..');
-  await expect(actions.getByRole('button')).toHaveText(['Log visit', 'Location', 'Add contact', 'Lab size', 'Growth', 'Owner']);
+  await expect(actions.getByRole('button')).toHaveText(['Log visit', 'Location', 'Lab size', 'Owner']);
   const tops = await actions.getByRole('button').evaluateAll(elements => elements.map(el => el.getBoundingClientRect().top));
   expect(new Set(tops).size).toBeGreaterThan(1);
   expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -223,7 +234,7 @@ const powerContacts: AccountRow['appContacts'] = [
 
 test('shows the new Power Map role and alert labels', async ({ page }) => {
   await mockAccounts(page, { canSeePowerMap: true, powerAlerts: ['influential_unknown', 'no_influential_supporter'], appContacts: [{ ...appContact, assessment: { decisionRole: 'technical_evaluator', stance: 'unknown', influence: 'high', reason: null, recordedAt: '2026-10-14', actor: 'manager@example.test' } }] });
-  const card = firstCard(page);
+  const card = await openLab(page, 'People');
   await expect(card.getByText('Influential person, stance unknown', { exact: true })).toBeVisible();
   await expect(card.getByText('No influential supporter', { exact: true })).toBeVisible();
   await expect(card.getByText(/Technical evaluator/)).toBeVisible();
@@ -234,8 +245,9 @@ const recentVisit: NonNullable<AccountRow['lastVisit']> = { id: visitId, visited
 test('account states and rating choices use semantic colours and decorative icons', async ({ page }) => {
   const blocker = { ...appContact, assessment: { ...powerContacts[0].assessment!, stance: 'blocker' as const } };
   await mockAccounts(page, { canSeePowerMap: true, appContacts: [blocker], lastVisit: { ...recentVisit, metContacts: [{ id: blocker.id, name: blocker.name }] } });
-  const card = firstCard(page);
+  const card = await openLab(page, 'Overview');
   await expect(card.getByText('Visit overdue · due 3 Oct', { exact: true })).toHaveClass(/bg-sf-danger-soft/);
+  await openLab(page, 'People');
   await expect(card.getByText('Blocker', { exact: true })).toHaveClass(/text-sf-danger/);
   await expect(page.locator('[aria-label="Accounts"] svg:not([aria-hidden="true"])')).toHaveCount(0);
   await card.getByRole('button', { name: /^Rate behaviour for App buyer/ }).click();
@@ -249,8 +261,9 @@ test('phone card fits alerts, outside pin, Power Map chips and open More actions
   test.skip(testInfo.project.name !== 'pricing-mobile', 'Phone layout');
   await page.setViewportSize({ width: 375, height: 812 });
   await mockAccounts(page, { location: { precision: 'pin', latitude: '18.52', longitude: '73.85', town: null, verifiedBy: 'sales@example.test', verifiedAt: '2026-10-14', version: 1 }, canSeePowerMap: true, canSeeStyle: true, canAssign: true, powerAlerts: ['no_decision_maker', 'decision_maker_not_met', 'influential_blocker'], appContacts: [{ ...appContact, assessment: powerContacts[0].assessment, style: analytical, styleObservations: [] }] });
-  const card = firstCard(page);
-  await expect(card.getByText('· outside market area', { exact: true })).toBeVisible();
+  const card = await openLab(page, 'People');
+  await expect((await openLab(page, 'Overview')).getByText('· outside market area', { exact: true })).toBeVisible();
+  await openLab(page, 'People');
   await expect(card.getByText('High influence', { exact: true })).toBeVisible();
   await card.getByRole('button', { name: 'More actions for App buyer', exact: true }).click();
   await expect(card.getByRole('button', { name: 'Remove App buyer', exact: true })).toBeVisible();
@@ -269,7 +282,7 @@ const behaviours = [
   ['Asks for proof and data', 'Goes by trust and peer labs'],
 ] as const;
 async function fillRating(page: Page, name: string) {
-  const form = firstCard(page).getByRole('form', { name: `Rate behaviour for ${name}`, exact: false });
+  const form = (await openLab(page, 'People')).getByRole('form', { name: `Rate behaviour for ${name}`, exact: false });
   const questions = [`How did ${name} speak?`, `Did ${name} ask or tell?`, 'Who led the meeting?', `How did ${name} decide?`, `What did ${name} talk about?`, `How did ${name} come across?`, `How did ${name} treat time?`, `What convinced ${name}?`];
   for (const [index, value] of [1, 2, 3, 4, 4, 3, 2, 1].entries()) {
     await expect(form.getByRole('group', { name: questions[index], exact: true })).toBeVisible();
@@ -286,15 +299,15 @@ async function fillRating(page: Page, name: string) {
 
 test('two met contacts open focused ratings in order and send the returned visit id', async ({ page }) => {
   const { posts } = await mockAccounts(page, { appContacts: powerContacts });
-  await firstCard(page).getByRole('button', { name: 'Log visit for Care Lab', exact: false }).click();
-  const visit = firstCard(page).getByRole('form', { name: 'Log visit' });
+  await (await openLab(page, 'Overview')).getByRole('button', { name: 'Log visit now at Care Lab', exact: false }).click();
+  const visit = (await openLab(page, 'Overview')).getByRole('form', { name: 'Log visit' });
   for (const name of ['Asha', 'Ravi']) await visit.getByRole('checkbox', { name: `Met ${name} for Care Lab`, exact: false }).check();
   await visit.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('listitem')).toHaveCount(1);
-  await expect(page.getByRole('button', { name: /^Log visit for/ })).toHaveCount(0);
+  await expect(page.getByRole('list', { name: 'Accounts', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Log visit now at/ })).toHaveCount(0);
   await expect(page.getByLabel('Search accounts')).toBeHidden();
   await expect(page.getByText('After visit · person 1 of 2 people met', { exact: true })).toBeVisible();
-  const openedForm = firstCard(page).getByRole('form', { name: /^Rate behaviour for Asha/ });
+  const openedForm = (await openLab(page, 'People')).getByRole('form', { name: /^Rate behaviour for Asha/ });
   await expect(openedForm.getByText('Rate Asha · 1 of 8', { exact: true })).toBeVisible();
   const headerBox = await openedForm.getByText('Rate Asha · 1 of 8', { exact: true }).boundingBox();
   expect(headerBox).not.toBeNull();
@@ -310,15 +323,15 @@ test('two met contacts open focused ratings in order and send the returned visit
   await expect(page.getByText('Rate Ravi · 1 of 8', { exact: true })).toBeVisible();
   await expect(page.getByText('After visit · person 2 of 2 people met', { exact: true })).toBeVisible();
   expect(posts[1]).toEqual({ action: 'record_style_observation', contactId: powerContacts[0].id, visitId, a: [1, 2, 3, 4], r: [4, 3, 2, 1], cues: ['validation_data', 'reference_labs'], idempotencyKey: expect.any(String) });
-  await firstCard(page).getByRole('button', { name: /^Skip rating Ravi/ }).click();
-  await expect(page.getByRole('listitem')).toHaveCount(3);
+  await (await openLab(page, 'People')).getByRole('button', { name: /^Skip rating Ravi/ }).click();
+  await expect(page.getByRole('tablist', { name: 'Lab sections' })).toBeVisible();
   await expect(page.getByRole('form', { name: /^Rate behaviour/ })).toHaveCount(0);
   await expect(page.getByRole('status')).toHaveText('Saved.');
 });
 
 test('already rated after a visit advances the queue and finishes with Saved', async ({ page }) => {
   await mockAccounts(page, { appContacts: powerContacts });
-  await firstCard(page).getByRole('button', { name: /^Log visit for/ }).click();
+  await (await openLab(page, 'Overview')).getByRole('button', { name: /^Log visit now at/ }).click();
   const visit = page.getByRole('form', { name: 'Log visit', exact: true });
   for (const name of ['Asha', 'Ravi']) await visit.getByRole('checkbox', { name: `Met ${name} for Care Lab`, exact: false }).check();
   await visit.getByRole('button', { name: 'Save', exact: true }).click();
@@ -329,21 +342,21 @@ test('already rated after a visit advances the queue and finishes with Saved', a
   await expect(page.getByText('Rate Ravi · 1 of 8', { exact: true })).toBeVisible();
   await expect(page.getByText('After visit · person 2 of 2 people met', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: /^Skip rating Ravi/ }).click();
-  await expect(page.getByRole('listitem')).toHaveCount(3);
+  await expect(page.getByRole('tablist', { name: 'Lab sections' })).toBeVisible();
   await expect(page.getByRole('status')).toHaveText('Saved.');
 });
 
 for (const leave of ['Cancel', 'Back to accounts']) {
   test(`${leave} ends the whole after-visit queue without a rating POST`, async ({ page }) => {
     const { posts } = await mockAccounts(page, { appContacts: powerContacts });
-    await firstCard(page).getByRole('button', { name: /^Log visit for/ }).click();
+    await (await openLab(page, 'Overview')).getByRole('button', { name: /^Log visit now at/ }).click();
     const visit = page.getByRole('form', { name: 'Log visit', exact: true });
     for (const name of ['Ravi', 'Asha']) await visit.getByRole('checkbox', { name: `Met ${name} for Care Lab`, exact: false }).check();
     await visit.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByText('Rate Asha · 1 of 8', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: leave === 'Cancel' ? /^Cancel rating for Asha/ : /^Back to accounts, stop rating Asha/ }).click();
-    await expect(page.getByRole('listitem')).toHaveCount(3);
-    await expect(page.getByRole('heading', { name: 'Care Lab', exact: true })).toBeFocused();
+    await expect(page.getByRole('tablist', { name: 'Lab sections' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Care Lab details', exact: true })).toBeFocused();
     await expect(page.getByRole('form', { name: /^Rate behaviour/ })).toHaveCount(0);
     expect(posts).toHaveLength(1);
     expect(posts[0].action).toBe('log_visit');
@@ -351,13 +364,13 @@ for (const leave of ['Cancel', 'Back to accounts']) {
 
   test(`${leave} restores focus after a contact rating`, async ({ page }) => {
     const { posts } = await mockAccounts(page, { lastVisit: recentVisit, appContacts: powerContacts });
-    const opener = firstCard(page).getByRole('button', { name: /^Rate behaviour for Asha/ });
+    const opener = (await openLab(page, 'People')).getByRole('button', { name: /^Rate behaviour for Asha/ });
     await opener.click();
-    await expect(page.getByRole('listitem')).toHaveCount(1);
+    await expect(page.getByRole('list', { name: 'Accounts', exact: true })).toHaveCount(0);
     await expect(page.getByLabel('Search accounts')).toBeHidden();
     await expect(page.getByRole('button', { name: /^Skip rating/ })).toHaveCount(0);
     await page.getByRole('button', { name: leave === 'Cancel' ? /^Cancel rating for Asha/ : /^Back to accounts, stop rating Asha/ }).click();
-    await expect(page.getByRole('listitem')).toHaveCount(3);
+    await expect(page.getByRole('tablist', { name: 'Lab sections' })).toBeVisible();
     await expect(opener).toBeFocused();
     expect(posts).toHaveLength(0);
   });
@@ -365,18 +378,18 @@ for (const leave of ['Cancel', 'Back to accounts']) {
 
 test('owner sees style and tip without management controls', async ({ page }) => {
   await mockAccounts(page, { canSeeStyle: true, appContacts: [{ ...appContact, style: analytical }] });
-  await expect(firstCard(page).getByText('Analytical · high confidence', { exact: true })).toBeVisible();
-  await expect(firstCard(page).getByText("Bring the data: cost per test, validation papers, a written comparison. Don't rush.", { exact: true })).toBeVisible();
-  await expect(firstCard(page).getByRole('button', { name: /^Ratings|^Override style/ })).toHaveCount(0);
+  await expect((await openLab(page, 'People')).getByText('Analytical · high confidence', { exact: true })).toBeVisible();
+  await expect((await openLab(page, 'People')).getByText("Bring the data: cost per test, validation papers, a written comparison. Don't rush.", { exact: true })).toBeVisible();
+  await expect((await openLab(page, 'People')).getByRole('button', { name: /^Ratings|^Override style/ })).toHaveCount(0);
 });
 
 test('management expands ratings and saves an override with its reason', async ({ page }) => {
   const { posts } = await mockAccounts(page, { canSeeStyle: true, appContacts: [{ ...appContact, style: analytical, styleObservations: [{ observer: 'Manager', recordedAt: '2026-10-03T10:00:00Z', a: [1, 2, 3, 4], r: [1, 1, 2, 2], cues: ['validation_data'] }] }] });
-  await firstCard(page).getByRole('button', { name: 'More actions for App buyer', exact: true }).click();
-  await firstCard(page).getByRole('button', { name: /^Ratings for App buyer/ }).click();
-  await expect(firstCard(page).getByRole('list', { name: /^Ratings for App buyer/ })).toHaveText('3 Oct · Manager · A 2.50 · R 1.50 · Validation or QC papers');
-  await firstCard(page).getByRole('button', { name: /^Override style for App buyer/ }).click();
-  const form = firstCard(page).getByRole('form', { name: /^Override style for App buyer/ });
+  await (await openLab(page, 'People')).getByRole('button', { name: 'More actions for App buyer', exact: true }).click();
+  await (await openLab(page, 'People')).getByRole('button', { name: /^Ratings for App buyer/ }).click();
+  await expect((await openLab(page, 'People')).getByRole('list', { name: /^Ratings for App buyer/ })).toHaveText('3 Oct · Manager · A 2.50 · R 1.50 · Validation or QC papers');
+  await (await openLab(page, 'People')).getByRole('button', { name: /^Override style for App buyer/ }).click();
+  const form = (await openLab(page, 'People')).getByRole('form', { name: /^Override style for App buyer/ });
   await expect(form.locator('label select')).toHaveCount(0);
   await form.getByLabel(/^Style for App buyer/).selectOption('amiable');
   await form.getByLabel(/^Override reason for App buyer/).fill('Prefers a trusted service team');
@@ -387,7 +400,7 @@ test('management expands ratings and saves an override with its reason', async (
 
 test('management contact actions share a row and More toggles secondary buttons', async ({ page }) => {
   await mockAccounts(page, { canSeeStyle: true, canSeePowerMap: true, lastVisit: recentVisit, appContacts: [{ ...powerContacts[0], canEdit: true, style: analytical, styleObservations: [] }] });
-  const card = firstCard(page);
+  const card = await openLab(page, 'People');
   const more = card.getByRole('button', { name: 'More actions for Asha', exact: true });
   const actions = more.locator('..');
   await expect(actions.getByRole('button')).toHaveText(['Rate behaviour', 'Set role', 'Edit', 'More']);
@@ -412,7 +425,7 @@ test('phone contact action buttons are at least 44 pixels high with More and rol
   test.skip(testInfo.project.name !== 'pricing-mobile', 'Phone layout');
   await mockAccounts(page, { canSeeStyle: true, canSeePowerMap: true, lastVisit: recentVisit, appContacts: [{ ...powerContacts[0], canEdit: true, style: analytical, styleObservations: [] }] });
   await page.setViewportSize({ width: 375, height: 812 });
-  const card = firstCard(page);
+  const card = await openLab(page, 'People');
   const more = card.getByRole('button', { name: 'More actions for Asha', exact: true });
   const contact = more.locator('../..');
   await more.click();
@@ -432,11 +445,11 @@ test('phone contact action buttons are at least 44 pixels high with More and rol
 
 test('non-owner sales can rate a recent meeting without seeing styles', async ({ page }) => {
   await mockAccounts(page, { actorEmail: 'other@example.test', lastVisit: { ...recentVisit, visitedBy: 'other@example.test' }, appContacts: powerContacts.map(contact => ({ ...contact, canEdit: false, style: analytical, styleObservations: [] })) });
-  await expect(firstCard(page).getByText(/confidence|Bring the data/)).toHaveCount(0);
-  await expect(firstCard(page).getByRole('button', { name: /^Ratings|^Override style/ })).toHaveCount(0);
-  const opener = firstCard(page).getByRole('button', { name: /^Rate behaviour for Asha/ });
+  await expect((await openLab(page, 'People')).getByText(/confidence|Bring the data/)).toHaveCount(0);
+  await expect((await openLab(page, 'People')).getByRole('button', { name: /^Ratings|^Override style/ })).toHaveCount(0);
+  const opener = (await openLab(page, 'People')).getByRole('button', { name: /^Rate behaviour for Asha/ });
   await expect(opener.locator('..').getByRole('button')).toHaveText(['Rate behaviour']);
-  await expect(firstCard(page).getByRole('button', { name: 'More actions for Asha', exact: true })).toHaveCount(0);
+  await expect((await openLab(page, 'People')).getByRole('button', { name: 'More actions for Asha', exact: true })).toHaveCount(0);
   await opener.click();
   const form = await fillRating(page, 'Asha');
   await form.getByRole('button', { name: /^Cancel rating for Asha/ }).click();
@@ -445,13 +458,13 @@ test('non-owner sales can rate a recent meeting without seeing styles', async ({
 
 test('a different visitors meeting has no rating action', async ({ page }) => {
   await mockAccounts(page, { lastVisit: { ...recentVisit, visitedBy: 'other@example.test' }, appContacts: powerContacts });
-  await expect(firstCard(page).getByRole('button', { name: /^Rate behaviour/ })).toHaveCount(0);
+  await expect((await openLab(page, 'People')).getByRole('button', { name: /^Rate behaviour/ })).toHaveCount(0);
 });
 
 test('Back keeps the rating answer', async ({ page }) => {
   await mockAccounts(page, { lastVisit: recentVisit, appContacts: powerContacts });
-  await firstCard(page).getByRole('button', { name: /^Rate behaviour for Asha/ }).click();
-  const form = firstCard(page).getByRole('form', { name: /^Rate behaviour for Asha/ });
+  await (await openLab(page, 'People')).getByRole('button', { name: /^Rate behaviour for Asha/ }).click();
+  const form = (await openLab(page, 'People')).getByRole('form', { name: /^Rate behaviour for Asha/ });
   const firstChoice = form.getByRole('radio', { name: 'Clearly speaks slowly and carefully', exact: true });
   await firstChoice.locator('..').click();
   await expect(form.getByText('Rate Asha · 2 of 8', { exact: true })).toBeVisible();
@@ -467,8 +480,8 @@ test('Back keeps the rating answer', async ({ page }) => {
 
 test('keyboard rating selection does not auto-advance', async ({ page }) => {
   await mockAccounts(page, { lastVisit: recentVisit, appContacts: powerContacts });
-  await firstCard(page).getByRole('button', { name: /^Rate behaviour for Asha/ }).click();
-  const form = firstCard(page).getByRole('form', { name: /^Rate behaviour for Asha/ });
+  await (await openLab(page, 'People')).getByRole('button', { name: /^Rate behaviour for Asha/ }).click();
+  const form = (await openLab(page, 'People')).getByRole('form', { name: /^Rate behaviour for Asha/ });
   const firstChoice = form.getByRole('radio', { name: 'Clearly speaks slowly and carefully', exact: true });
   await firstChoice.focus();
   await firstChoice.press('ArrowDown');
@@ -482,8 +495,8 @@ test('phone rating choices have large tap targets and no horizontal overflow', a
   test.skip(testInfo.project.name !== 'pricing-mobile', 'Phone layout');
   await mockAccounts(page, { lastVisit: recentVisit, appContacts: powerContacts });
   await page.setViewportSize({ width: 375, height: 812 });
-  await firstCard(page).getByRole('button', { name: /^Rate behaviour for Asha/ }).click();
-  const form = firstCard(page).getByRole('form', { name: /^Rate behaviour for Asha/ });
+  await (await openLab(page, 'People')).getByRole('button', { name: /^Rate behaviour for Asha/ }).click();
+  const form = (await openLab(page, 'People')).getByRole('form', { name: /^Rate behaviour for Asha/ });
   await expect(form.getByText('Rate Asha · 1 of 8', { exact: true })).toBeVisible();
   const headingBox = await form.getByText('Rate Asha · 1 of 8', { exact: true }).boundingBox();
   expect(headingBox).not.toBeNull();
@@ -517,11 +530,11 @@ test('phone rating choices have large tap targets and no horizontal overflow', a
 test('already rated PT409 is a notice', async ({ page }) => {
   await mockAccounts(page, { lastVisit: recentVisit, appContacts: powerContacts });
   await page.route('**/api/accounts', route => route.fulfill({ status: 409, json: { code: 'PT409', error: 'Already rated for this visit' } }));
-  await firstCard(page).getByRole('button', { name: /^Rate behaviour for Asha/ }).click();
+  await (await openLab(page, 'People')).getByRole('button', { name: /^Rate behaviour for Asha/ }).click();
   const form = await fillRating(page, 'Asha');
   await form.getByRole('button', { name: /^Save rating for Asha/ }).click();
-  await expect(firstCard(page).getByRole('status')).toHaveText('Already rated for this visit');
-  await expect(firstCard(page).getByRole('alert')).toHaveCount(0);
+  await expect((await openLab(page)).getByRole('status')).toHaveText('Already rated for this visit');
+  await expect((await openLab(page)).getByRole('alert')).toHaveCount(0);
 });
 
 for (const failure of [502, 408, 429, 422, 'network'] as const) {
@@ -533,11 +546,11 @@ for (const failure of [502, 408, 429, 422, 'network'] as const) {
       if (attempts.length === 1 && failure === 'network') { await route.abort('failed'); return; }
       await route.fulfill(attempts.length === 1 ? { status: failure as number, json: { error: 'Try again' } } : { json: { ok: true } });
     });
-    await firstCard(page).getByRole('button', { name: /^Rate behaviour for Asha/ }).click();
+    await (await openLab(page, 'People')).getByRole('button', { name: /^Rate behaviour for Asha/ }).click();
     const form = await fillRating(page, 'Asha');
     const save = form.getByRole('button', { name: /^Save rating for Asha/ });
     await save.click();
-    await expect(firstCard(page).getByRole('alert')).toHaveText(failure === 'network' ? 'Not saved. Check the connection and try again.' : 'Try again');
+    await expect((await openLab(page)).getByRole('alert')).toHaveText(failure === 'network' ? 'Not saved. Check the connection and try again.' : 'Try again');
     await save.click();
     await expect(form).toHaveCount(0);
     expect(attempts).toHaveLength(2);
@@ -548,7 +561,7 @@ for (const failure of [502, 408, 429, 422, 'network'] as const) {
 
 test('management sees Power Map and saves a preset role assessment with a reload', async ({ page }) => {
   const { gets, posts } = await mockAccounts(page, { canSeePowerMap: true, powerAlerts: ['no_decision_maker', 'decision_maker_not_met', 'influential_blocker'], appContacts: powerContacts });
-  const card = firstCard(page);
+  const card = await openLab(page, 'People');
   for (const text of ['No final approver known', 'Final approver or daily orderer not met in 60 days', 'Influential blocker']) await expect(card.getByText(text, { exact: true })).toBeVisible();
   // Asha carries a legacy role: shown read-only with its old label.
   for (const text of ['Decision maker', 'Sceptical', 'High influence', 'Last met 3 Oct']) await expect(card.getByText(text, { exact: true })).toBeVisible();
@@ -590,31 +603,33 @@ test('management sees Who decides while sales does not, and the line fits on mob
   const decisionMaker = { ...appContact, name: 'Asha', assessment: { decisionRole: 'final_approver' as const, stance: 'supporter' as const, influence: 'high' as const, reason: null, recordedAt: '2026-10-14', actor: 'manager@example.test' }, lastMetOn: '2026-09-12' };
   await mockAccounts(page, { canSeePowerMap: true, appContacts: [decisionMaker] });
   const line = 'Decides: Asha · Supporter · met 12 Sep';
-  await expect(firstCard(page).getByText(line, { exact: true })).toBeVisible();
+  await expect((await openLab(page, 'People')).getByText(line, { exact: true })).toBeVisible();
   await mockAccounts(page, { appContacts: [decisionMaker] });
-  await expect(firstCard(page).getByText(/^Decides:/)).toHaveCount(0);
+  await expect((await openLab(page, 'People')).getByText(/^Decides:/)).toHaveCount(0);
 
   test.skip(testInfo.project.name !== 'pricing-mobile', 'Phone layout');
   const longName = 'L'.repeat(60);
   await mockAccounts(page, { canSeePowerMap: true, appContacts: [{ ...decisionMaker, name: longName }] });
   await page.setViewportSize({ width: 375, height: 812 });
-  await expect(firstCard(page).getByText(new RegExp(`^Decides: ${longName}`))).toBeVisible();
+  await expect((await openLab(page, 'People')).getByText(new RegExp(`^Decides: ${longName}`))).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });
 
 test('sales response without Power Map contact keys hides all Power Map UI', async ({ page }) => {
   await mockAccounts(page, { appContacts: [appContact] });
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
   await expect(page.getByLabel('Power Map', { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(page.getByRole('button', { name: /^Set role for/ })).toHaveCount(0);
   for (const text of ['No final approver known', 'Final approver or daily orderer not met in 60 days', 'Influential blocker', 'Role not set · Not met yet']) await expect(page.getByText(text, { exact: true })).toHaveCount(0);
-  await expect(firstCard(page).getByText(/Last met|influence/)).toHaveCount(0);
+  await expect((await openLab(page, 'People')).getByText(/Last met|influence/)).toHaveCount(0);
 });
 
 test('visit contacts are available to sales and send two met ids with last visit names', async ({ page }) => {
   const appContacts = powerContacts.map(({ assessment: _assessment, lastMetOn: _lastMetOn, ...contact }) => contact);
   const { posts } = await mockAccounts(page, { appContacts, lastVisit: { id: visitId, visitedOn: '2026-10-03', outcome: 'met', visitedBy: 'sales@example.test', note: null, metContacts: appContacts.map(({ id, name }) => ({ id, name })) } });
-  await expect(firstCard(page).getByText(/Last visit 3 Oct · Met · with Asha, Ravi/)).toBeVisible();
-  await firstCard(page).getByRole('button', { name: 'Log visit for Care Lab', exact: false }).click();
+  await expect((await openLab(page, 'Overview')).getByText(/Last visit 3 Oct · Met · with Asha, Ravi/)).toBeVisible();
+  await (await openLab(page, 'Overview')).getByRole('button', { name: 'Log visit now at Care Lab', exact: false }).click();
   const form = page.getByRole('form', { name: 'Log visit' });
   await expect(form.getByRole('group', { name: 'Who did you meet?', exact: true })).toBeVisible();
   await form.getByRole('checkbox', { name: 'Met Asha for Care Lab', exact: false }).check();
@@ -626,13 +641,13 @@ test('visit contacts are available to sales and send two met ids with last visit
 
 test('visit hides the meeting fieldset without contacts', async ({ page }) => {
   await mockAccounts(page);
-  await firstCard(page).getByRole('button', { name: 'Log visit for Care Lab', exact: false }).click();
+  await (await openLab(page, 'Overview')).getByRole('button', { name: 'Log visit now at Care Lab', exact: false }).click();
   await expect(page.getByRole('group', { name: 'Who did you meet?', exact: true })).toHaveCount(0);
 });
 
 test('Power Map filter sends the alert query parameter and shows enhancement labels', async ({ page }) => {
   const { gets } = await mockAccounts(page, { canSeePowerMap: true });
-  await page.getByLabel('Power Map', { exact: true }).selectOption('no_decision_maker');
+  await setFilter(page, 'Power Map', 'no_decision_maker');
   await expect.poll(() => new URL(gets.at(-1)!).searchParams.get('alert')).toBe('no_decision_maker');
 });
 
@@ -645,10 +660,10 @@ for (const failure of [502, 408, 429, 422, 'network'] as const) {
       if (attempts.length === 1 && failure === 'network') { await route.abort('failed'); return; }
       await route.fulfill(attempts.length === 1 ? { status: failure as number, json: { error: 'Try again' } } : { json: { ok: true } });
     });
-    await firstCard(page).getByRole('button', { name: 'Set role for Asha', exact: true }).click();
-    const save = firstCard(page).getByRole('button', { name: 'Save role for Asha', exact: false });
+    await (await openLab(page, 'People')).getByRole('button', { name: 'Set role for Asha', exact: true }).click();
+    const save = (await openLab(page, 'People')).getByRole('button', { name: 'Save role for Asha', exact: false });
     await save.click();
-    await expect(firstCard(page).getByRole('alert')).toHaveText(failure === 'network' ? 'Not saved. Check the connection and try again.' : 'Try again');
+    await expect((await openLab(page)).getByRole('alert')).toHaveText(failure === 'network' ? 'Not saved. Check the connection and try again.' : 'Try again');
     await save.click();
     await expect(page.getByRole('status')).toHaveText('Saved.');
     expect(attempts).toHaveLength(2);
@@ -659,33 +674,35 @@ for (const failure of [502, 408, 429, 422, 'network'] as const) {
 
 test('assessment conflict closes the form and refreshes; Cancel restores focus', async ({ page }) => {
   const { gets } = await mockAccounts(page, { canSeePowerMap: true, appContacts: powerContacts, status: 409 });
-  const opener = firstCard(page).getByRole('button', { name: 'Set role for Asha', exact: true });
+  const opener = (await openLab(page, 'People')).getByRole('button', { name: 'Set role for Asha', exact: true });
   await opener.click();
-  await firstCard(page).getByRole('button', { name: 'Cancel role for Asha', exact: false }).click();
+  await (await openLab(page, 'People')).getByRole('button', { name: 'Cancel role for Asha', exact: false }).click();
   await expect(opener).toBeFocused();
   await opener.click();
   const before = gets.length;
-  await firstCard(page).getByRole('button', { name: 'Save role for Asha', exact: false }).click();
+  await (await openLab(page, 'People')).getByRole('button', { name: 'Save role for Asha', exact: false }).click();
   await expect(page.getByRole('status')).toHaveText('Someone else changed this account. The list has been refreshed.');
   await expect.poll(() => gets.length).toBeGreaterThan(before);
-  await expect(firstCard(page).getByRole('form')).toHaveCount(0);
+  await expect((await openLab(page)).getByRole('form')).toHaveCount(0);
 });
 
 test('phone layout has no horizontal overflow with Set role open', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'pricing-mobile', 'Phone layout');
   await mockAccounts(page, { canSeePowerMap: true, appContacts: powerContacts });
   await page.setViewportSize({ width: 375, height: 812 });
-  await firstCard(page).getByRole('button', { name: 'Set role for Asha', exact: true }).click();
-  await expect(firstCard(page).getByLabel('Decision role for Asha', { exact: false })).toBeVisible();
+  await (await openLab(page, 'People')).getByRole('button', { name: 'Set role for Asha', exact: true }).click();
+  await expect((await openLab(page, 'People')).getByLabel('Decision role for Asha', { exact: false })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });
 
 test('adds an app contact with a flat command and duplicate-phone notice', async ({ page }) => {
   const { gets, posts } = await mockAccounts(page, { duplicatePhone: true });
-  const addContact = firstCard(page).getByRole('button', { name: 'Add contact for Care Lab', exact: false });
+  const addContact = (await openLab(page, 'People')).getByRole('button', { name: 'Add contact for Care Lab', exact: false });
   const actions = addContact.locator('..');
-  await expect(actions.getByRole('button')).toHaveText(['Log visit', 'Location', 'Add contact']);
-  expect(await addContact.getAttribute('class')).toEqual(await actions.getByRole('button', { name: 'Location for Care Lab', exact: false }).getAttribute('class'));
+  await expect(actions.getByRole('button')).toHaveText(['Add contact']);
+  const addContactClass = await addContact.getAttribute('class');
+  expect(await (await openLab(page, 'Overview')).getByRole('button', { name: 'Location for Care Lab', exact: false }).getAttribute('class')).toEqual(addContactClass);
+  await openLab(page, 'People');
   await addContact.click();
   const form = page.getByRole('form', { name: 'Add contact for Care Lab', exact: false });
   await expect(form.getByLabel('Contact name for Care Lab', { exact: false })).toBeFocused();
@@ -704,7 +721,7 @@ test('adds an app contact with a flat command and duplicate-phone notice', async
 
 test('edits an app contact using its current version', async ({ page }) => {
   const { posts } = await mockAccounts(page, { appContacts: [appContact] });
-  const card = firstCard(page);
+  const card = await openLab(page, 'People');
   await expect(card.getByText('App buyer · Purchase', { exact: true })).toBeVisible();
   await expect(card.getByText('added by sales@example.test', { exact: true })).toBeVisible();
   await expect(card.getByRole('link', { name: 'Call App buyer for Care Lab', exact: false })).toHaveAttribute('href', 'tel:919876543210');
@@ -726,7 +743,7 @@ test('edits an app contact using its current version', async ({ page }) => {
 
 test('remove uses an inline confirmation with Keep and the current version', async ({ page }) => {
   const { posts } = await mockAccounts(page, { appContacts: [appContact] });
-  const card = firstCard(page);
+  const card = await openLab(page, 'People');
   await card.getByRole('button', { name: 'More actions for App buyer', exact: true }).click();
   const remove = card.getByRole('button', { name: 'Remove App buyer', exact: true });
   await remove.click();
@@ -742,7 +759,7 @@ test('remove uses an inline confirmation with Keep and the current version', asy
 
 test('administrator can erase personal data with a checked reason and reloads the list', async ({ page }) => {
   const { gets, posts } = await mockAccounts(page, { canEraseContacts: true, appContacts: [appContact] });
-  const card = firstCard(page);
+  const card = await openLab(page, 'People');
   const before = gets.length;
   await card.getByRole('button', { name: 'More actions for App buyer', exact: true }).click();
   await card.getByRole('button', { name: 'Remove App buyer', exact: true }).click();
@@ -761,7 +778,7 @@ test('administrator can erase personal data with a checked reason and reloads th
 
 test('management can remove a contact but cannot erase personal data', async ({ page }) => {
   await mockAccounts(page, { canEraseContacts: false, appContacts: [appContact] });
-  const card = firstCard(page);
+  const card = await openLab(page, 'People');
   await card.getByRole('button', { name: 'More actions for App buyer', exact: true }).click();
   await card.getByRole('button', { name: 'Remove App buyer', exact: true }).click();
   await expect(card.getByRole('button', { name: 'Confirm remove App buyer for Care Lab', exact: false })).toBeVisible();
@@ -773,7 +790,7 @@ test('phone layout has no horizontal overflow with erase form open', async ({ pa
   test.skip(testInfo.project.name !== 'pricing-mobile', 'Phone layout');
   await mockAccounts(page, { canEraseContacts: true, appContacts: [appContact] });
   await page.setViewportSize({ width: 375, height: 812 });
-  const card = firstCard(page);
+  const card = await openLab(page, 'People');
   await card.getByRole('button', { name: 'More actions for App buyer', exact: true }).click();
   await card.getByRole('button', { name: 'Remove App buyer', exact: true }).click();
   await card.getByRole('button', { name: 'Erase personal data of App buyer for Care Lab', exact: false }).click();
@@ -783,7 +800,7 @@ test('phone layout has no horizontal overflow with erase form open', async ({ pa
 
 test('app contacts without canEdit have no Edit or Remove controls', async ({ page }) => {
   await mockAccounts(page, { appContacts: [{ ...appContact, canEdit: false }] });
-  const card = firstCard(page);
+  const card = await openLab(page, 'People');
   await expect(card.getByText('App buyer · Purchase', { exact: true })).toBeVisible();
   await expect(card.getByRole('button', { name: /Edit App buyer|Remove App buyer/ })).toHaveCount(0);
   await expect(card.getByRole('button', { name: 'Add contact for Care Lab', exact: false })).toBeVisible();
@@ -791,7 +808,7 @@ test('app contacts without canEdit have no Edit or Remove controls', async ({ pa
 
 test('a contact conflict closes its form and refreshes accounts', async ({ page }) => {
   const { gets } = await mockAccounts(page, { appContacts: [appContact], status: 409 });
-  await firstCard(page).getByRole('button', { name: 'Edit App buyer', exact: true }).click();
+  await (await openLab(page, 'People')).getByRole('button', { name: 'Edit App buyer', exact: true }).click();
   const form = page.getByRole('form', { name: 'Edit App buyer for Care Lab', exact: false });
   const before = gets.length;
   await form.getByRole('button', { name: 'Save contact for Care Lab', exact: false }).click();
@@ -802,11 +819,11 @@ test('a contact conflict closes its form and refreshes accounts', async ({ page 
 
 test('a contact network retry preserves its idempotency key', async ({ page }) => {
   const { posts } = await mockAccounts(page, { networkOnce: true });
-  await firstCard(page).getByRole('button', { name: 'Add contact for Care Lab', exact: false }).click();
+  await (await openLab(page, 'People')).getByRole('button', { name: 'Add contact for Care Lab', exact: false }).click();
   const form = page.getByRole('form', { name: 'Add contact for Care Lab', exact: false });
   await form.getByLabel('Contact name for Care Lab', { exact: false }).fill('App buyer');
   await form.getByRole('button', { name: 'Save contact for Care Lab', exact: false }).click();
-  await expect(firstCard(page).getByRole('alert')).toHaveText('Not saved. Check the connection and try again.');
+  await expect((await openLab(page)).getByRole('alert')).toHaveText('Not saved. Check the connection and try again.');
   await form.getByRole('button', { name: 'Save contact for Care Lab', exact: false }).click();
   await expect(page.getByRole('status')).toHaveText('Saved.');
   expect(posts[1]).toEqual(posts[0]);
@@ -820,11 +837,11 @@ for (const status of [502, 408, 429, 422]) {
       attempts.push(route.request().postDataJSON() as Command);
       await route.fulfill(attempts.length === 1 ? { status, json: { error: 'Try again' } } : { json: { ok: true } });
     });
-    await firstCard(page).getByRole('button', { name: 'Add contact for Care Lab', exact: false }).click();
+    await (await openLab(page, 'People')).getByRole('button', { name: 'Add contact for Care Lab', exact: false }).click();
     const form = page.getByRole('form', { name: 'Add contact for Care Lab', exact: false });
     await form.getByLabel('Contact name for Care Lab', { exact: false }).fill('App buyer');
     await form.getByRole('button', { name: 'Save contact for Care Lab', exact: false }).click();
-    await expect(firstCard(page).getByRole('alert')).toHaveText('Try again');
+    await expect((await openLab(page)).getByRole('alert')).toHaveText('Try again');
     await form.getByRole('button', { name: 'Save contact for Care Lab', exact: false }).click();
     await expect(page.getByRole('status')).toHaveText('Saved.');
     expect(attempts).toHaveLength(2);
@@ -839,7 +856,7 @@ test("3 app contacts show 2 + '+1 more'", async ({ page }) => {
     { ...appContact, id: 'ravi', name: 'Ravi', businessRole: null, phone: '9876543211' },
     { ...appContact, id: 'meena', name: 'Meena', businessRole: null, email: 'meena@example.test' },
   ] });
-  const card = firstCard(page);
+  const card = await openLab(page, 'People');
   await expect(card.getByText('Asha', { exact: true })).toBeVisible();
   await expect(card.getByText('Ravi', { exact: true })).toBeVisible();
   await expect(card.getByText('Meena', { exact: true })).toHaveCount(0);
@@ -861,30 +878,38 @@ test("3 app contacts show 2 + '+1 more'", async ({ page }) => {
   await hide.click();
   await expect(card.getByText('Ravi', { exact: true })).toBeVisible();
   await expect(card.getByText('Meena', { exact: true })).toHaveCount(0);
-  await expect(page.getByRole('list', { name: 'Accounts' }).getByRole('listitem').nth(1).getByText('No contacts yet', { exact: true })).toBeVisible();
+  // Rows no longer list contacts: the second lab's People tab shows its empty state.
+  await card.getByRole('button', { name: 'Back to accounts', exact: true }).click();
+  await page.getByRole('list', { name: 'Accounts', exact: true }).getByRole('listitem').nth(1).locator('h3 button').click();
+  await expect((await openLab(page, 'People')).getByText('No contacts yet', { exact: true })).toBeVisible();
 });
 
 test('all class states render and the Class filter applies in Mine and All', async ({ page }) => {
   const { gets } = await mockAccounts(page, { classes: true });
   const cards = page.getByRole('list', { name: 'Accounts' });
-  await expect(cards.getByText('A', { exact: true })).toHaveAttribute('title', 'A · ₹2.1 L a month, Jul–Sep');
-  await expect(cards.getByText('B', { exact: true })).toHaveAttribute('title', 'B · ₹75 K a month, Jul–Sep');
-  await expect(cards.getByText('Below B', { exact: true })).toBeVisible();
+  await expect(cards.getByText('Pune · Class A · Visit overdue · due 3 Oct')).toBeVisible();
+  await expect(cards.getByText('Pune · Class B · Visit overdue · due 3 Oct')).toBeVisible();
+  await expect(cards.getByText('Pune · Class Below B · Visit overdue · due 3 Oct')).toBeVisible();
+  // The class titles (with the monthly amount) now live on the lab Overview.
+  await cards.getByRole('listitem').filter({ hasText: 'Class A Lab' }).locator('h3 button').click();
+  const classLab = page.getByRole('region', { name: /lab page$/ });
+  await expect(classLab.getByText('A', { exact: true })).toHaveAttribute('title', 'A · ₹2.1 L a month, Jul–Sep');
+  await classLab.getByRole('button', { name: 'Back to accounts', exact: true }).click();
   await expect(cards.getByText('Class not available yet', { exact: true })).toHaveCount(0);
   const unlinkedCard = cards.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Class not_linked Lab', exact: true }) });
-  await expect(unlinkedCard.locator('p').first()).toHaveText('Pune · West · Not linked to Tally sales');
+  await expect(unlinkedCard.locator('p').first()).toHaveText('Pune · Visit overdue · due 3 Oct');
   const note = page.getByText('Account classes appear once full Tally sales for Jul–Sep are imported.', { exact: true });
   await expect(note).toHaveCount(1);
   await expect(note).toBeVisible();
-  await page.getByLabel('Class', { exact: true }).selectOption('A');
+  await setFilter(page, 'Class', 'A');
   await expect.poll(() => new URL(gets.at(-1)!).searchParams.get('class')).toBe('A');
   await expect(cards.getByRole('listitem')).toHaveCount(1);
   await expect(note).toHaveCount(0);
   await page.getByRole('button', { name: 'All', exact: true }).click();
-  await expect(page.getByLabel('Class', { exact: true })).toHaveValue('A');
+  await expect(page.getByRole('button', { name: 'Clear Class: A', exact: true })).toBeVisible();
   await expect.poll(() => new URL(gets.at(-1)!).searchParams.get('scope')).toBe('all');
   expect(new URL(gets.at(-1)!).searchParams.get('class')).toBe('A');
-  await page.getByLabel('Class', { exact: true }).selectOption('not_available');
+  await setFilter(page, 'Class', 'not_available');
   await expect.poll(() => new URL(gets.at(-1)!).searchParams.get('class')).toBe('not_available');
   await expect(cards.getByRole('heading')).toHaveText(['Class not_available Lab']);
   await expect(note).toHaveCount(1);
@@ -898,7 +923,7 @@ test('server order and overdue, next and never chips', async ({ page }) => {
   await expect(page.getByText('Visit overdue · due 3 Oct', { exact: true })).toBeVisible();
   await expect(page.getByText('Next visit 21 Oct', { exact: true })).toBeVisible();
   await expect(page.getByText('Never visited', { exact: true })).toBeVisible();
-  await expect(page.getByText('3 accounts · 1 visit due')).toBeVisible();
+  await expect(page.getByText('3 accounts', { exact: true })).toBeVisible();
   expect(new URL(gets[0]).search).toBe('?scope=mine&page=1');
 });
 test('Mine empty switches to All', async ({ page }) => {
@@ -910,7 +935,7 @@ test('Mine empty switches to All', async ({ page }) => {
 });
 test('log visit quick date posts the flat body and reloads', async ({ page }) => {
   const { gets, posts } = await mockAccounts(page);
-  await firstCard(page).getByRole('button', { name: 'Log visit for Care Lab', exact: false }).click();
+  await (await openLab(page, 'Overview')).getByRole('button', { name: 'Log visit now at Care Lab', exact: false }).click();
   const form = page.getByRole('form', { name: 'Log visit' });
   await expect(form.getByLabel('Date', { exact: true })).toBeFocused();
   await expect(form.getByLabel('Date', { exact: true })).toHaveAttribute('min', '2026-09-14');
@@ -929,7 +954,7 @@ test('log visit quick date posts the flat body and reloads', async ({ page }) =>
 
 test('log visit records a visit reason and source', async ({ page }) => {
   const { posts } = await mockAccounts(page, { actorEmail: 'sales@example.test' });
-  await firstCard(page).getByRole('button', { name: 'Log visit for Care Lab', exact: false }).click();
+  await (await openLab(page, 'Overview')).getByRole('button', { name: 'Log visit now at Care Lab', exact: false }).click();
   const form = page.getByRole('form', { name: 'Log visit' });
   await form.getByRole('button', { name: 'Price', exact: true }).click();
   await form.getByLabel('Our view').check();
@@ -938,7 +963,7 @@ test('log visit records a visit reason and source', async ({ page }) => {
 });
 test('location parses a map link and blocks invalid input', async ({ page }) => {
   const { posts } = await mockAccounts(page);
-  await firstCard(page).getByRole('button', { name: 'Location for Care Lab', exact: false }).click();
+  await (await openLab(page, 'Overview')).getByRole('button', { name: 'Location for Care Lab', exact: false }).click();
   const form = page.getByRole('form', { name: 'Account location' });
   await form.getByLabel('Google Maps link or lat, long').fill('not a location');
   await form.getByRole('button', { name: 'Save', exact: true }).click();
@@ -952,7 +977,7 @@ test('location parses a map link and blocks invalid input', async ({ page }) => 
 });
 test('location warns outside the market area without blocking Save and clears inside', async ({ page }) => {
   const { posts } = await mockAccounts(page);
-  await firstCard(page).getByRole('button', { name: 'Location for Care Lab', exact: false }).click();
+  await (await openLab(page, 'Overview')).getByRole('button', { name: 'Location for Care Lab', exact: false }).click();
   const form = page.getByRole('form', { name: 'Account location' });
   const input = form.getByLabel('Google Maps link or lat, long');
   const warning = form.getByText('This pin is outside the five-district market area (Kalaburagi, Bidar, Raichur, Yadgir, Bijapur). Check the link before saving.', { exact: true });
@@ -976,18 +1001,21 @@ test('assignment controls respect canAssign', async ({ page }) => {
   await mockAccounts(page);
   await expect(page.getByRole('button', { name: 'Owner for Care Lab', exact: false })).toHaveCount(0);
   await page.getByRole('button', { name: 'All', exact: true }).click();
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
   await expect(page.getByLabel('Owner', { exact: true })).toHaveCount(0);
   await expect(page.getByLabel('Territory', { exact: true })).toHaveCount(0);
 });
 test('All filters and owner form use assignment choices and version', async ({ page }) => {
   const { gets, posts } = await mockAccounts(page, { canAssign: true });
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
   await expect(page.getByLabel('Owner', { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
   await page.getByRole('button', { name: 'All', exact: true }).click();
-  await page.getByLabel('Owner', { exact: true }).selectOption('other@example.test');
-  await page.getByLabel('Territory', { exact: true }).selectOption(territoryId);
+  await setFilter(page, 'Owner', 'other@example.test');
+  await setFilter(page, 'Territory', territoryId);
   await expect.poll(() => new URL(gets.at(-1)!).searchParams.get('territory')).toBe(territoryId);
   expect(new URL(gets.at(-1)!).searchParams.get('owner')).toBe('other@example.test');
-  await firstCard(page).getByRole('button', { name: 'Owner for Care Lab', exact: false }).click();
+  await (await openLab(page, 'Overview')).getByRole('button', { name: 'Owner for Care Lab', exact: false }).click();
   const form = page.getByRole('form', { name: 'Account owner' });
   await form.getByLabel('Owner', { exact: true }).selectOption('other@example.test');
   await form.getByRole('button', { name: 'Save', exact: true }).click();
@@ -998,13 +1026,15 @@ test('All filters and owner form use assignment choices and version', async ({ p
 test('No territory filter requests territory=none', async ({ page }) => {
   const { gets } = await mockAccounts(page, { actorEmail: 'manager@example.test', canAssign: true });
   await page.getByRole('button', { name: 'All', exact: true }).click();
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
   await expect(page.getByLabel('Territory', { exact: true })).toBeVisible();
-  await page.getByLabel('Territory', { exact: true }).selectOption('none');
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await setFilter(page, 'Territory', 'none');
   await expect.poll(() => new URL(gets.at(-1)!).searchParams.get('territory')).toBe('none');
 });
 test('409 refreshes the list with a clear notice', async ({ page }) => {
   const { gets } = await mockAccounts(page, { status: 409 });
-  await firstCard(page).getByRole('button', { name: 'Log visit for Care Lab', exact: false }).click();
+  await (await openLab(page, 'Overview')).getByRole('button', { name: 'Log visit now at Care Lab', exact: false }).click();
   const before = gets.length;
   await page.getByRole('form', { name: 'Log visit' }).getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('status')).toHaveText('Someone else changed this account. The list has been refreshed.');
@@ -1012,7 +1042,7 @@ test('409 refreshes the list with a clear notice', async ({ page }) => {
 });
 test('network retry keeps the same idempotency key and Cancel restores focus', async ({ page }) => {
   const { posts } = await mockAccounts(page, { networkOnce: true });
-  const opener = firstCard(page).getByRole('button', { name: 'Log visit for Care Lab', exact: false });
+  const opener = (await openLab(page, 'Overview')).getByRole('button', { name: 'Log visit now at Care Lab', exact: false });
   await opener.click();
   const form = page.getByRole('form', { name: 'Log visit' });
   await form.getByRole('button', { name: 'Save', exact: true }).click();
@@ -1035,7 +1065,7 @@ test('gateway timeout retry preserves the command key when the first write may h
       await route.fulfill({ status: 502, json: { error: 'Accounts are temporarily unavailable' } });
     } else await route.fulfill({ json: { ok: true } });
   });
-  await firstCard(page).getByRole('button', { name: 'Log visit for Care Lab', exact: false }).click();
+  await (await openLab(page, 'Overview')).getByRole('button', { name: 'Log visit now at Care Lab', exact: false }).click();
   const form = page.getByRole('form', { name: 'Log visit' });
   await form.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(form.getByRole('alert')).toHaveText('Accounts are temporarily unavailable');
@@ -1047,7 +1077,7 @@ test('gateway timeout retry preserves the command key when the first write may h
 });
 test('new territory reloads choices and selects the new territory', async ({ page }) => {
   const { posts } = await mockAccounts(page, { canAssign: true });
-  await firstCard(page).getByRole('button', { name: 'Owner for Care Lab', exact: false }).click();
+  await (await openLab(page, 'Overview')).getByRole('button', { name: 'Owner for Care Lab', exact: false }).click();
   const form = page.getByRole('form', { name: 'Account owner' });
   await form.getByLabel('New territory', { exact: true }).fill('North');
   await form.getByRole('button', { name: 'New territory', exact: true }).click();
@@ -1071,15 +1101,15 @@ test('phone layout has no horizontal overflow including open forms', async ({ pa
   await mockAccounts(page, { canAssign: true, appContacts: [appContact] });
   await page.setViewportSize({ width: 375, height: 812 });
   await page.getByRole('button', { name: 'All', exact: true }).click();
-  await expect(firstCard(page).getByRole('button', { name: 'Add contact for Care Lab', exact: false }).locator('..').getByRole('button')).toHaveText(['Log visit', 'Location', 'Add contact', 'Growth', 'Owner']);
-  await firstCard(page).getByRole('button', { name: 'More actions for App buyer', exact: true }).click();
-  await firstCard(page).getByRole('button', { name: 'Remove App buyer', exact: true }).click();
+  await expect((await openLab(page, 'People')).getByRole('button', { name: 'Add contact for Care Lab', exact: false }).locator('..').getByRole('button')).toHaveText(['Add contact']);
+  await (await openLab(page, 'People')).getByRole('button', { name: 'More actions for App buyer', exact: true }).click();
+  await (await openLab(page, 'People')).getByRole('button', { name: 'Remove App buyer', exact: true }).click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-  await firstCard(page).getByRole('button', { name: 'Keep App buyer for Care Lab', exact: false }).click();
-  for (const action of ['Log visit', 'Location', 'Owner']) {
-    await firstCard(page).getByRole('button', { name: `${action} for Care Lab`, exact: false }).click();
+  await (await openLab(page, 'People')).getByRole('button', { name: 'Keep App buyer for Care Lab', exact: false }).click();
+  for (const action of ['Log visit now at', 'Location for', 'Owner for']) {
+    await (await openLab(page, 'Overview')).getByRole('button', { name: `${action} Care Lab`, exact: false }).click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   }
-  await firstCard(page).getByRole('button', { name: 'Add contact for Care Lab', exact: false }).click();
+  await (await openLab(page, 'People')).getByRole('button', { name: 'Add contact for Care Lab', exact: false }).click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });

@@ -34,7 +34,7 @@ for (const width of [320, 375, 768, 1280]) {
     // Administrators land on Today since the 15 Nov train; open Stock explicitly.
     await page.getByRole('navigation', { name: 'Application sections' }).getByRole('button', { name: /^stock$/i }).click();
     const frame = page.frameLocator('iframe');
-    await expect(frame.getByRole('heading', { name: 'Stock & reorder', exact: true })).toBeVisible();
+    await expect(frame.getByRole('heading', { name: 'Stock', exact: true })).toBeVisible();
     await expect(frame.getByLabel('Find an item', { exact: true })).toBeInViewport();
     await expect(frame.locator('.mobile-nav')).toHaveCount(0);
     await expect(frame.getByRole('navigation', { name: 'Stock views' })).toHaveCount(0);

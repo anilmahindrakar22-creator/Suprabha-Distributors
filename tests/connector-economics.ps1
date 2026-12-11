@@ -192,6 +192,13 @@ $chargePurchase=Convert-TallyEconomicEvidence $company $chargeLedgers $chargePro
 $cp=$chargePurchase.vouchers[0]
 Assert-Economic ($cp.amountStatus -eq 'verified' -and -not $cp.error -and $cp.lines.Count -eq 3 -and $cp.chargeItemPaise -eq '35000') 'Purchase charge item was not accepted'
 Assert-Economic ($cp.lines[0].chargePaise -eq '2951' -and $cp.lines[1].chargePaise -eq '2951' -and $cp.lines[2].chargePaise -eq '29098' -and $cp.lines[0].netSalesPaise -eq '37951' -and $cp.lines[1].netSalesPaise -eq '37951' -and $cp.lines[2].netSalesPaise -eq '374098' -and (($cp.lines | ForEach-Object {[long]$_.netSalesPaise} | Measure-Object -Sum).Sum -eq 450000)) 'Purchase charge item shares do not follow the truncation rule'
+# Purchase auto-link: supplier name/GUID are sent for purchases only; a missing master never fails export.
+Assert-Economic ($cp.nativePartyName -eq 'Customer A' -and $cp.nativePartySourceId -eq 'customer-guid-1') 'Purchase did not emit supplier name and GUID'
+$purchaseUnknownXml=New-ChargeVoucher 'Purchase' ((New-ChargeInv 'Reagent A' '1.00 pack' '-350.00')+(New-ChargeLed 'Customer A' '413.00' $true)+(New-ChargeLed 'Purchase' '-350.00')+(New-ChargeLed 'GST' '-63.00'))
+[xml]$purchaseUnknownXml=$purchaseUnknownXml.OuterXml.Replace('<PARTYLEDGERNAME>Customer A</PARTYLEDGERNAME>','<PARTYLEDGERNAME>Unknown Supplier</PARTYLEDGERNAME>')
+$purchaseUnknown=(Convert-TallyEconomicEvidence $company $chargeLedgers $chargeProducts $purchaseUnknownXml $from $to $chargeRoles).vouchers[0]
+Assert-Economic ($purchaseUnknown.nativePartyName -eq 'Unknown Supplier' -and -not $purchaseUnknown.Contains('nativePartySourceId') -and $purchaseUnknown.kind -eq 'purchase') 'Purchase with a party missing from the master did not keep name only'
+Assert-Economic (-not $cs.Contains('nativePartyName') -and -not $cs.Contains('nativePartySourceId')) 'Sale gained supplier fields'
 # 3. Listed item with a quantity needs review.
 $chargeQtyXml=New-ChargeVoucher 'GST SALE' ((New-ChargeInv 'Reagent A' '40.00 pack' '4200.00')+(New-ChargeInv $pfName '1.00 Not Applicable' '100.00')+(New-ChargeLed 'Customer A' '-4515.00' $true)+(New-ChargeLed 'Sales' '4300.00')+(New-ChargeLed 'GST' '215.00'))
 $chargeQty=Convert-TallyEconomicEvidence $company $chargeLedgers $chargeProducts $chargeQtyXml $from $to $chargeRoles

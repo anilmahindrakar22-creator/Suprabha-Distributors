@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { AccountsResponse } from '../../lib/account-types';
+import { expandDataHealth, openDataHealth } from './data-health-helpers';
+import { openGrowthArea } from './growth-helpers';
 
 const accounts: AccountsResponse = { accounts: [], page: { page: 1, pageSize: 50, total: 0 }, owners: [], territories: [], canAssign: true, canEraseContacts: false, canSeePowerMap: false, actorEmail: 'manager@example.test', today: '2026-11-18', classPolicy: { aMinPaise: '20000000', bMinPaise: '7500000' } };
 const report = {
@@ -15,8 +17,7 @@ async function setup(page: Page, speedStatus = 200, canAssign = true) {
   await page.route('**/api/data-checks', route => route.fulfill({ status: 403, json: { error: 'Restricted' } }));
   await page.route('**/api/data-speed**', route => route.fulfill({ status: speedStatus, json: speedStatus === 200 ? report : { error: 'Unavailable' } }));
   await page.route('**/api/customer-links**', route => route.fulfill({ json: { companyId: null, sourceVersion: null, rows: [], waiting: true } }));
-  await page.goto('/?view=accounts');
-  await expect(page.getByRole('heading', { name: 'Accounts', exact: true })).toBeVisible();
+  await openDataHealth(page, { growthStatus: canAssign ? 200 : 403 });
 }
 test('data and speed report shows freshness, timings, budgets and aged problems', async ({ page }) => {
   await setup(page);
@@ -43,6 +44,7 @@ test('unavailable stats and failed request recover on retry', async ({ page }) =
   await setup(page);
   await page.route('**/api/data-speed**', route => route.fulfill({ json: { ...report, statsAvailable: false } }));
   await page.reload();
+  await expandDataHealth(page);
   const card = page.getByRole('region', { name: 'Data and speed' });
   await expect(card.locator('summary')).toContainText('Speed unavailable');
   await card.locator('summary').click();
@@ -50,7 +52,7 @@ test('unavailable stats and failed request recover on retry', async ({ page }) =
   await setup(page, 503);
   await expect(page.getByText('Data & speed is unavailable.')).toBeVisible();
   await page.route('**/api/data-speed**', route => route.fulfill({ json: report }));
-  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await page.getByRole('button', { name: 'Retry data and speed', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Data and speed' })).toBeVisible();
 });
 test('phone tables scroll internally and the page has no horizontal overflow', async ({ page }) => {
@@ -60,7 +62,7 @@ test('phone tables scroll internally and the page has no horizontal overflow', a
   await expect(card.locator('.overflow-x-auto')).toHaveCount(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });
-test('card is absent when Accounts does not allow assignment', async ({ page }) => {
+test('card is absent when Growth does not allow the role', async ({ page }) => {
   await setup(page, 200, false);
   await expect(page.getByRole('region', { name: 'Data and speed' })).toHaveCount(0);
 });
@@ -77,7 +79,7 @@ test('manager acknowledges a reviewed stale problem and reloads the report', asy
     if (route.request().method() === 'POST') { posted = route.request().postDataJSON(); await route.fulfill({ json: { actionId: 'ack-1', acknowledged: 2 } }); }
     else { gets++; await route.fulfill({ json: { ...report, exceptions: [{ ...report.exceptions[0], acknowledgeable: 2 }] } }); }
   });
-  await page.goto('/?view=accounts');
+  await openDataHealth(page);
   const card = page.getByRole('region', { name: 'Data and speed' });
   await card.locator('summary').click();
   const row = card.getByRole('row', { name: /The party ledger on this invoice/ });
@@ -107,7 +109,7 @@ test('409 acknowledgement reloads and shows the changed count message', async ({
     if (route.request().method() === 'POST') await route.fulfill({ status: 409, json: { error: 'Problem count changed; reload' } });
     else { gets++; await route.fulfill({ json: { ...report, exceptions: [{ ...report.exceptions[0], acknowledgeable: 1 }] } }); }
   });
-  await page.goto('/?view=accounts');
+  await openDataHealth(page);
   const card = page.getByRole('region', { name: 'Data and speed' });
   await card.locator('summary').click();
   await card.getByRole('button', { name: /Acknowledge \(1\)/ }).click();
@@ -121,7 +123,11 @@ test('phone acknowledgement panel stays within the viewport', async ({ page }) =
   await page.setViewportSize({ width: 375, height: 812 });
   await setup(page);
   await page.route('**/api/data-speed**', route => route.fulfill({ json: { ...report, exceptions: [{ ...report.exceptions[0], acknowledgeable: 1 }] } }));
+  // setup() uses a desktop viewport; switch to the phone size afterwards so Growth renders its phone layout.
+  await page.setViewportSize({ width: 375, height: 812 });
   await page.reload();
+  await openGrowthArea(page, 'health');
+  await expandDataHealth(page);
   const card = page.getByRole('region', { name: 'Data and speed' });
   await card.locator('summary').click();
   await card.getByRole('button', { name: /Acknowledge \(1\)/ }).click();

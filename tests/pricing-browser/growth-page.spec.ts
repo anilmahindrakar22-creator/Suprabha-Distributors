@@ -409,7 +409,7 @@ for (const width of [375, 1280]) {
       const inbox = page.getByRole('region', { name: 'Action inbox', exact: true });
       const price = inbox.getByRole('article', { name: 'Lab A', exact: true });
       await price.getByRole('button', { name: 'Reject: Lab A', exact: true }).click();
-      await expect(price.getByLabel('Reason', { exact: true }).locator('option')).toHaveCount(13);
+      await expect(price.getByLabel('Reason', { exact: true }).locator('option')).toHaveCount(12);
       await expect(price.getByLabel('Reason', { exact: true }).locator('option[value="agreed_volume_rate"]')).toHaveText('Agreed volume rate');
       const other = inbox.getByRole('article').last();
       await other.getByRole('button', { name: /^Reject:/ }).click();

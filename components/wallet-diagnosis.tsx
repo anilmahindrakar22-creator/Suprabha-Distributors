@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { formatPaise, permilleLabel, rupeesToPaise } from '@/lib/wallet-format';
-import { normalizeVisitReasons, type ConstraintCategory, type EvidenceSource, type OpportunityKind, type OpportunityOutcome, type WalletOpportunity, type WalletSignals, type VisitReasonSignal } from '@/lib/wallet-diagnosis-types';
+import { constraintCategoryChoices, normalizeVisitReasons, type ConstraintCategory, type EvidenceSource, type OpportunityKind, type OpportunityOutcome, type WalletOpportunity, type WalletSignals, type VisitReasonSignal } from '@/lib/wallet-diagnosis-types';
 import { walletConstraintLabels as labels } from '@/lib/wallet-labels';
 import { walletPowerAlertLabels } from '@/lib/wallet-labels';
 import type { AppContact, AccountsResponse } from '@/lib/account-types';
@@ -13,8 +13,9 @@ const button = 'min-h-11 rounded-xl border border-sf-line px-3 text-sm font-bold
 const primary = 'min-h-11 rounded-xl bg-sf-brand px-4 text-sm font-bold text-white disabled:opacity-50';
 const input = 'min-h-11 w-full min-w-0 rounded-xl border border-sf-line bg-sf-soft-0 px-3 text-sm text-sf-body';
 const formText = (form: FormData, key: string) => { const value = form.get(key); return typeof value === 'string' ? value.trim() : ''; };
-const categories = Object.keys(labels) as ConstraintCategory[];
-const isCategory = (value: string): value is ConstraintCategory => categories.includes(value as ConstraintCategory);
+type ChoiceCategory = Exclude<ConstraintCategory, 'competitor_lock_in'>;
+const categories = constraintCategoryChoices as ChoiceCategory[];
+const isCategory = (value: string): value is ChoiceCategory => categories.includes(value as ChoiceCategory);
 type Facts = Record<string, string | number>;
 type Command = { action: 'open_opportunity'; payload: { requestId: string; customerId: string; kind: OpportunityKind; divisionCode: string | null; origin?: 'manual' | 'wallet_gap'; reason: string } } | { action: 'record_constraint'; payload: { requestId: string; opportunityId: string; category: ConstraintCategory; facts: Facts; evidence: string; source: EvidenceSource; sourcePerson: string | null; observedOn: string; expectedCurrentConstraintId: string | null } } | { action: 'close_opportunity'; payload: { requestId: string; opportunityId: string; outcome: OpportunityOutcome; reason: string } };
 class DiagnosisError extends Error { constructor(message: string, readonly status: number) { super(message); } }
@@ -30,14 +31,14 @@ const titleCase = (value: string) => value[0].toUpperCase() + value.slice(1);
 const shortDateLabel = (value: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' }).format(new Date(`${value}T00:00:00Z`));
 const olderThan60Days = (value: string) => { const date = new Date(`${value}T00:00:00Z`); date.setUTCDate(date.getUTCDate() + 60); return date < new Date(`${todayIST()}T00:00:00Z`); };
 const questions = ['Which analysers do you run in each department, and who owns them: you, a supplier\'s placement, or a rental?', 'Who supplies the reagents for each, and why them?', 'What would make you move this business to us?', 'Any problem with our delivery, service or billing in the last 3 months?', 'Who decides purchases, and when does any contract or tender end?'];
-const fieldSpecs: Record<Exclude<ConstraintCategory, ''>, { key: string; label: string; type?: string }[]> = {
+const fieldSpecs: Record<ChoiceCategory, { key: string; label: string; type?: string }[]> = {
   price: [{ key: 'competitor', label: 'Competitor' }, { key: 'product', label: 'Product' }, { key: 'competitorPricePaise', label: 'Their price (₹)', type: 'price' }, { key: 'ourPricePaise', label: 'Our price (₹)', type: 'price' }],
   portfolio: [{ key: 'product', label: 'Product' }, { key: 'division', label: 'Division', type: 'division' }],
   instrument: [{ key: 'analyser', label: 'Analyser' }, { key: 'owner', label: 'Who owns it?', type: 'owner' }, { key: 'closedSystem', label: 'Closed system?', type: 'closed' }, { key: 'division', label: 'Division', type: 'division' }],
   service: [{ key: 'issue', label: 'Issue' }, { key: 'since', label: 'Since', type: 'date' }],
   availability: [{ key: 'product', label: 'Product' }, { key: 'issue', label: 'Issue' }], credit: [{ key: 'issue', label: 'Issue' }],
   relationship: [{ key: 'decisionMaker', label: 'Decision-maker' }, { key: 'issue', label: 'Issue' }], clinical: [{ key: 'issue', label: 'Issue' }],
-  contract_tender: [{ key: 'holder', label: 'Holder' }, { key: 'endsOn', label: 'Ends on', type: 'date' }], competitor_lock_in: [{ key: 'competitor', label: 'Competitor' }, { key: 'endsOn', label: 'Ends on', type: 'date' }],
+  contract_tender: [{ key: 'holder', label: 'Holder' }, { key: 'endsOn', label: 'Ends on', type: 'date' }],
   unknown: [{ key: 'nextQuestion', label: 'Next question' }, { key: 'askBy', label: 'Ask by', type: 'date' }],
 };
 
@@ -48,7 +49,7 @@ export function WalletDiagnosis({ customerId, customerName, divisions, initialSt
   const [showAllRecords, setShowAllRecords] = useState(false);
   const [contacts, setContacts] = useState<AppContact[]>([]);
   const [mode, setMode] = useState<'open' | 'record' | 'close' | null>(initialStart ? 'open' : null);
-  const [category, setCategory] = useState<ConstraintCategory | ''>('');
+  const [category, setCategory] = useState<ChoiceCategory | ''>('');
   const [divisionCode, setDivisionCode] = useState('');
   const [startOrigin, setStartOrigin] = useState<'manual' | 'wallet_gap'>(initialStart?.origin ?? 'manual');
   const [source, setSource] = useState<EvidenceSource | ''>('');

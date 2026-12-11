@@ -64,6 +64,8 @@ export default defineConfig(async ({ mode }) => {
           compatibility_flags: ['nodejs_compat'],
           workers_dev: true,
           preview_urls: false,
+          // Supabase is in Tokyo; run the Worker next to it, not near the caller (owner speed fix, 10 Dec 2026).
+          ...(productionStaffBuild ? { placement: { mode: 'targeted', region: 'aws:ap-northeast-1' } } : {}),
           vars: {
             STOCKFLOW_AUTH_MODE: 'supabase',
             // Production owner completed SMTP recovery on 4 Oct 2026.

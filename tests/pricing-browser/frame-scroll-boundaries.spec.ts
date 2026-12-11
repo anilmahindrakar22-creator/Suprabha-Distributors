@@ -62,7 +62,7 @@ test('phone frame stays pinned while embedded stock views scroll and resize', as
 
   // Administrators land on Today since the 15 Nov train; open Stock explicitly.
   await appNav.getByRole('button', { name: /^stock$/i }).click();
-  await expect(stock.getByRole('heading', { name: 'Stock & reorder', exact: true })).toBeVisible();
+  await expect(stock.getByRole('heading', { name: 'Stock', exact: true })).toBeVisible();
   await expectShellPinned();
   await page.evaluate(() => {
     document.documentElement.style.minHeight = '160vh';

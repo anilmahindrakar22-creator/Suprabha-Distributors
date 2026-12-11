@@ -48,7 +48,7 @@ export async function GET(request: Request) {
     });
     if (!payload) return failure('Invalid accounts request', 400);
     const workspace = maskAccountMoney(await callOrderGateway<AccountsGatewayResponse>(session.email, 'get_accounts', payload), session.roles);
-    return measuredJsonResponse({ ...withAccountContacts(workspace), actorEmail: session.email, canAssign: hasAnyStockFlowRole(session.roles, ['administrator', 'management']), canSeeMyActions: hasAnyStockFlowRole(session.roles, ['administrator', 'management', 'sales', 'operations']), canSeeProspects: hasAnyStockFlowRole(session.roles, ['administrator', 'management', 'sales']), canEraseContacts: hasAnyStockFlowRole(session.roles, ['administrator']) }, startedAt);
+    return measuredJsonResponse({ ...withAccountContacts(workspace), actorEmail: session.email, canAssign: hasAnyStockFlowRole(session.roles, ['administrator', 'management']), canSeeMyActions: hasAnyStockFlowRole(session.roles, ['administrator', 'management', 'sales', 'operations']), canSeeProspects: hasAnyStockFlowRole(session.roles, ['administrator', 'management', 'sales']), canSeeInstruments: hasAnyStockFlowRole(session.roles, ['administrator', 'management', 'sales']), canEraseContacts: hasAnyStockFlowRole(session.roles, ['administrator']) }, startedAt);
   } catch (error) { return failed(error); }
 }
 export async function POST(request: Request) {

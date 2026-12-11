@@ -57,7 +57,7 @@ async function fixture(page: Page, options: Options = {}) {
     return route.fulfill({ json: workspace });
   });
   await page.goto('/?view=accounts');
-  if (options.canAssign !== false) await page.getByRole('button', { name: 'Wallet', exact: true }).click();
+  if (options.canAssign !== false) { await page.getByRole('button', { name: 'More account views' }).click(); await page.getByRole('button', { name: 'Wallet', exact: true }).click(); }
   return { posts, reads };
 }
 
@@ -325,6 +325,7 @@ for (const width of [375, 1280]) test.describe(`Wallet at ${width}px`, () => {
   });
   test('role without canAssign has no Wallet entry', async ({ page }) => {
     const { reads } = await fixture(page, { canAssign: false });
+    if (width < 640) await page.getByRole('button', { name: 'More account views', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Add customer', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Wallet', exact: true })).toHaveCount(0);
     expect(reads).toHaveLength(0);

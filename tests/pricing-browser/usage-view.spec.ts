@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openDataHealth } from './data-health-helpers';
 const valid = {
  weeks: ['2026-11-23','2026-11-16','2026-11-09','2026-11-02','2026-10-26'].map(weekStart => ({ weekStart, ordersEntered: 2, ordersLinkedToTally: 1, tallySaleInvoices: 0, visitsLogged: 3, activePeople: 1 })),
  people: [{ email: 'staff@example.test', roles: ['management'], actionsThisWeek: 4, ordersThisWeek: 2, visitsThisWeek: 3, lastActionAt: null }],
@@ -30,9 +31,9 @@ test.beforeEach(async ({ page }) => {
  });
 });
 
-test('Usage on Accounts fits a phone', async ({ page }) => {
+test('Usage in Growth Data health fits a phone', async ({ page }) => {
  await page.setViewportSize({ width: 375, height: 900 });
- await page.goto('/?view=accounts');
+ await openDataHealth(page);
  const card = page.getByRole('region', { name: 'Go-live', exact: true });
  await card.getByText('Expand', { exact: true }).click();
  await card.getByText('Usage, last 14 days', { exact: true }).click();
@@ -60,6 +61,6 @@ test('Staff keep feedback text when sending fails', async ({ page }) => {
  const textarea = page.getByRole('textbox', { name: 'What went wrong?', exact: true });
  await textarea.fill('The account search needs a check.');
  await page.getByRole('button', { name: 'Send', exact: true }).click();
- await expect(page.getByRole('alert')).toHaveText("Couldn't send. Please try again.");
+ await expect(page.getByRole('alert').filter({ hasText: "Couldn't send" })).toHaveText("Couldn't send. Please try again.");
  await expect(textarea).toHaveValue('The account search needs a check.');
 });

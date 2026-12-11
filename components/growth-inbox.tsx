@@ -55,7 +55,7 @@ function DecisionForm({ mode, card, owners, email, runMonth, onCancel, onSuccess
       <label htmlFor={`${id}-note`}>What did you change?</label><textarea id={`${id}-note`} className={field} name="note" rows={2} maxLength={500} />
     </> : <>
       {mode === 'snooze' && <><label htmlFor={`${id}-until`}>Snooze for</label><select id={`${id}-until`} className={field} name="until"><option value="2w">2 weeks</option><option value="1m">1 month</option><option value="next_run">Next month&apos;s run</option></select></>}
-      <label htmlFor={`${id}-category`}>{mode === 'snooze' ? 'Reason (optional)' : 'Reason'}</label><select id={`${id}-category`} className={field} name="category" defaultValue="" required={mode === 'reject'}><option value="">Choose a reason</option>{Object.entries(growthReasonLabels).filter(([value]) => value !== 'agreed_volume_rate' || card.rule === 'R5').map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
+      <label htmlFor={`${id}-category`}>{mode === 'snooze' ? 'Reason (optional)' : 'Reason'}</label><select id={`${id}-category`} className={field} name="category" defaultValue="" required={mode === 'reject'}><option value="">Choose a reason</option>{Object.entries(growthReasonLabels).filter(([value]) => value !== 'competitor_lock_in' && (value !== 'agreed_volume_rate' || card.rule === 'R5')).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
       <label htmlFor={`${id}-note`}>Note</label><textarea id={`${id}-note`} className={field} name="note" rows={2} maxLength={500} />
     </>}
     {error && <p role="alert">{error}</p>}

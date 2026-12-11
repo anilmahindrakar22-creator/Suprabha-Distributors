@@ -11,7 +11,8 @@ async function setup(page: import('@playwright/test').Page, roles: string[]) {
     await route.fulfill({ json: { email: 'sales@example.test', role, roles: [role] } });
   });
   await page.goto('/?view=frame&role=sales&roles=sales');
-  await expect(page.getByTitle('Suprabha stock dashboard')).toBeVisible();
+  // Staff without Today land on Orders (owner, 11 Dec 2026).
+  await expect(page.locator('[data-surface="orders"]')).toBeVisible();
   await expect.poll(() => checks).toBeGreaterThan(0);
   return () => checks;
 }

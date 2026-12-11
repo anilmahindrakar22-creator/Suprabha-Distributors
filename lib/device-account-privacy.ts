@@ -1,5 +1,7 @@
 import { removeCatalogCache } from './catalog-cache';
 import { removeCustomerCache } from './customer-cache';
+import { removeSavedOrderList } from './order-list-saved';
+import { removeSavedToday } from './today-saved';
 import { readOfflineOrderDraft, writeOfflineDraftConsent } from './offline-order-drafts';
 
 type DeviceStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -32,6 +34,8 @@ export function prepareDeviceForAccount(
     removeCatalogCache(sessionStorage, previous);
     removeCustomerCache(sessionStorage, previous);
     persistentStorage.removeItem(`stockflow-last-snapshot-v3:${encodeURIComponent(previous)}`);
+    removeSavedOrderList(persistentStorage, previous);
+    removeSavedToday(persistentStorage, previous);
     persistentStorage.removeItem(`stockflow-history-daily-v2:${encodeURIComponent(previous)}`);
     writeOfflineDraftConsent(persistentStorage, previous, false);
     persistentStorage.setItem(activeAccountKey, current);

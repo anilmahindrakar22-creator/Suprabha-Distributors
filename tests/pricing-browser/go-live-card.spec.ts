@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openDataHealth } from './data-health-helpers';
 const valid = {
  weeks: ['2026-11-23','2026-11-16','2026-11-09','2026-11-02','2026-10-26'].map(weekStart => ({ weekStart, ordersEntered: 2, ordersLinkedToTally: 1, tallySaleInvoices: 0, visitsLogged: 3, activePeople: 1 })),
  people: [{ email: 'staff@example.test', roles: ['management'], actionsThisWeek: 4, ordersThisWeek: 2, visitsThisWeek: 3, lastActionAt: null }],
@@ -12,10 +13,10 @@ test.beforeEach(async ({ page }) => {
  await page.route('**/api/data-speed**', route => route.fulfill({ status: 503, json: {} }));
  await page.route('**/api/customer-links**', route => route.fulfill({ json: { companyId: null, sourceVersion: null, rows: [], waiting: true } }));
 });
-for (const width of [375,1280]) test('Go-live on Accounts at ' + width, async ({ page }) => {
+for (const width of [375,1280]) test('Go-live in Growth Data health at ' + width, async ({ page }) => {
  await page.setViewportSize({ width, height: 900 });
  await page.route('**/api/go-live', route => route.fulfill({ json: valid }));
- await page.goto('/?view=accounts');
+ await openDataHealth(page);
  const card = page.getByRole('region', { name: 'Go-live', exact: true });
  await expect(card).toBeVisible();
  await expect(card.locator('details').first()).not.toHaveAttribute('open', '');
@@ -24,7 +25,7 @@ for (const width of [375,1280]) test('Go-live on Accounts at ' + width, async ({
  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });
 
-test('Go-live daily activity fits Accounts at 375px', async ({ page }) => {
+test('Go-live daily activity fits Growth Data health at 375px', async ({ page }) => {
  await page.setViewportSize({ width: 375, height: 900 });
  const daily = {
  days: Array.from({ length: 14 }, (_, index) => ({
@@ -39,7 +40,7 @@ test('Go-live daily activity fits Accounts at 375px', async ({ page }) => {
  generatedAt: valid.generatedAt,
  };
  await page.route('**/api/go-live', route => route.fulfill({ json: { ...valid, daily } }));
- await page.goto('/?view=accounts');
+ await openDataHealth(page);
  const card = page.getByRole('region', { name: 'Go-live', exact: true });
  await expect(card.getByText('today: 4 active, 5 visits', { exact: false })).toBeVisible();
  await card.getByText('Expand', { exact: true }).click();

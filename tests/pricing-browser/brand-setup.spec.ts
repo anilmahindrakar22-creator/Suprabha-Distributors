@@ -61,7 +61,7 @@ async function fixture(page: Page, statuses: (number | 'network')[] = [], shape:
   const accounts = page.getByRole('button', { name: /^accounts$/i });
   if (!await accounts.isVisible()) await page.getByRole('button', { name: 'More', exact: true }).click();
   await accounts.click();
-  await page.getByRole('button', { name: 'Prospects', exact: true }).click();
+  await page.getByRole('button', { name: 'Filter', exact: true }).click(); await page.getByLabel('Not yet buying').check(); await page.getByRole('button', { name: 'Done', exact: true }).click();
   await page.getByRole('button', { name: 'Brands setup', exact: true }).first().click();
   const section = page.getByRole('region', { name: 'Brands setup', exact: true });
   await expect(section.getByLabel('Brand for Primary', { exact: true })).toBeEnabled();

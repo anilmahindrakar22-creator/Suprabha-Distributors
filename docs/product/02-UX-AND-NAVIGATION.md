@@ -15,7 +15,7 @@
 - **Utility rule:** a screen element that doesn't drive a decision or give guidance isn't built.
 
 ## Navigation (built today)
-**Surfaces:** Stock, Orders, Requests, Pricing, Economics, Service, Users. They are role-filtered and lazy-loaded (`components/stockflow-frame.tsx`).
+**Surfaces (order since 10 Dec 2026):** Today (management and administrators), Orders, Stock, Requests (Purchase), Accounts, Pricing, Economics, Service, Growth, Users. They are role-filtered from `lib/stockflow-surfaces.ts`, lazy-loaded, and kept loaded once opened so switching back is instant (`components/stockflow-frame.tsx`). Phones show Today (when allowed), Orders, Stock, Purchase and More at the bottom.
 
 ## Navigation (target, added by phase)
 Commercial intelligence becomes **one area**, not one area per principle:

@@ -1,8 +1,10 @@
 'use client';
 import { useSearchUsage } from '@/lib/usage-client';
 
-import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useId, useRef, useState, type ReactNode, type SubmitEvent } from 'react';
-import { FlaskConical, Link2, TrendingUp } from 'lucide-react';
+import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useId, useRef, useState, useSyncExternalStore, type ReactNode, type SubmitEvent } from 'react';
+import { FlaskConical, List, ListFilter, X } from 'lucide-react';
+import { AccountLabPage, type LabTabId } from '@/components/account-lab-page';
+import { AccountFilterSheet, type AccountFilterValues } from '@/components/account-filter-sheet';
 import { LabSizeEditor } from '@/components/lab-size-editor';
 import { parseCustomerSheet, readCustomerMap, type CustomerSheetData } from '@/lib/customer-map';
 import { NewVisitCustomer } from '@/components/new-visit-customer';
@@ -16,17 +18,17 @@ import { VisitReasonPicker, emptyVisitReason, visitReasonMissingSource, visitRea
 
 type Mode = 'mine' | 'all';
 const CustomerLinks = lazy(() => import('./customer-links').then(module => ({ default: module.CustomerLinks })).catch(reloadOnStaleChunk));
-const DataChecks = lazy(() => import('./data-checks').then(module => ({ default: module.DataChecks })).catch(reloadOnStaleChunk));
-const GoLiveCard = lazy(() => import('./go-live-card').then(module => ({ default: module.GoLiveCard })).catch(reloadOnStaleChunk));
-const DataSpeedReport = lazy(() => import('./data-speed-report').then(module => ({ default: module.DataSpeedReport })).catch(reloadOnStaleChunk));
 const WalletWorkspace = lazy(() => import('./wallet-workspace').then(module => ({ default: module.WalletWorkspace })).catch(reloadOnStaleChunk));
 const MyActions = lazy(() => import('./my-actions').then(module => ({ default: module.MyActions })).catch(reloadOnStaleChunk));
 const CustomerMap = lazy(() => import('./customer-map').then(module => ({ default: module.CustomerMap })).catch(reloadOnStaleChunk));
 const ProspectsView = lazy(() => import('./prospects-view').then(module => ({ default: module.ProspectsView })).catch(reloadOnStaleChunk));
 const PowerMapInfluence = lazy(() => import('./power-map-influence').then(module => ({ default: module.PowerMapInfluence })).catch(reloadOnStaleChunk));
+const ThisWeek = lazy(() => import('./this-week').then(module => ({ default: module.ThisWeek })).catch(reloadOnStaleChunk));
+const InstrumentLab = lazy(() => import('./instrument-watch').then(module => ({ default: module.InstrumentLab })).catch(reloadOnStaleChunk));
+const InstrumentSignalsList = lazy(() => import('./instrument-watch').then(module => ({ default: module.InstrumentSignalsList })).catch(reloadOnStaleChunk));
 const AccountGrowth = lazy(() => import('./account-growth').then(module => ({ default: module.AccountGrowth })).catch(reloadOnStaleChunk));
 
-type FormKind = 'visit' | 'location' | 'owner' | 'lab' | 'growth';
+type FormKind = 'visit' | 'location' | 'owner' | 'lab';
 const inputClass = 'min-h-11 w-full min-w-0 max-w-full rounded-xl border border-sf-line bg-sf-soft-0 px-3 text-sm text-sf-body outline-none focus:border-sf-mint';
 const buttonClass = 'min-h-11 rounded-xl border border-sf-line px-3 text-sm font-bold text-sf-body disabled:opacity-50';
 const primaryClass = 'min-h-11 rounded-xl bg-sf-ink-hover px-4 text-sm font-bold text-sf-soft disabled:opacity-50';
@@ -452,6 +454,19 @@ function AppContacts({ row, today, actorEmail, ratingContactId, onRatingFocus, b
     </div>
   </>;
 }
+function PowerSummary({ row, canSeePowerMap }: { row: AccountRow; canSeePowerMap: boolean }) {
+  return <>
+  {canSeePowerMap && row.powerAlerts?.length ? <div className="mt-2 flex flex-wrap gap-2">{row.powerAlerts.map(alert => {
+    const Icon = alert === 'no_decision_maker' ? Crown : alert === 'decision_maker_not_met' ? CalendarX : alert === 'influential_unknown' ? CircleQuestionMark : alert === 'no_influential_supporter' ? Users : Ban;
+    return <span key={alert} className={`${summaryChipClass} max-w-full ${alert === 'influential_blocker' ? stanceToneClasses.danger : stanceToneClasses.warning}`}><Icon aria-hidden="true" size={16} className="shrink-0" />{alertLabel(alert)}</span>;
+  })}</div> : null}
+  {canSeePowerMap && whoDecidesLine(row) ? <p className="mt-2 flex items-center gap-1 break-words text-sm text-sf-body"><Crown aria-hidden="true" size={16} className="shrink-0 text-sf-brand" /><span className="min-w-0">{whoDecidesLine(row)}</span></p> : null}
+  </>;
+}
+function LocationLine({ row }: { row: AccountRow }) {
+  return <p className="mt-2 flex flex-wrap items-center gap-2 text-sm text-sf-body">{row.location?.precision === 'pin' ? <><span className="inline-flex items-center gap-1"><MapPin aria-hidden="true" size={16} className="shrink-0 text-sf-success" />Pin set</span>{!isInsideMarketArea(Number(row.location.latitude), Number(row.location.longitude)) ? <span className={`${summaryChipClass} ${stanceToneClasses.warning}`}><MapPinOff aria-hidden="true" size={16} className="shrink-0" /> · outside market area</span> : null}<a className="inline-flex min-h-11 items-center gap-1 font-semibold text-sf-brand" href={`https://www.google.com/maps?q=${row.location.latitude},${row.location.longitude}`} target="_blank" rel="noopener" aria-label={`Open map for ${row.name} (${row.id})`}><MapIcon aria-hidden="true" size={16} className="shrink-0" />Open map</a></> : <span className="inline-flex items-center gap-1 text-sf-muted"><MapPin aria-hidden="true" size={16} className={`shrink-0 ${row.location?.precision === 'town' ? 'text-sf-muted' : 'text-sf-faint'}`} />{row.location?.precision === 'town' ? `Town: ${row.location.town}` : 'No location'}</span>}</p>;
+}
+
 export function AccountDetails({ row, mode, today, renderActions, ratingContactId, canSeePowerMap = false, canEraseContacts, ...contactCallbacks }: { row: AccountRow; mode: Mode; today: string } & ContactCallbacks & ContactActions) {
   const chip = visitChip(row, today);
   const accountClass = classChip(row);
@@ -463,12 +478,8 @@ export function AccountDetails({ row, mode, today, renderActions, ratingContactI
     </div>
     <p className="mt-2 break-words text-xs text-sf-muted">{accountMetaLine(row, mode)}</p>
     <div hidden={!!ratingContactId}>
-    {canSeePowerMap && row.powerAlerts?.length ? <div className="mt-2 flex flex-wrap gap-2">{row.powerAlerts.map(alert => {
-      const Icon = alert === 'no_decision_maker' ? Crown : alert === 'decision_maker_not_met' ? CalendarX : alert === 'influential_unknown' ? CircleQuestionMark : alert === 'no_influential_supporter' ? Users : Ban;
-      return <span key={alert} className={`${summaryChipClass} max-w-full ${alert === 'influential_blocker' ? stanceToneClasses.danger : stanceToneClasses.warning}`}><Icon aria-hidden="true" size={16} className="shrink-0" />{alertLabel(alert)}</span>;
-    })}</div> : null}
-    {canSeePowerMap && whoDecidesLine(row) ? <p className="mt-2 flex items-center gap-1 break-words text-sm text-sf-body"><Crown aria-hidden="true" size={16} className="shrink-0 text-sf-brand" /><span className="min-w-0">{whoDecidesLine(row)}</span></p> : null}
-    <p className="mt-2 flex flex-wrap items-center gap-2 text-sm text-sf-body">{row.location?.precision === 'pin' ? <><span className="inline-flex items-center gap-1"><MapPin aria-hidden="true" size={16} className="shrink-0 text-sf-success" />Pin set</span>{!isInsideMarketArea(Number(row.location.latitude), Number(row.location.longitude)) ? <span className={`${summaryChipClass} ${stanceToneClasses.warning}`}><MapPinOff aria-hidden="true" size={16} className="shrink-0" /> · outside market area</span> : null}<a className="inline-flex min-h-11 items-center gap-1 font-semibold text-sf-brand" href={`https://www.google.com/maps?q=${row.location.latitude},${row.location.longitude}`} target="_blank" rel="noopener" aria-label={`Open map for ${row.name} (${row.id})`}><MapIcon aria-hidden="true" size={16} className="shrink-0" />Open map</a></> : <span className="inline-flex items-center gap-1 text-sf-muted"><MapPin aria-hidden="true" size={16} className={`shrink-0 ${row.location?.precision === 'town' ? 'text-sf-muted' : 'text-sf-faint'}`} />{row.location?.precision === 'town' ? `Town: ${row.location.town}` : 'No location'}</span>}</p>
+    <PowerSummary row={row} canSeePowerMap={canSeePowerMap} />
+    <LocationLine row={row} />
     </div>
     <div className="mt-2 min-w-0">
       <AppContacts row={row} today={today} ratingContactId={ratingContactId} canSeePowerMap={canSeePowerMap} canEraseContacts={canEraseContacts} renderActions={renderActions} {...contactCallbacks} />
@@ -477,17 +488,76 @@ export function AccountDetails({ row, mode, today, renderActions, ratingContactI
   </>;
 }
 
+type AccountsView = 'accounts' | 'links' | 'wallet' | 'my-actions' | 'instrument-signals';
+const classFilterLabels: Record<string, string> = { A: 'A', B: 'B', below_b: 'Below B', not_available: 'Not available', not_linked: 'Not linked' };
+
+/** True from 1024 px, where the lab page is a side panel instead of a full-screen page. */
+function useWideScreen() {
+  return useSyncExternalStore(
+    callback => {
+      if (typeof window.matchMedia !== 'function') return () => undefined;
+      const query = window.matchMedia('(min-width: 1024px)');
+      query.addEventListener('change', callback);
+      return () => query.removeEventListener('change', callback);
+    },
+    () => typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 1024px)').matches,
+    () => false,
+  );
+}
+
+/** One compact line for a list row: town, class, then the next or last visit. */
+export function accountRowLine(row: AccountRow, today: string) {
+  const lead = [row.city ?? row.location?.town ?? null, classChip(row) ? `Class ${classChip(row)?.text}` : null].filter(Boolean).join(' · ');
+  const visit = visitChip(row, today)?.text ?? (row.lastVisit ? `Last visit ${accountDate(row.lastVisit.visitedOn)}` : null);
+  return { lead, visit, overdue: !!row.nextVisitOn && row.nextVisitOn <= today };
+}
+
+function AccountPeople({ row, today, ratingContactId, canSeePowerMap = false, canEraseContacts, ...contactCallbacks }: { row: AccountRow; today: string } & ContactCallbacks & ContactActions) {
+  return <>
+    <div hidden={!!ratingContactId}><PowerSummary row={row} canSeePowerMap={canSeePowerMap} /></div>
+    <div className="mt-2 min-w-0">
+      <AppContacts row={row} today={today} ratingContactId={ratingContactId} canSeePowerMap={canSeePowerMap} canEraseContacts={canEraseContacts} {...contactCallbacks} />
+      {canSeePowerMap && !ratingContactId ? <Suspense fallback={<p className="text-xs text-sf-muted">Loading influence…</p>}><PowerMapInfluence key={row.id} customerId={row.id} customerName={row.name} refreshOn={row.appContacts} busy={contactCallbacks.busy} onBusy={contactCallbacks.onBusy} /></Suspense> : null}
+    </div>
+  </>;
+}
+
+function AccountVisits({ row }: { row: AccountRow }) {
+  // TODO: no visit-history component exists yet; this shows only what the account row carries (the last visit).
+  const last = row.lastVisit;
+  return <div className="space-y-2 text-sm text-sf-body">
+    {last ? <>
+      <p className="font-semibold">Last visit {accountDate(last.visitedOn)} · {outcomes[last.outcome]}</p>
+      <p className="text-xs text-sf-muted">Logged by {last.visitedBy}{last.metContacts?.length ? ` · with ${last.metContacts.map(contact => contact.name).join(', ')}` : ''}</p>
+      {last.note ? <p className="break-words">{last.note}</p> : null}
+    </> : <p className="text-sf-muted">No visits logged yet.</p>}
+    {row.nextVisitOn ? <p className="text-xs text-sf-muted">Next visit {accountDate(row.nextVisitOn)}</p> : null}
+  </div>;
+}
+
 /** Managers start on All accounts; field staff start on the accounts assigned to them. */
-export function AccountsWorkspace({ defaultMode = 'mine', initialView, initialCustomerId, initialWalletView, onOpenOrder, onNewOrder }: { defaultMode?: Mode; initialView?: 'my-actions' | 'wallet' | 'map' | 'links' | 'prospects'; initialCustomerId?: string; initialWalletView?: 'actions_due'; onOpenOrder?: (order: { orderId: string; orderNumber: string }) => void; onNewOrder?: (customerId: string) => void } = {}) {
-  const [view, setView] = useState<'accounts' | 'links' | 'wallet' | 'my-actions' | 'map' | 'prospects'>(initialView ?? 'accounts');
+export function AccountsWorkspace({ defaultMode = 'mine', initialView, initialCustomerId, initialWalletView, onOpenOrder, onNewOrder }: { defaultMode?: Mode; initialView?: 'my-actions' | 'wallet' | 'map' | 'links' | 'prospects' | 'instruments' | 'instrument-signals'; initialCustomerId?: string; initialWalletView?: 'actions_due'; onOpenOrder?: (order: { orderId: string; orderNumber: string }) => void; onNewOrder?: (customerId: string) => void } = {}) {
+  const [view, setView] = useState<AccountsView>(initialView === 'my-actions' || initialView === 'wallet' || initialView === 'links' || initialView === 'instrument-signals' ? initialView : 'accounts');
+  const [viewMode, setViewMode] = useState<'list' | 'map'>(initialView === 'map' ? 'map' : 'list');
+  const [notBuying, setNotBuying] = useState(initialView === 'prospects');
   const [mapWalletCustomerId, setMapWalletCustomerId] = useState<string>();
+  const [labId, setLabId] = useState<string | null>(initialView === 'instruments' && initialCustomerId ? initialCustomerId : null);
+  const [labTab, setLabTab] = useState<LabTabId>(initialView === 'instruments' ? 'instruments' : 'overview');
+  const [labSnapshot, setLabSnapshot] = useState<AccountRow | null>(null);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const wide = useWideScreen();
+  const labRef = useRef<HTMLElement | null>(null);
+  const filterButton = useRef<HTMLButtonElement>(null);
+  const moreButton = useRef<HTMLButtonElement>(null);
   const [addingCustomer, setAddingCustomer] = useState(false);
   const addCustomerButton = useRef<HTMLButtonElement>(null);
   const restoreAddCustomerFocus = useRef(false);
   useEffect(() => {
     if (!addingCustomer && restoreAddCustomerFocus.current) {
       restoreAddCustomerFocus.current = false;
-      addCustomerButton.current?.focus();
+      const add = addCustomerButton.current;
+      (add && add.offsetParent !== null ? add : moreButton.current)?.focus();
     }
   }, [addingCustomer]);
   const [data, setData] = useState<AccountsResponse | null>(null);
@@ -511,12 +581,11 @@ export function AccountsWorkspace({ defaultMode = 'mine', initialView, initialCu
   const previousRatingFocus = useRef<typeof ratingFocus>(null);
   useEffect(() => {
     const previous = previousRatingFocus.current;
-    const card = cards.current.get((ratingFocus ?? previous)?.accountId ?? '');
-    if (ratingFocus || previous) card?.scrollIntoView?.({ block: 'start' });
+    if (ratingFocus || previous) labRef.current?.scrollTo?.({ top: 0 });
     if (!ratingFocus && previous) {
       const opener = ratingOrigin.current;
       if (opener?.isConnected && !opener.closest('[hidden]')) opener.focus({ preventScroll: true });
-      else card?.querySelector<HTMLElement>('h3')?.focus({ preventScroll: true });
+      else labRef.current?.querySelector<HTMLElement>('h3')?.focus({ preventScroll: true });
     }
     previousRatingFocus.current = ratingFocus;
   }, [ratingFocus]);
@@ -524,10 +593,11 @@ export function AccountsWorkspace({ defaultMode = 'mine', initialView, initialCu
     if (contactId) {
       if (!ratingFocus) {
         const contact = data?.accounts.find(row => row.id === accountId)?.appContacts.find(person => person.id === contactId);
-        ratingOrigin.current = Array.from(cards.current.get(accountId)?.querySelectorAll('button') ?? [])
+        ratingOrigin.current = Array.from(labRef.current?.querySelectorAll('button') ?? [])
           .find(button => button.getAttribute('aria-label') === `Rate behaviour for ${contact?.name} (${contactId})`) ?? null;
       }
       setOpen(null);
+      setLabId(accountId); setLabTab('people');
       setRatingFocus(current => current?.accountId === accountId && current.contactId === contactId ? current : { accountId, contactId });
     } else setRatingFocus(null);
   }
@@ -582,7 +652,7 @@ export function AccountsWorkspace({ defaultMode = 'mine', initialView, initialCu
     return () => { clearTimeout(timer); controller.abort(); };
   }, [load]);
   function changeMode(next: Mode) { setMode(next); setPage(1); setOpen(null); }
-  function cancel() { setOpen(null); origin.current?.focus(); }
+  function cancel() { setOpen(null); (origin.current?.isConnected ? origin.current : labRef.current?.querySelector<HTMLElement>('h3'))?.focus(); }
   async function saved(keepOpen: boolean) {
     if (!keepOpen) setOpen(null);
     setNotice('Saved.');
@@ -593,58 +663,161 @@ export function AccountsWorkspace({ defaultMode = 'mine', initialView, initialCu
     setNotice('Someone else changed this account. The list has been refreshed.');
     await load();
   }
+  function openLab(id: string, tab: LabTabId = 'overview', form?: FormKind) {
+    setLabSnapshot(data?.accounts.find(item => item.id === id) ?? null);
+    setLabId(id); setLabTab(tab); setOpen(form ? { id, kind: form } : null); setNotice(''); origin.current = null;
+  }
+  function closeLab() {
+    const id = labId;
+    setLabId(null); setOpen(null); setRatingFocus(null);
+    // The list stayed mounted, so its scroll position is intact; hand focus back to the row that opened the lab.
+    requestAnimationFrame(() => { if (id) cards.current.get(id)?.querySelector<HTMLElement>('h3 button')?.focus({ preventScroll: true }); });
+  }
+  function filterValues(): AccountFilterValues { return { accountClass, powerAlert, owner, territory, notBuying }; }
+  function changeFilters(patch: Partial<AccountFilterValues>) {
+    if (patch.accountClass !== undefined) setAccountClass(patch.accountClass);
+    if (patch.powerAlert !== undefined) setPowerAlert(patch.powerAlert);
+    if (patch.owner !== undefined) setOwner(patch.owner);
+    if (patch.territory !== undefined) setTerritory(patch.territory);
+    if (patch.notBuying !== undefined) setNotBuying(patch.notBuying);
+    setPage(1); setOpen(null);
+  }
+  function closeFilter() { setFilterOpen(false); filterButton.current?.focus(); }
+  function showAccountByName(name: string) {
+    setQuery(name); setSearch(name); setPage(1); setMode('all'); setOwner(''); setTerritory(''); setAccountClass(''); setPowerAlert(''); setNotBuying(false); setViewMode('list'); setView('accounts');
+  }
   const from = data && data.accounts.length ? (data.page.page - 1) * data.page.pageSize + 1 : 0;
   const to = data ? Math.min(data.page.total, from ? from + data.accounts.length - 1 : 0) : 0;
   const classesNote = accountClassesNote(data?.accounts ?? []);
+  // Today every role that opens Accounts can log a visit; roles that cannot would get an "Open" button instead.
+  const canLogVisit = data?.canSeeMyActions !== false;
+  const showProspects = notBuying && !!data?.canSeeProspects;
+  const allMode = mode === 'all';
+  const filterChips = !data ? [] : [
+    accountClass ? { key: 'class', text: `Class: ${classFilterLabels[accountClass] ?? accountClass}`, clear: () => changeFilters({ accountClass: '' }) } : null,
+    data.canSeePowerMap && powerAlert ? { key: 'power', text: `Power Map: ${alertLabel(powerAlert as PowerAlert)}`, clear: () => changeFilters({ powerAlert: '' }) } : null,
+    data.canAssign && allMode && owner ? { key: 'owner', text: `Owner: ${data.owners.find(item => item.email === owner)?.name || owner}`, clear: () => changeFilters({ owner: '' }) } : null,
+    data.canAssign && allMode && territory ? { key: 'territory', text: `Territory: ${territory === 'none' ? 'No territory' : data.territories.find(item => item.id === territory)?.name ?? territory}`, clear: () => changeFilters({ territory: '' }) } : null,
+    showProspects ? { key: 'not-buying', text: 'Not yet buying', clear: () => changeFilters({ notBuying: false }) } : null,
+  ].filter(chip => chip !== null);
+  const secondary = !data ? null
+    : view === 'instrument-signals' && data.canSeeInstruments ? <Suspense fallback={<p className="text-sm text-sf-muted">Loading signals…</p>}><InstrumentSignalsList onBack={() => setView('accounts')} onOpenLab={id => { setView('accounts'); openLab(id, 'instruments'); }} /></Suspense>
+    : view === 'my-actions' && data.canSeeMyActions ? <Suspense fallback={<p className="text-sm text-sf-muted">Loading actions…</p>}><MyActions onBack={() => setView('accounts')} /></Suspense>
+    : view === 'wallet' && data.canAssign ? <Suspense fallback={<p className="text-sm text-sf-muted">Loading wallet…</p>}><WalletWorkspace initialCustomerId={mapWalletCustomerId ?? initialCustomerId} initialView={initialWalletView} onBack={() => setView('accounts')} onReviewLinks={() => setView('links')} /></Suspense>
+    // Not in the header any more (it lives in Growth, Data health); still reached from Wallet and the lab Wallet tab.
+    : view === 'links' && data.canAssign ? <Suspense fallback={<p className="text-sm text-sf-muted">Loading customer links…</p>}><CustomerLinks onBack={() => setView('accounts')} /></Suspense>
+    : null;
+  const inAccounts = !secondary;
+  const labRow = labId && data ? data.accounts.find(item => item.id === labId) ?? (labSnapshot?.id === labId ? labSnapshot : null) : null;
+  const focusNewLab = useRef(false);
+  // After Add customer saves, the new lab page opens on Overview with focus on its heading (it runs after the visit form's own focus).
+  useEffect(() => { if (focusNewLab.current && labRow) { focusNewLab.current = false; labRef.current?.querySelector<HTMLElement>('h3')?.focus({ preventScroll: true }); } });
+  const labTabs: LabTabId[] = labRow && data ? ['overview', 'people', ...(data.canSeeInstruments ? ['instruments' as const] : []), 'visits', ...(data.canAssign ? ['wallet' as const] : [])] : data?.canSeeInstruments && labTab === 'instruments' ? ['instruments'] : [];
+  const activeLabTab: LabTabId = labTabs.includes(labTab) ? labTab : labTabs[0] ?? 'overview';
+  const labClass = labRow ? classChip(labRow) : null;
+  const labChip = labRow && data ? visitChip(labRow, data.today) : null;
+  const prompting = !!(labId && visitPrompts[labId]?.contacts.length);
+  const labOpen = !!(inAccounts && data && labId && viewMode === 'list' && !showProspects);
+  const listInert = labOpen && (!wide || !!ratingFocus || prompting);
+  const labPanel = labOpen && data && labId ? <AccountLabPage key={labId} rootRef={labRef} title={labRow?.name ?? 'Lab'} tabs={labTabs} tab={activeLabTab} onTab={setLabTab} onBack={closeLab} focusMode={!!ratingFocus || prompting}>
+    {notice ? <output aria-live="polite" className="inline-flex items-center gap-2 rounded-lg border border-sf-success-line bg-sf-success-soft px-3 py-2 text-sm text-sf-success"><CircleCheck aria-hidden="true" size={16} className="shrink-0" />{notice}</output> : null}
+    {!labRow ? (activeLabTab === 'instruments' && data.canSeeInstruments ? <Suspense fallback={<p className="text-sm text-sf-muted">Loading instruments…</p>}><InstrumentLab key={labId} customerId={labId} /></Suspense> : <p className="text-sm text-sf-muted">{loading ? 'Loading lab…' : 'This lab is not on the current page. Search for it in the list.'}</p>)
+    : prompting ? visitPrompts[labRow.id].contacts.slice(0, 1).map(contact => <div key={`${visitPrompts[labRow.id].visitId}-${contact.id}`}>
+      <p className="break-words text-xs text-sf-muted">{accountMetaLine(labRow, mode)}</p>
+      <p className="mt-2 break-words font-semibold text-sf-body">{contact.name}{contact.businessRole ? ` · ${contact.businessRole}` : ''}</p>
+      <ContactSocial contact={contact} visitId={visitPrompts[labRow.id].visitId} prompt autoOpen
+        sequence={visitPrompts[labRow.id].total > 1 ? `After visit · person ${visitPrompts[labRow.id].total - visitPrompts[labRow.id].contacts.length + 1} of ${visitPrompts[labRow.id].total} people met` : undefined}
+        onRatingOpenChange={isOpen => { if (isOpen) focusRating(labRow.id, contact.id); }} onCancel={() => finishVisitRating(labRow.id, true)} onComplete={() => finishVisitRating(labRow.id)} busy={busy} onBusy={setBusy} onSaved={async () => { await saved(false); }} />
+    </div>)
+    : activeLabTab === 'people' ? <AccountPeople row={labRow} today={data.today} ratingContactId={ratingFocus?.accountId === labRow.id ? ratingFocus.contactId : undefined} onRatingFocus={contactId => focusRating(labRow.id, contactId)} actorEmail={data.actorEmail} canSeePowerMap={data.canSeePowerMap} canEraseContacts={data.canEraseContacts} busy={busy} onBusy={setBusy} onConflict={conflict} onSaved={async (duplicatePhone, erased) => { setNotice(erased ? 'Erased contact.' : duplicatePhone ? 'Saved. This phone is already on the account.' : 'Saved.'); await load(); }} />
+    : activeLabTab === 'instruments' && data.canSeeInstruments ? <Suspense fallback={<p className="text-sm text-sf-muted">Loading instruments…</p>}><InstrumentLab key={labRow.id} customerId={labRow.id} /></Suspense>
+    : activeLabTab === 'visits' ? <AccountVisits row={labRow} />
+    : activeLabTab === 'wallet' && data.canAssign ? <Suspense fallback={<p className="text-sm text-sf-muted">Loading growth…</p>}><AccountGrowth key={labRow.id} customerId={labRow.id} customerName={labRow.name} onClose={() => setLabTab('overview')} onLink={() => { closeLab(); setView('links'); }} /></Suspense>
+    : <>
+      <div className="flex flex-wrap items-center gap-2">{labClass ? <span title={labClass.title} aria-label={labClass.title} className={`max-w-full shrink-0 text-xs ${labClass.className}`}>{labClass.text}</span> : null}{labChip ? <span className={`inline-flex max-w-full shrink-0 items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold ${labChip.className}`}><labChip.icon aria-hidden="true" size={16} className="shrink-0" />{labChip.text}</span> : null}</div>
+      <p className="break-words text-xs text-sf-muted">{accountMetaLine(labRow, mode)}</p>
+      {labRow.tallyLedgerState === 'no_ledger' ? <p className="inline-flex items-center gap-1 rounded-lg bg-sf-info-soft px-2 py-1 text-xs text-sf-info"><Info aria-hidden="true" size={16} />Not yet linked to Tally · visits available</p> : null}
+      <LocationLine row={labRow} />
+      <div className="flex flex-wrap gap-2">
+        {(['visit', 'location'] as FormKind[]).filter(kind => kind !== 'location' || data.canAssign || labRow.location?.precision !== 'pin').map(kind => <button key={kind} type="button" disabled={busy} aria-label={`${kind === 'visit' ? 'Log visit now at' : 'Location for'} ${labRow.name} (${labRow.id})`} aria-expanded={open?.id === labRow.id && open.kind === kind} onClick={event => { origin.current = event.currentTarget; setNotice(''); setOpen({ id: labRow.id, kind }); }} className={kind === 'visit' ? `inline-flex items-center justify-center gap-2 ${primaryClass}` : actionClass}>{kind === 'visit' ? <CalendarCheck aria-hidden="true" size={18} className="shrink-0" /> : <MapPin aria-hidden="true" size={18} className="shrink-0" />}{kind === 'visit' ? 'Log visit' : 'Location'}</button>)}
+        {data.canSeeProspects ? <button type="button" disabled={busy} aria-label={`Lab size for ${labRow.name} (${labRow.id})`} aria-expanded={open?.id === labRow.id && open.kind === 'lab'} onClick={event => { origin.current = event.currentTarget; setNotice(''); setOpen({ id: labRow.id, kind: 'lab' }); }} className={actionClass}><FlaskConical aria-hidden="true" size={18} className="shrink-0" />Lab size</button> : null}
+        {data.canAssign ? <button type="button" disabled={busy} aria-label={`Owner for ${labRow.name} (${labRow.id})`} aria-expanded={open?.id === labRow.id && open.kind === 'owner'} onClick={event => { origin.current = event.currentTarget; setNotice(''); setOpen({ id: labRow.id, kind: 'owner' }); }} className={actionClass}><UserCog aria-hidden="true" size={18} className="shrink-0" />Owner</button> : null}
+      </div>
+      {open?.id === labRow.id && !ratingFocus ? open.kind === 'lab' ? <AccountLabSize key={labRow.id} row={labRow} financial={data.canAssign} onCancel={cancel} onSaved={() => { setOpen(null); setNotice('Lab size saved.'); }} /> : <AccountForm key={`${labRow.id}-${open.kind}`} row={labRow} kind={open.kind} data={data} onCancel={cancel} onSaved={saved} onConflict={conflict} onBusy={setBusy} onVisitLogged={(visitId, contactIds) => {
+        const contacts = labRow.appContacts.filter(contact => contactIds.includes(contact.id));
+        setOpen(null);
+        if (!contacts.length) return;
+        ratingOrigin.current = null;
+        setVisitPrompts(current => ({ ...current, [labRow.id]: { visitId, contacts, total: contacts.length } }));
+        setRatingFocus({ accountId: labRow.id, contactId: contacts[0].id });
+      }} /> : null}
+    </>}
+  </AccountLabPage> : null;
   return <div className="h-full overflow-y-auto bg-sf-page"><section aria-label="Accounts" className="mx-auto max-w-7xl space-y-4 p-4 sm:p-6">
-    <header className="flex flex-wrap items-baseline gap-3"><h2 className="text-xl font-bold text-sf-strong">Accounts</h2>{data && view === 'accounts' ? <span className="text-xs text-sf-muted">{countLabel(data.page.total, 'account', 'accounts')} · {countLabel(data.accounts.filter(row => row.nextVisitOn && row.nextVisitOn <= data.today).length, 'visit due', 'visits due')} on this page</span> : null}{data && view === 'accounts' && !ratingFocus ? <button ref={addCustomerButton} type="button" className={actionClass} disabled={busy || addingCustomer} aria-expanded={addingCustomer} onClick={() => { setAddingCustomer(true); setOpen(null); setNotice(''); }}><UserPlus aria-hidden="true" size={18} />Add customer</button> : null}{data?.canAssign && view === 'accounts' ? <button type="button" className={actionClass} disabled={busy || addingCustomer} onClick={() => setView('links')}><Link2 aria-hidden="true" size={18} />Link to Tally</button> : null}{data?.canAssign && view === 'accounts' ? <button type="button" className={actionClass} disabled={busy || addingCustomer} onClick={() => setView('wallet')}>Wallet</button> : null}{data?.canSeeMyActions && view === 'accounts' ? <button type="button" className={actionClass} disabled={busy || addingCustomer} onClick={() => setView('my-actions')}>My actions</button> : null}{data && view === 'accounts' && !ratingFocus ? <button type="button" className={actionClass} disabled={busy || addingCustomer} onClick={() => setView('map')}>Map</button> : null}{data?.canSeeProspects && view === 'accounts' ? <button type="button" className={actionClass} disabled={busy || addingCustomer} onClick={() => setView('prospects')}>Prospects</button> : null}</header>
-    {view === 'accounts' && data?.canAssign ? <Suspense fallback={null}><DataChecks onOpenLinks={() => setView('links')} /></Suspense> : null}
-    {view === 'accounts' && data?.canAssign ? <Suspense fallback={null}><DataSpeedReport /></Suspense> : null}
-    {view === 'accounts' && data?.canAssign ? <Suspense fallback={null}><GoLiveCard /></Suspense> : null}
-    {view === 'prospects' && data?.canSeeProspects ? <Suspense fallback={<p className="text-sm text-sf-muted">Loading prospects…</p>}><ProspectsView financial={data.canAssign} onBack={() => setView('accounts')} onOpenOrder={onOpenOrder} onOrder={onNewOrder} onPlan={id => { setMapWalletCustomerId(id); setView('wallet'); }} onContacts={(_id, name) => { setQuery(name); setSearch(name); setPage(1); setMode('all'); setOwner(''); setTerritory(''); setAccountClass(''); setPowerAlert(''); setView('accounts'); }} /></Suspense> : view === 'map' && data ? <Suspense fallback={<p className="text-sm text-sf-muted">Loading map…</p>}><CustomerMap financial={data.canAssign} initialCustomerId={initialCustomerId} onBack={() => setView('accounts')} onOpenOrder={onOpenOrder} onOrder={onNewOrder} onPlan={id => { setMapWalletCustomerId(id); setView('wallet'); }} onContacts={(_id, name) => { setQuery(name); setSearch(name); setPage(1); setMode('all'); setOwner(''); setTerritory(''); setAccountClass(''); setPowerAlert(''); setView('accounts'); }} /></Suspense> : view === 'my-actions' && data?.canSeeMyActions ? <Suspense fallback={<p className="text-sm text-sf-muted">Loading actions…</p>}><MyActions onBack={() => setView('accounts')} /></Suspense> : view === 'wallet' && data?.canAssign ? <Suspense fallback={<p className="text-sm text-sf-muted">Loading wallet…</p>}><WalletWorkspace initialCustomerId={mapWalletCustomerId ?? initialCustomerId} initialView={initialWalletView} onBack={() => setView('accounts')} onReviewLinks={() => setView('links')} /></Suspense> : view === 'links' && data?.canAssign ? <Suspense fallback={<p className="text-sm text-sf-muted">Loading customer links…</p>}><CustomerLinks onBack={() => setView('accounts')} /></Suspense> : <>
+    <header className="flex flex-wrap items-center gap-3"><h2 className="text-xl font-bold text-sf-strong">Accounts</h2>
+      {data && inAccounts && viewMode === 'list' && !showProspects ? <span className="text-xs text-sf-muted">{countLabel(data.page.total, 'account', 'accounts')}</span> : null}
+      {data && inAccounts && !ratingFocus ? <>
+        {viewMode === 'list' ? <button ref={addCustomerButton} type="button" className={`max-sm:hidden ${actionClass}`} disabled={busy || addingCustomer} aria-expanded={addingCustomer} onClick={() => { setAddingCustomer(true); setOpen(null); setNotice(''); }}><UserPlus aria-hidden="true" size={18} />Add customer</button> : null}
+        <div role="group" aria-label="Accounts layout" className="inline-flex rounded-xl border border-sf-line-soft bg-sf-soft-0 p-1">{([['list', 'List', List], ['map', 'Map', MapIcon]] as const).map(([value, label, Icon]) => <button key={value} type="button" disabled={busy || addingCustomer} aria-pressed={viewMode === value} onClick={() => setViewMode(value)} className={`${buttonClass} inline-flex items-center gap-1 ${viewMode === value ? 'bg-sf-brand text-sf-soft-0' : ''}`}><Icon aria-hidden="true" size={16} className="shrink-0" />{label}</button>)}</div>
+        {viewMode === 'list' ? <div className="relative">
+          <button ref={filterButton} type="button" className={actionClass} disabled={busy || addingCustomer} aria-haspopup="dialog" aria-expanded={filterOpen} onClick={() => setFilterOpen(value => !value)}><ListFilter aria-hidden="true" size={18} className="shrink-0" />Filter{filterChips.length ? <span aria-hidden="true" className="rounded-full bg-sf-brand px-1.5 text-xs text-sf-soft-0">{filterChips.length}</span> : null}</button>
+          {filterOpen ? <AccountFilterSheet idPrefix={`${prefix}-filter`} busy={busy} values={filterValues()} onChange={changeFilters} onClear={() => { changeFilters({ accountClass: '', powerAlert: '', owner: '', territory: '', notBuying: false }); }} onClose={closeFilter}
+            powerOptions={data.canSeePowerMap ? powerAlerts.map(alert => ({ value: alert, label: alertLabel(alert) })) : undefined}
+            owners={data.owners.map(item => ({ value: item.email, label: item.name || item.email }))} territories={data.territories.map(item => ({ value: item.id, label: item.name }))}
+            showOwnerTerritory={data.canAssign && allMode} showNotBuying={!!data.canSeeProspects} /> : null}
+        </div> : null}
+        {data.canSeeMyActions || data.canAssign || viewMode === 'list' ? <div className={data.canSeeMyActions || data.canAssign ? 'relative' : 'relative sm:hidden'} onKeyDown={event => { if (moreOpen && event.key === 'Escape') { setMoreOpen(false); moreButton.current?.focus(); } }}>
+          <button ref={moreButton} type="button" className={actionClass} disabled={busy || addingCustomer} aria-label="More account views" aria-haspopup="true" aria-expanded={moreOpen} onClick={() => setMoreOpen(value => !value)}><Ellipsis aria-hidden="true" size={18} className="shrink-0" />More</button>
+          {moreOpen ? <>
+            <div aria-hidden="true" className="fixed inset-0 z-40" onClick={() => setMoreOpen(false)} />
+            <div className="absolute right-0 top-full z-50 mt-2 w-48 space-y-1 rounded-xl border border-sf-line-soft bg-sf-soft-0 p-2 shadow-lg">
+              {viewMode === 'list' ? <button type="button" className={`${buttonClass} w-full text-left sm:hidden`} disabled={busy || addingCustomer} onClick={() => { setMoreOpen(false); setAddingCustomer(true); setOpen(null); setNotice(''); }}>Add customer</button> : null}
+              {data.canSeeMyActions ? <button type="button" className={`${buttonClass} w-full text-left`} onClick={() => { setMoreOpen(false); setView('my-actions'); }}>My actions</button> : null}
+              {data.canAssign ? <button type="button" className={`${buttonClass} w-full text-left`} onClick={() => { setMoreOpen(false); setView('wallet'); }}>Wallet</button> : null}
+            </div>
+          </> : null}
+        </div> : null}
+      </> : null}
+    </header>
+    {secondary ?? (viewMode === 'map' && data ? <Suspense fallback={<p className="text-sm text-sf-muted">Loading map…</p>}><CustomerMap financial={data.canAssign} initialCustomerId={initialCustomerId} onBack={() => setViewMode('list')} onOpenOrder={onOpenOrder} onOrder={onNewOrder} onPlan={id => { setMapWalletCustomerId(id); setViewMode('list'); setView('wallet'); }} onContacts={(_id, name) => showAccountByName(name)} /></Suspense> : <div className={labOpen ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(24rem,30rem)] lg:items-start lg:gap-4' : undefined}>
+    <div inert={listInert} aria-hidden={listInert ? true : undefined} className="min-w-0 space-y-4">
+    {data?.canSeeMyActions && !ratingFocus && !showProspects ? <Suspense fallback={null}><ThisWeek refreshKey={labId ?? ''} onOpenSignals={() => setView('instrument-signals')} onOpen={week => {
+      if (week.button === 'log_visit') openLab(week.customerId, 'overview', 'visit');
+      else if (week.button === 'open_action') setView('my-actions');
+      else openLab(week.customerId, 'instruments');
+    }} /></Suspense> : null}
     {addingCustomer ? <NewVisitCustomer onBusy={setBusy} onCancel={() => { restoreAddCustomerFocus.current = true; setAddingCustomer(false); }} onCreated={customer => {
-      setAddingCustomer(false); setMode('all'); setQuery(customer.name); setSearch(customer.name); setPage(1); setOwner(''); setTerritory(''); setAccountClass(''); setPowerAlert('');
-      setOpen({ id: customer.customerId, kind: 'visit' }); setNotice('Customer saved. Log the visit below.');
+      setAddingCustomer(false); setMode('all'); setQuery(customer.name); setSearch(customer.name); setPage(1); setOwner(''); setTerritory(''); setAccountClass(''); setPowerAlert(''); setNotBuying(false);
+      focusNewLab.current = true; setLabSnapshot(null); setLabId(customer.customerId); setLabTab('overview'); setOpen({ id: customer.customerId, kind: 'visit' }); setNotice('Customer saved. Log the visit below.');
     }} /> : null}
     <div hidden={!!ratingFocus}>
     <div className="flex flex-wrap items-end gap-3">
       <div aria-label="Account scope" className="inline-flex rounded-xl border border-sf-line-soft bg-sf-soft-0 p-1">{(['mine', 'all'] as const).map(value => <button key={value} type="button" disabled={busy} aria-pressed={mode === value} onClick={() => changeMode(value)} className={`${buttonClass} ${mode === value ? 'bg-sf-brand text-sf-soft-0' : ''}`}>{value === 'mine' ? 'Mine' : 'All'}</button>)}</div>
       <div className="min-w-0 flex-1 basis-44"><label htmlFor={`${prefix}-search`} className="text-xs text-sf-muted">Search accounts</label><input id={`${prefix}-search`} value={query} disabled={busy} onChange={event => setQuery(event.target.value)} maxLength={120} placeholder="Name or town" className={inputClass} /></div>
-      <div className="min-w-0 flex-1 basis-40"><label htmlFor={`${prefix}-class`} className="text-xs text-sf-muted">Class</label><select id={`${prefix}-class`} disabled={busy} value={accountClass} onChange={event => { setAccountClass(event.target.value); setPage(1); setOpen(null); }} className={inputClass}><option value="">Any</option><option value="A">A</option><option value="B">B</option><option value="below_b">Below B</option><option value="not_available">Not available</option><option value="not_linked">Not linked</option></select></div>
-      {data?.canSeePowerMap ? <div className="min-w-0 flex-1 basis-40"><label htmlFor={prefix + '-power'} className="text-xs text-sf-muted">Power Map</label><select id={prefix + '-power'} disabled={busy} value={powerAlert} onChange={event => { setPowerAlert(event.target.value); setPage(1); setOpen(null); }} className={inputClass}><option value="">Any</option>{powerAlerts.map(alert => <option key={alert} value={alert}>{alertLabel(alert)}</option>)}</select></div> : null}
-      {data?.canAssign && mode === 'all' ? <>
-        <div className="min-w-0 flex-1 basis-40"><label htmlFor={`${prefix}-owner`} className="text-xs text-sf-muted">Owner</label><select id={`${prefix}-owner`} disabled={busy} value={owner} onChange={event => { setOwner(event.target.value); setPage(1); setOpen(null); }} className={inputClass}><option value="">Any</option>{data.owners.map(item => <option key={item.email} value={item.email}>{item.name || item.email}</option>)}</select></div>
-        <div className="min-w-0 flex-1 basis-40"><label htmlFor={`${prefix}-territory`} className="text-xs text-sf-muted">Territory</label><select id={`${prefix}-territory`} disabled={busy} value={territory} onChange={event => { setTerritory(event.target.value); setPage(1); setOpen(null); }} className={inputClass}><option value="">Any</option><option value="none">No territory</option>{data.territories.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
-      </> : null}
     </div>
-    {classesNote ? <p className="text-xs text-sf-muted">{classesNote}</p> : null}
+    {filterChips.length ? <ul aria-label="Active filters" className="mt-2 flex flex-wrap gap-2">{filterChips.map(chip => <li key={chip.key}><button type="button" disabled={busy} aria-label={`Clear ${chip.text}`} onClick={chip.clear} className={chipClass}>{chip.text}<X aria-hidden="true" size={16} className="shrink-0" /></button></li>)}</ul> : null}
+    {classesNote && !showProspects ? <p className="mt-2 text-xs text-sf-muted">{classesNote}</p> : null}
     </div>
-    <output aria-live="polite" className={notice ? 'inline-flex items-center gap-2 rounded-lg border border-sf-success-line bg-sf-success-soft px-3 py-2 text-sm text-sf-success' : 'block text-sm text-sf-body'}>{notice ? <CircleCheck aria-hidden="true" size={16} className="shrink-0" /> : null}{notice}</output>
+    {!labOpen ? <output aria-live="polite" className={notice ? 'inline-flex items-center gap-2 rounded-lg border border-sf-success-line bg-sf-success-soft px-3 py-2 text-sm text-sf-success' : 'block text-sm text-sf-body'}>{notice ? <CircleCheck aria-hidden="true" size={16} className="shrink-0" /> : null}{notice}</output> : null}
+    {showProspects && data ? <Suspense fallback={<p className="text-sm text-sf-muted">Loading prospects…</p>}><ProspectsView financial={data.canAssign} onBack={() => setNotBuying(false)} onOpenOrder={onOpenOrder} onOrder={onNewOrder} onPlan={id => { setMapWalletCustomerId(id); setNotBuying(false); setView('wallet'); }} onContacts={(_id, name) => showAccountByName(name)} /></Suspense> : <>
     {loading ? <p className="text-sm text-sf-muted">Loading accounts…</p> : null}
     {error ? <div role="alert" className="rounded-lg border border-sf-danger-line bg-sf-danger-soft px-3 py-2 text-sm text-sf-danger"><p className="inline-flex items-center gap-2"><CircleAlert aria-hidden="true" size={16} className="shrink-0" />{error}</p><button type="button" className={buttonClass} onClick={() => void load()}>Retry</button></div> : null}
     {data && !error ? <>
       {!loading && !data.accounts.length ? <div className="rounded-xl border border-sf-line-soft bg-sf-soft-0 p-4 text-sm text-sf-body"><p>{mode === 'mine' ? 'No accounts are assigned to you yet.' : 'No accounts match.'}</p>{mode === 'mine' ? <button type="button" className={`${buttonClass} mt-3`} onClick={() => changeMode('all')}>Show all accounts</button> : null}</div> : null}
-      <ul aria-label="Accounts" className="space-y-3">{data.accounts.filter(row => !ratingFocus || ratingFocus.accountId === row.id).map(row => <li key={row.id} ref={element => { if (element) cards.current.set(row.id, element); else cards.current.delete(row.id); }} className="min-w-0 rounded-xl border border-sf-line-soft bg-sf-soft-0 p-4">
-        <div hidden={!!visitPrompts[row.id]?.contacts.length}>
-        <AccountDetails row={row} mode={mode} today={data.today} ratingContactId={ratingFocus?.accountId === row.id ? ratingFocus.contactId : undefined} onRatingFocus={contactId => focusRating(row.id, contactId)} actorEmail={data.actorEmail} canSeePowerMap={data.canSeePowerMap} canEraseContacts={data.canEraseContacts} busy={busy} onBusy={setBusy} onConflict={conflict} onSaved={async (duplicatePhone, erased) => { setNotice(erased ? 'Erased contact.' : duplicatePhone ? 'Saved. This phone is already on the account.' : 'Saved.'); await load(); }} renderActions={addContact => <div className="mt-3 flex flex-wrap gap-2">{(['visit', 'location'] as FormKind[]).filter(kind => kind !== 'location' || data.canAssign || row.location?.precision !== 'pin').map(kind => <button key={kind} type="button" disabled={busy} aria-label={`${kind === 'visit' ? 'Log visit' : 'Location'} for ${row.name} (${row.id})`} aria-expanded={open?.id === row.id && open.kind === kind} onClick={event => { origin.current = event.currentTarget; setNotice(''); setOpen({ id: row.id, kind }); }} className={kind === 'visit' ? `inline-flex w-full items-center justify-center gap-2 sm:w-auto ${primaryClass}` : actionClass}>{kind === 'visit' ? <CalendarCheck aria-hidden="true" size={18} className="shrink-0" /> : <MapPin aria-hidden="true" size={18} className="shrink-0" />}{kind === 'visit' ? 'Log visit' : 'Location'}</button>)}{addContact}{data.canSeeProspects ? <button type="button" disabled={busy} aria-label={`Lab size for ${row.name} (${row.id})`} aria-expanded={open?.id === row.id && open.kind === 'lab'} onClick={event => { origin.current = event.currentTarget; setNotice(''); setOpen({ id: row.id, kind: 'lab' }); }} className={actionClass}><FlaskConical aria-hidden="true" size={18} className="shrink-0" />Lab size</button> : null}{data.canAssign ? <button type="button" disabled={busy} aria-label={`Growth for ${row.name} (${row.id})`} aria-expanded={open?.id === row.id && open.kind === 'growth'} onClick={event => { origin.current = event.currentTarget; setNotice(''); setOpen({ id: row.id, kind: 'growth' }); }} className={actionClass}><TrendingUp aria-hidden="true" size={18} className="shrink-0" />Growth</button> : null}{data.canAssign ? <button type="button" disabled={busy} aria-label={`Owner for ${row.name} (${row.id})`} aria-expanded={open?.id === row.id && open.kind === 'owner'} onClick={event => { origin.current = event.currentTarget; setNotice(''); setOpen({ id: row.id, kind: 'owner' }); }} className={actionClass}><UserCog aria-hidden="true" size={18} className="shrink-0" />Owner</button> : null}</div>} />
-        </div>
-        {open?.id === row.id && !ratingFocus ? open.kind === 'lab' ? <AccountLabSize key={row.id} row={row} financial={data.canAssign} onCancel={cancel} onSaved={() => { setOpen(null); setNotice('Lab size saved.'); }} /> : open.kind === 'growth' ? <div className="mt-4 space-y-3 border-t border-sf-line-soft pt-4"><Suspense fallback={<p className="text-sm text-sf-muted">Loading growth…</p>}><AccountGrowth key={row.id} customerId={row.id} customerName={row.name} onClose={cancel} onLink={() => { setOpen(null); setView('links'); }} /></Suspense></div> : <AccountForm key={`${row.id}-${open.kind}`} row={row} kind={open.kind} data={data} onCancel={cancel} onSaved={saved} onConflict={conflict} onBusy={setBusy} onVisitLogged={(visitId, contactIds) => {
-          const contacts = row.appContacts.filter(contact => contactIds.includes(contact.id));
-          setOpen(null);
-          if (!contacts.length) return;
-          ratingOrigin.current = null;
-          setVisitPrompts(current => ({ ...current, [row.id]: { visitId, contacts, total: contacts.length } }));
-          setRatingFocus({ accountId: row.id, contactId: contacts[0].id });
-        }} /> : null}
-        {visitPrompts[row.id]?.contacts.slice(0, 1).map(contact => <div key={`${visitPrompts[row.id].visitId}-${contact.id}`}>
-          <h3 tabIndex={-1} className="break-words font-bold text-sf-strong">{row.name}</h3>
-          <p className="mt-2 break-words text-xs text-sf-muted">{accountMetaLine(row, mode)}</p>
-          <p className="mt-2 break-words font-semibold text-sf-body">{contact.name}{contact.businessRole ? ` · ${contact.businessRole}` : ''}</p>
-          <ContactSocial contact={contact} visitId={visitPrompts[row.id].visitId} prompt autoOpen
-            sequence={visitPrompts[row.id].total > 1 ? `After visit · person ${visitPrompts[row.id].total - visitPrompts[row.id].contacts.length + 1} of ${visitPrompts[row.id].total} people met` : undefined}
-            onRatingOpenChange={open => { if (open) focusRating(row.id, contact.id); }} onCancel={() => finishVisitRating(row.id, true)} onComplete={() => finishVisitRating(row.id)} busy={busy} onBusy={setBusy} onSaved={async () => { await saved(false); }} />
-        </div>)}
-      </li>)}</ul>
+      <ul aria-label="Accounts" className="space-y-3">{data.accounts.map(row => {
+        const line = accountRowLine(row, data.today);
+        return <li key={row.id} ref={element => { if (element) cards.current.set(row.id, element); else cards.current.delete(row.id); }} aria-current={labId === row.id ? 'true' : undefined} onClick={() => openLab(row.id)} className={`min-w-0 cursor-pointer rounded-xl border bg-sf-soft-0 p-4 ${labId === row.id ? 'border-sf-brand' : 'border-sf-line-soft'}`}>
+          <div className="flex items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <h3 tabIndex={-1} className="break-words font-bold text-sf-strong"><button type="button" className="min-h-11 max-w-full text-left [overflow-wrap:anywhere]">{row.name}</button></h3>
+              <p className="break-words text-xs text-sf-muted">{line.lead}{line.lead && line.visit ? ' · ' : ''}{line.visit ? <span className={line.overdue ? 'font-semibold text-sf-danger' : undefined}>{line.visit}</span> : null}</p>
+            </div>
+            {canLogVisit
+              ? <button type="button" disabled={busy} aria-label={`Log visit for ${row.name} (${row.id})`} onClick={event => { event.stopPropagation(); openLab(row.id, 'overview', 'visit'); }} className={`inline-flex shrink-0 items-center justify-center gap-2 ${primaryClass}`}><CalendarCheck aria-hidden="true" size={18} className="shrink-0" />Log visit</button>
+              : <button type="button" disabled={busy} aria-label={`Open ${row.name} (${row.id})`} onClick={event => { event.stopPropagation(); openLab(row.id); }} className={`shrink-0 ${buttonClass}`}>Open</button>}
+          </div>
+        </li>;
+      })}</ul>
       <div hidden={!!ratingFocus}>
       <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-sf-muted"><span>Showing {from}–{to} of {data.page.total}</span><div className="flex gap-2">
         {page > 1 ? <button type="button" disabled={loading || busy} className={buttonClass} onClick={() => { setPage(page - 1); setOpen(null); }}>Previous</button> : null}
@@ -653,6 +826,9 @@ export function AccountsWorkspace({ defaultMode = 'mine', initialView, initialCu
       </div>
     </> : null}
     </>}
+    </div>
+    {labPanel}
+    </div>)}
   </section></div>;
 }
 
@@ -676,7 +852,7 @@ function AccountLabSize({ row, financial, onCancel, onSaved }: {
 }
 
 function AccountForm({ row, kind, data, onCancel, onSaved, onConflict, onBusy, onVisitLogged }: {
-  row: AccountRow; kind: Exclude<FormKind, 'lab' | 'growth'>; data: AccountsResponse; onCancel: () => void;
+  row: AccountRow; kind: Exclude<FormKind, 'lab' | 'growth' | 'instruments'>; data: AccountsResponse; onCancel: () => void;
   onSaved: (keepOpen: boolean) => Promise<AccountsResponse | null>; onConflict: () => Promise<void>; onBusy: (value: boolean) => void;
   onVisitLogged: (visitId: string, contactIds: string[]) => void;
 }) {

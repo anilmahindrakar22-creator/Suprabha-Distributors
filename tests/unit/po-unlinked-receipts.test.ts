@@ -12,6 +12,16 @@ describe('unlinked receipts parser', () => {
     const value = body();
     expect(parseUnlinkedReceipts({ ...value, rows: [{ ...value.rows[0], openPo: null }] }).rows[0].openPo).toBeNull();
   });
+  it('keeps an optional trimmed reason and parses rows without one', () => {
+    const value = body();
+    const withReason = parseUnlinkedReceipts({ ...value, rows: [{ ...value.rows[0], reason: '  Several open POs fit: PO/26-27/0007  ' }] });
+    expect(withReason.rows[0].reason).toBe('Several open POs fit: PO/26-27/0007');
+    expect(parseUnlinkedReceipts(body()).rows[0]).not.toHaveProperty('reason');
+  });
+  it.each([null, 1, '   ', 'x'.repeat(501)])('rejects a non-string or out-of-range reason: %j', reason => {
+    const value = body();
+    expect(() => parseUnlinkedReceipts({ ...value, rows: [{ ...value.rows[0], reason }] })).toThrow();
+  });
   it('rejects extra row keys including money', () => {
     const value = body();
     expect(() => parseUnlinkedReceipts({ ...value, rows: [{ ...value.rows[0], amount: 100 }] })).toThrow();

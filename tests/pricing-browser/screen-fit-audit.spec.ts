@@ -1,4 +1,6 @@
 import { expect, test, type Page, type Locator } from '@playwright/test';
+import { openGrowthArea } from './growth-helpers';
+import { expandDataHealth } from './data-health-helpers';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { orderBootstrap, orderLine, orderSummary, pricingLine, pricingWorkspace, toOrderItem, toOrderResponse } from '../fixtures/api-builders';
@@ -294,7 +296,14 @@ test.describe('Screen fit audit @audit', () => {
           await expect(content.getByRole('region', { name: 'Grow', exact: true }).getByRole('article')).toHaveCount(5);
         }
         if (surface === 'accounts') {
-          // Include the lazy optional cards before taking measurements/screenshots.
+          // The management cards moved to Growth > Data health; Accounts now holds the worklist controls.
+          await expect(content.getByRole('button', { name: 'Filter', exact: true })).toBeVisible();
+          await expect(content.locator('summary').filter({ hasText: /^Data checks/ })).toHaveCount(0);
+        }
+        if (surface === 'growth') {
+          // The management cards moved here from Accounts: include them (lazy, collapsed by default) before measuring.
+          await openGrowthArea(page, 'health');
+          await expandDataHealth(page);
           await expect(content.locator('summary').filter({ hasText: /^Data checks/ }).first()).toBeVisible();
           await expect(content.getByRole('region', { name: 'Data and speed', exact: true })).toBeVisible();
         }

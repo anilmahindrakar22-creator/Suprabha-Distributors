@@ -3,10 +3,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Footprints, IndianRupee, Lock, Package, TrendingDown, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { ToneIcon, type Tone } from './ui/glance';
+import { InstrumentUpgrades } from './instrument-upgrades';
 import { actionIcons, commercialIcons } from '@/lib/glance-icons';
+import { readSavedToday, writeSavedToday } from '@/lib/today-saved';
 import { formatTodayPaise, parseToday, todayValueLabel, type Today, type TodayDecision, type TodayTarget } from '@/lib/today';
 
 export type TodayQueue = 'price' | 'stuck' | 'stock' | 'grow';
+export type InstrumentTarget = { view: 'instruments'; customerId: string } | { view: 'instrument-signals' };
 const buttons = { approve_price: 'Approve', stock_covers: 'Release', stuck_order: 'Open', diagnose: 'Start', deadline: 'Plan', overdue_action: 'Follow up', recover: 'Open Recover' };
 function appearance(row: TodayDecision): { icon: LucideIcon; tone: Tone } {
   switch (row.type) {
@@ -68,16 +71,24 @@ function TodayCard({ row, onOpen }: { row: TodayDecision; onOpen: (target: Today
   </article>;
 }
 
-export function TodayWorkspace({ onOpen, onShowAll }: { onOpen: (target: TodayTarget) => void; onShowAll: (queue: TodayQueue) => void }) {
+export function TodayWorkspace({ onOpen, onShowAll, onOpenInstruments, actorEmail, roleKey }: { onOpen: (target: TodayTarget) => void; onShowAll: (queue: TodayQueue) => void; onOpenInstruments?: (target: InstrumentTarget) => void; actorEmail?: string; roleKey?: string }) {
   const [data, setData] = useState<Today | null>(null);
   const [failed, setFailed] = useState(false);
+  const [savedAt, setSavedAt] = useState<string | null>(null);
+  const [savedFailed, setSavedFailed] = useState(false);
   const retry = useRef<() => void>(() => undefined);
   useEffect(() => {
     let active = true, running = false, lastLoad: number | null = null;
     const controller = new AbortController();
+    let showingSaved = false;
+    if (actorEmail && roleKey) {
+      const copy = readSavedToday(localStorage, actorEmail, roleKey);
+      if (copy) { showingSaved = true; setData(copy.today); setSavedAt(copy.savedAt); }
+    }
     async function refresh(force = false) {
       if (!active || running || (!force && lastLoad !== null && Date.now() - lastLoad < 60_000)) return;
       running = true; lastLoad = Date.now();
+      if (showingSaved && active) setSavedFailed(false);
       try {
         const response = await fetch('/api/today', { cache: 'no-store', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]) });
         if (!response.ok) throw new Error('Today could not load');
@@ -91,20 +102,26 @@ export function TodayWorkspace({ onOpen, onShowAll }: { onOpen: (target: TodayTa
           if (!wallet || typeof wallet !== 'object' || !('coverage' in wallet) || !wallet.coverage || typeof wallet.coverage !== 'object' || !('certified' in wallet.coverage) || typeof wallet.coverage.certified !== 'boolean') throw new Error('Invalid coverage');
           parsed.coverageCertified = wallet.coverage.certified;
         }
-        if (active) { setData(parsed); setFailed(false); }
-      } catch { if (active) setFailed(true); }
+        if (active) {
+          showingSaved = false; setData(parsed); setFailed(false); setSavedAt(null); setSavedFailed(false);
+          if (actorEmail && roleKey) writeSavedToday(localStorage, actorEmail, roleKey, parsed);
+        }
+      } catch { if (active) { if (showingSaved) setSavedFailed(true); else setFailed(true); } }
       finally { running = false; }
     }
     retry.current = () => { void refresh(true); };
     const wake = () => { if (document.visibilityState === 'visible') void refresh(); };
     void refresh();
+    const shown = (event: Event) => { if ((event as CustomEvent<{ surface?: string }>).detail?.surface === 'today') void refresh(); };
     document.addEventListener('visibilitychange', wake);
-    return () => { active = false; controller.abort(); document.removeEventListener('visibilitychange', wake); };
-  }, []);
+    window.addEventListener('stockflow-section-shown', shown);
+    return () => { active = false; controller.abort(); document.removeEventListener('visibilitychange', wake); window.removeEventListener('stockflow-section-shown', shown); };
+  }, [actorEmail, roleKey]);
   if (failed) return <div role="alert" className="flex items-center gap-3 p-4 text-sm text-sf-muted">Today could not load <button type="button" className="min-h-11 rounded-xl border border-sf-line px-4 font-semibold text-sf-ink" onClick={() => retry.current()}>Retry</button></div>;
   return <div className="h-full overflow-y-auto">
     <div className="mx-auto max-w-7xl space-y-3 p-4 sm:p-6">
       <h1 className="text-2xl font-bold text-sf-ink">Today</h1>
+      {savedAt ? <p role="status" className="text-xs text-sf-muted">Saved · updated {new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(savedAt))} · {savedFailed ? <>could not refresh <button type="button" className="min-h-11 px-2 font-semibold text-sf-ink underline" onClick={() => retry.current()}>Retry</button></> : 'refreshing…'}</p> : null}
       {!data ? <p className="text-sm text-sf-muted">Loading Today…</p> : <div className="grid min-w-0 gap-4 lg:grid-cols-2">
         {(['unblock', 'grow'] as const).map(key => {
           const lane = data[key], isGrow = key === 'grow';
@@ -117,6 +134,7 @@ export function TodayWorkspace({ onOpen, onShowAll }: { onOpen: (target: TodayTa
             {isGrow && data.recover?.certified === false && <p className="text-xs text-sf-muted">Recover signals need 9 certified months</p>}
           </section>;
         })}
+        {onOpenInstruments && <InstrumentUpgrades roleKey={roleKey} onOpenLab={customerId => onOpenInstruments({ view: 'instruments', customerId })} onOpenSignals={() => onOpenInstruments({ view: 'instrument-signals' })} />}
       </div>}
     </div>
   </div>;

@@ -4,7 +4,7 @@ import type { VisitReason } from '@/lib/my-actions-types';
 
 export type VisitReasonPickerValue = { category: VisitReason['category'] | ''; source: 'lab_said' | 'our_view' | '' };
 export const emptyVisitReason: VisitReasonPickerValue = { category: '', source: '' };
-const reasonChips: Array<[VisitReason['category'], string]> = [['price','Price'],['portfolio','Missing products'],['instrument','Instrument'],['service','Service'],['relationship','Relationship'],['credit','Credit'],['availability','Stock availability'],['competitor_lock_in','Competitor locked in'],['contract_tender','Tender or contract'],['none','Nothing — buying well'],['unknown','Not sure']];
+const reasonChips: Array<[VisitReason['category'], string]> = [['price','Price'],['portfolio','Missing products'],['instrument','Instrument'],['service','Service'],['relationship','Relationship'],['credit','Credit'],['availability','Stock availability'],['contract_tender','Tender or contract'],['none','Nothing — buying well'],['unknown','Not sure']];
 export function visitReasonMissingSource(value: VisitReasonPickerValue): boolean { return !!value.category && value.category !== 'none' && !value.source; }
 export function visitReasonPayload(value: VisitReasonPickerValue): VisitReason | undefined { return value.category ? { category: value.category, source: value.category === 'none' ? null : value.source || null } : undefined; }
 

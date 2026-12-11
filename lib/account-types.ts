@@ -59,7 +59,7 @@ export type AccountsResponse = {
   page: { page: number; pageSize: number; total: number };
   owners: { email: string; name: string | null }[];
   territories: { id: string; name: string }[];
-  canAssign: boolean; canSeeMyActions?: boolean; canSeeProspects?: boolean; canEraseContacts: boolean; canSeePowerMap: boolean; actorEmail: string; today: string;
+  canAssign: boolean; canSeeMyActions?: boolean; canSeeProspects?: boolean; canSeeInstruments?: boolean; canEraseContacts: boolean; canSeePowerMap: boolean; actorEmail: string; today: string;
 };
 export type AccountsGatewayResponse = Omit<AccountsResponse, 'canAssign' | 'canEraseContacts' | 'actorEmail'>;
 
@@ -129,7 +129,7 @@ export type AccountCommand =
 export const accountUuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const coordinatePattern = /^-?[0-9]{1,3}(\.[0-9]{1,6})?$/;
 const outcomes: VisitOutcome[] = ['met', 'not_available', 'order_taken', 'issue_raised', 'other'];
-const visitReasonCategories = ['price', 'portfolio', 'instrument', 'service', 'relationship', 'credit', 'availability', 'competitor_lock_in', 'contract_tender', 'unknown', 'none'] as const;
+const visitReasonCategories = ['price', 'portfolio', 'instrument', 'service', 'relationship', 'credit', 'availability', 'contract_tender', 'unknown', 'none'] as const;
 function validVisitReason(value: unknown): value is VisitReason {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const reason = value as Record<string, unknown>;

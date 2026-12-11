@@ -24,6 +24,7 @@ async function fixture(page: Page, failure?: 'network' | 'malformed' | 'conflict
     await route.fulfill({ json: { accounts, page: { page: 1, pageSize: 50, total: accounts.length }, owners: [], territories: [], canAssign: false, canEraseContacts: false, canSeePowerMap: false, actorEmail: 'sales@example.test', today: '2026-10-15', classPolicy: { aMinPaise: '20000000', bMinPaise: '7500000' } } });
   });
   await page.goto('/?view=accounts');
+  await page.getByRole('button', { name: 'More account views', exact: true }).click();
   await page.getByRole('button', { name: 'Add customer', exact: true }).click();
   const form = page.getByRole('form', { name: 'Add customer for visits' });
   await expect(form.getByLabel('Customer name')).toBeFocused();
@@ -37,6 +38,7 @@ test('Sales adds a customer without a ledger and logs the visit on the same reco
   await expect(form.locator('input')).toHaveCount(3);
   await expect(page.getByRole('button', { name: 'Link to Tally', exact: true })).toHaveCount(0);
   await form.getByRole('button', { name: 'Save customer', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'New visit lab details', exact: true })).toBeFocused();
   await expect(page.getByText('Not yet linked to Tally · visits available')).toBeVisible();
   await expect(page.getByText('Customer saved. Log the visit below.')).toBeVisible();
   await page.getByRole('form', { name: 'Log visit', exact: true }).getByRole('button', { name: 'Save', exact: true }).click();
@@ -63,6 +65,6 @@ test('duplicate rejection keeps the form editable and never pretends to save', a
   await expect(form.getByLabel('Customer name')).toBeEnabled();
   await expect(form.getByRole('button', { name: 'Cancel', exact: true })).toBeEnabled();
   await form.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Add customer', exact: true })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'More account views', exact: true })).toBeFocused();
   expect(posts).toHaveLength(1);
 });
