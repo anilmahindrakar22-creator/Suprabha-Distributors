@@ -146,11 +146,11 @@ describe('read-only pricing release preflight', () => {
     expect(apply).toBeGreaterThan(runner.indexOf("Write-Output 'PASS: PO auto-link (po_auto_link.sql) and patched PO receipt readers'"));
     expect(runner.indexOf("(Join-Path $repository 'supabase/tests/instrument_watch.sql')")).toBeGreaterThan(apply);
   });
-  it('registers PO auto-link after letterhead ids as not deployed', () => {
+  it('registers pending PO auto-link after the live deferred commands hotfix', () => {
     const result = pricingReleasePreflight(current, source);
     const name = '20270222090000_po_auto_link.sql';
     expect(result.pending.at(-7)).toBe(name);
-    expect(result.pending.at(-9)).toBe('20270221130000_letterhead_ids.sql');
+    expect(releaseOrder(result).at(-8)).toBe('20270221140000_economics_deferred_commands.sql');
     expect(result.sqlTests.slice(-9)).toEqual(['supabase/tests/po_auto_link.sql', 'supabase/tests/instrument_watch.sql', 'supabase/tests/week_visits.sql', 'supabase/tests/economic_coverage_period.sql', 'supabase/tests/economic_item_class.sql', 'supabase/tests/lab_size_segments.sql', 'supabase/tests/growth_account_last_bought.sql', 'supabase/tests/po_auto_link_concurrency.sql', 'supabase/tests/role_money_sweep.sql']);
     expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
     const runner = readFileSync(new URL('../pricing-migration-local.ps1', import.meta.url), 'utf8');
@@ -160,7 +160,7 @@ describe('read-only pricing release preflight', () => {
   it('registers deferred commands, their replay and a single-transaction cron command', () => {
     const result = pricingReleasePreflight(current, source);
     const name = '20270221140000_economics_deferred_commands.sql';
-    expect(result.pending.at(-8)).toBe(name);
+    expect(result.deployed.find((entry) => entry.localFile === name)?.remoteVersion).toBe('20261212144526');
     expect(result.sqlTests.at(-10)).toBe('supabase/tests/economics_deferred_commands.sql');
     const migration = source.get(name)!;
     expect(migration.trim()).toMatch(/^begin;[\s\S]*commit;$/);
@@ -181,10 +181,10 @@ describe('read-only pricing release preflight', () => {
   it('registers letterhead ids after clear test orders', () => {
     const result = pricingReleasePreflight(current, source);
     const name = '20270221130000_letterhead_ids.sql';
-    expect(result.pending.at(-9)).toBe(name);
-    expect(result.pending.at(-10)).toBe('20270221120000_clear_test_orders.sql');
+    expect(result.deployed.find((entry) => entry.localFile === name)?.remoteVersion).toBe('20261210070638');
+    expect(releaseOrder(result).at(-10)).toBe('20270221120000_clear_test_orders.sql');
     expect(result.sqlTests.slice(-12)).toEqual(['supabase/tests/clear_test_orders.sql', 'supabase/tests/letterhead_ids.sql', 'supabase/tests/economics_deferred_commands.sql', 'supabase/tests/po_auto_link.sql', 'supabase/tests/instrument_watch.sql', 'supabase/tests/week_visits.sql', 'supabase/tests/economic_coverage_period.sql', 'supabase/tests/economic_item_class.sql', 'supabase/tests/lab_size_segments.sql', 'supabase/tests/growth_account_last_bought.sql', 'supabase/tests/po_auto_link_concurrency.sql', 'supabase/tests/role_money_sweep.sql']);
-    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
+    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('exact_normalized_match');
     const sql = source.get(name)!;
     expect(sql.trim()).toMatch(/^begin;[\s\S]*commit;\s*notify pgrst, 'reload schema';$/);
     expect(sql.toLowerCase()).not.toContain('create or replace function public.stockflow_letterhead_gateway');
@@ -199,9 +199,9 @@ describe('read-only pricing release preflight', () => {
   it('registers clear test orders after usage events', () => {
     const result = pricingReleasePreflight(current, source);
     const name = '20270221120000_clear_test_orders.sql';
-    expect(result.pending.at(-10)).toBe(name);
-    expect(result.pending.at(-11)).toBe('20270221110000_usage_events.sql');
-    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
+    expect(result.deployed.find((entry) => entry.localFile === name)?.remoteVersion).toBe('20261210070632');
+    expect(releaseOrder(result).at(-11)).toBe('20270221110000_usage_events.sql');
+    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('exact_normalized_match');
     const sql = source.get(name)!;
     expect(sql.trim()).toMatch(/^begin;[\s\S]*commit;$/);
     expect(sql.toLowerCase()).not.toContain('alter ');
@@ -218,9 +218,9 @@ describe('read-only pricing release preflight', () => {
   it('registers usage events after go-live daily', () => {
     const result = pricingReleasePreflight(current, source);
     const name = '20270221110000_usage_events.sql';
-    expect(result.pending.at(-11)).toBe(name);
+    expect(result.deployed.find((entry) => entry.localFile === name)?.remoteVersion).toBe('20261210070623');
     expect(releaseOrder(result).at(-12)).toBe('20270221100000_go_live_daily.sql');
-    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('not_deployed');
+    expect(current.migrations.find((entry: { localFile: string }) => entry.localFile === name)?.status).toBe('exact_normalized_match');
     const sql = source.get(name)!;
     expect(sql.trim()).toMatch(/^begin;[\s\S]*commit;$/);
     expect(sql).not.toContain('alter function');
@@ -1481,7 +1481,7 @@ it('registers billed-below after margin with guarded read-only dispatch', () => 
     expect(fixture).toContain('PASS economic prune schedule (pg_cron absent; schedule not asserted)');
     expect(fixture.trimEnd()).toMatch(/rollback;$/);
   });
-  it('records all 268 live migrations and the three pending migrations', () => {
+  it('records all 272 live migrations and the seven pending January migrations', () => {
     const result = pricingReleasePreflight(current, source);
     expect(result.deployed.find(entry => entry.localFile === '20261130200000_economic_prune_schedule.sql')?.remoteVersion).toBe('20261120074510');
     expect(result.deployed.find(entry => entry.localFile === '20261130190000_brand_group_inherit.sql')?.remoteVersion).toBe('20261120074504');
@@ -1531,16 +1531,15 @@ it('registers billed-below after margin with guarded read-only dispatch', () => 
     const exceptionDate = source.get('20261130100000_coverage_exception_date.sql')!;
     expect(exceptionDate.match(/Unexpected sales coverage exception-date definition/g)).toHaveLength(2);
     expect(exceptionDate).toContain("replace(definition,needle,'e.evidence_sales_date')");
-    expect(result.deployed).toHaveLength(268);
-    expect(result.deployed.at(-1)?.remoteVersion).toBe('20261203072644');
+    expect(result.deployed).toHaveLength(272);
+    expect(result.deployed.at(-1)?.remoteVersion).toBe('20261212144526');
     expect(result.pending).toEqual([
-      '20270221110000_usage_events.sql',
-      '20270221120000_clear_test_orders.sql','20270221130000_letterhead_ids.sql','20270221140000_economics_deferred_commands.sql','20270222090000_po_auto_link.sql','20270223090000_instrument_watch.sql','20270223100000_week_visits.sql','20270224090000_economic_coverage_period.sql','20270224100000_economic_item_class.sql','20270225090000_lab_size_segments.sql','20270226090000_growth_account_last_bought.sql',
+      '20270222090000_po_auto_link.sql','20270223090000_instrument_watch.sql','20270223100000_week_visits.sql','20270224090000_economic_coverage_period.sql','20270224100000_economic_item_class.sql','20270225090000_lab_size_segments.sql','20270226090000_growth_account_last_bought.sql',
     ]);
-    expect(current.liveCheck.matchedMigrationHashes).toBe(268);
-    expect(current.liveCheck.remoteMigrationCount).toBe(268);
-    expect(current.liveCheck.latestRemoteVersion).toBe('20261203072644');
-    expect(current.liveCheck.checkedAt).toBe('2026-12-03');
+    expect(current.liveCheck.matchedMigrationHashes).toBe(272);
+    expect(current.liveCheck.remoteMigrationCount).toBe(272);
+    expect(current.liveCheck.latestRemoteVersion).toBe('20261212144526');
+    expect(current.liveCheck.checkedAt).toBe('2026-12-13');
     expect(result.releaseReady).toBe(false);
   });
   it('registers the isolated company GP model and its guarded gateway read', () => {

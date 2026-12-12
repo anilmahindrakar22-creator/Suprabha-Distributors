@@ -1,9 +1,9 @@
 {
     "projectId":  "aormuidjbdqruglmyseh",
-    "checkedAt":  "2026-12-03",
+    "checkedAt":  "2026-12-13",
     "purpose":  "Read-only release evidence; NOT an executable migration plan or authority to repair history.",
     "normalization":  "Remove CR characters and trim surrounding whitespace only; SHA-256 over UTF-8.",
-    "localGitHead":  "02baf17d5c5fa59b4e2733a00565da4558ffe660",
+    "localGitHead":  "56db5e1bdb8caff18305061815fac5597dea2317",
     "remoteOnly":  [
                        {
                            "localFile":  "20260829054025_create_stockflow_private_snapshots.sql",
@@ -1918,30 +1918,30 @@
 {
     "localFile": "20270221110000_usage_events.sql",
     "localSha256": "6131345f78296c0bdbc41b7f3afcc12d73bd3fd1364ba4a2ce32d9173f1b6030",
-    "remoteVersion": null,
-    "remoteSha256": null,
-    "status": "not_deployed"
+    "remoteVersion": "20261210070623",
+    "remoteSha256": "6131345f78296c0bdbc41b7f3afcc12d73bd3fd1364ba4a2ce32d9173f1b6030",
+    "status": "exact_normalized_match"
 },
 {
     "localFile": "20270221120000_clear_test_orders.sql",
     "localSha256": "b6b5e42a30ec4e34743a51f0421b641b134833faa3bd567331fa2fb63ca633bf",
-    "remoteVersion": null,
-    "remoteSha256": null,
-    "status": "not_deployed"
+    "remoteVersion": "20261210070632",
+    "remoteSha256": "b6b5e42a30ec4e34743a51f0421b641b134833faa3bd567331fa2fb63ca633bf",
+    "status": "exact_normalized_match"
 },
 {
     "localFile": "20270221130000_letterhead_ids.sql",
     "localSha256": "f129650826ffc7a22d5631f92011f3f2d8cab256d47a6f07cadffc296359c87b",
-    "remoteVersion": null,
-    "remoteSha256": null,
-    "status": "not_deployed"
+    "remoteVersion": "20261210070638",
+    "remoteSha256": "f129650826ffc7a22d5631f92011f3f2d8cab256d47a6f07cadffc296359c87b",
+    "status": "exact_normalized_match"
 },
 {
     "localFile": "20270221140000_economics_deferred_commands.sql",
     "localSha256": "63aada1e59d9df2abb1b3dc0093bb25ab8cdb632387653a185eac1217c31dbe9",
-    "remoteVersion": null,
-    "remoteSha256": null,
-    "status": "not_deployed"
+    "remoteVersion": "20261212144526",
+    "remoteSha256": "63aada1e59d9df2abb1b3dc0093bb25ab8cdb632387653a185eac1217c31dbe9",
+    "status": "exact_normalized_match"
 },
 {
     "localFile": "20270222090000_po_auto_link.sql",
@@ -1995,9 +1995,9 @@
                    ],
     "liveCheck":  {
                       "method":  "Read-only full migration version/hash comparison; normalized SQL removes CR and trims ASCII whitespace",
-                      "remoteMigrationCount":  268,
-                      "matchedMigrationHashes":  268,
-                      "latestRemoteVersion":  "20261203072644",
-                      "checkedAt":  "2026-12-03"
+                      "remoteMigrationCount":  272,
+                      "matchedMigrationHashes":  272,
+                      "latestRemoteVersion":  "20261212144526",
+                      "checkedAt":  "2026-12-13"
                   }
 }
