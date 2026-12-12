@@ -18,11 +18,11 @@ function windowLabel(window: SalesCoverage['window']) {
   return `${from.getUTCFullYear() === to.getUTCFullYear() ? shortMonth.format(from) : monthYear.format(from)}–${monthYear.format(to)}`;
 }
 
-export function SalesCoverageCard({ roles }: { roles: unknown }) {
-  return hasAnyStockFlowRole(roles, ['administrator', 'management', 'accounts']) ? <LoadedSalesCoverageCard /> : null;
+export function SalesCoverageCard({ roles, compact = false }: { roles: unknown; compact?: boolean }) {
+  return hasAnyStockFlowRole(roles, ['administrator', 'management', 'accounts']) ? <LoadedSalesCoverageCard compact={compact} /> : null;
 }
 
-function LoadedSalesCoverageCard() {
+function LoadedSalesCoverageCard({ compact }: { compact: boolean }) {
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<{ loading: boolean; coverage: SalesCoverage | null; error: boolean }>({ loading: true, coverage: null, error: false });
   useEffect(() => {
@@ -38,6 +38,22 @@ function LoadedSalesCoverageCard() {
     setState({ loading: true, coverage: null, error: false });
     setAttempt(value => value + 1);
   }
+  if (compact) {
+    const coverage = state.coverage;
+    const warning = state.error || (coverage && (!coverage.complete || coverage.rebuild.state === 'paused' || coverage.months.some(row => row.state !== 'matches')));
+    const label = state.loading ? 'Loading sales coverage…' : !coverage ? 'Sales coverage unavailable' : coverage.rebuild.state === 'paused' ? 'Paused economics' : !coverage.complete ? 'Incomplete sales coverage' : coverage.months.some(row => row.state !== 'matches') ? 'Mismatch with Tally' : `Sales match Tally ${windowLabel(coverage.window)}`;
+    return <section aria-label="Sales coverage" className={`relative min-w-0 text-xs ${warning ? 'text-sf-warning' : 'text-sf-muted'}`}>
+      <details><summary title={label} className="min-h-11 cursor-pointer py-3 lg:min-h-8 lg:py-2">{label}</summary>
+      <div className="fixed inset-x-3 top-24 z-20 max-h-[70dvh] overflow-y-auto border border-sf-line bg-white p-3 shadow-sm [overflow-wrap:anywhere] lg:absolute lg:inset-x-auto lg:right-0 lg:top-full lg:w-[330px]">
+        <button type="button" aria-label="Refresh sales coverage" disabled={state.loading} onClick={refresh} className="min-h-11 border border-sf-line px-3 lg:min-h-8">{state.error ? 'Retry' : 'Refresh'}</button>
+        {coverage ? <SalesCoverageContents coverage={coverage} showPause={false} /> : <output>{label}</output>}
+      </div>
+    </details>
+      {coverage && !coverage.complete ? <p>{windowLabel(coverage.window)} · incomplete · {coverage.blockingCount} blocking {coverage.blockingCount === 1 ? 'item' : 'items'}</p> : null}
+      {coverage && label !== 'Mismatch with Tally' && coverage.months.some(row => row.state !== 'matches') ? <p>Mismatch with Tally</p> : null}
+      {coverage?.rebuild.state === 'paused' ? <output title={coverage.rebuild.reason ?? undefined} className="block text-sf-warning">Economics results paused since {timestamp(coverage.rebuild.since!)}. Figures shown are from before the pause.</output> : null}
+    </section>;
+  }
   return <section aria-label="Sales coverage" className="min-w-0 rounded-xl border border-sf-line-soft bg-white p-4 text-sm [overflow-wrap:anywhere]">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="font-extrabold">Sales coverage</h2>
@@ -47,7 +63,7 @@ function LoadedSalesCoverageCard() {
   </section>;
 }
 
-export function SalesCoverageContents({ coverage }: { coverage: SalesCoverage }) {
+export function SalesCoverageContents({ coverage, showPause = true }: { coverage: SalesCoverage; showPause?: boolean }) {
   const neverCovered = !coverage.complete && coverage.coveredFrom === null && coverage.coveredTo === null && coverage.importedAt === null;
   return <div className="mt-2 space-y-3">
     <p className="text-sf-muted">{neverCovered ? 'No complete sales window yet' : coverage.complete ? `${windowLabel(coverage.window)} · complete · as of ${timestamp(coverage.importedAt!)}` : `${windowLabel(coverage.window)} · incomplete · ${coverage.blockingCount} blocking ${coverage.blockingCount === 1 ? 'item' : 'items'}`}</p>
@@ -55,7 +71,7 @@ export function SalesCoverageContents({ coverage }: { coverage: SalesCoverage })
       <summary className="cursor-pointer font-semibold">Blocking items ({coverage.blockingCount})</summary>
       <ul className="mt-2 space-y-2">{coverage.blockingItems.slice(0, 20).map((item, index) => <li key={`${item.sourceId}:${index}`}>{item.reason} · {timestamp(item.recordedAt)} · {item.sourceId}</li>)}</ul>
     </details> : null}
-    {coverage.rebuild.state === 'paused' ? <output title={coverage.rebuild.reason ?? undefined} className="block text-sf-warning">Economics results paused since {timestamp(coverage.rebuild.since!)}. Figures shown are from before the pause.</output> : null}
+    {showPause && coverage.rebuild.state === 'paused' ? <output title={coverage.rebuild.reason ?? undefined} className="block text-sf-warning">Economics results paused since {timestamp(coverage.rebuild.since!)}. Figures shown are from before the pause.</output> : null}
     <dl className="space-y-3">{coverage.months.map(row => <div key={row.month} className="min-w-0 sm:flex sm:gap-4">
       <dt className="font-semibold sm:w-20 sm:shrink-0">{monthYear.format(new Date(`${row.month}-01T00:00:00Z`))}</dt>
       <dd className={row.state === 'matches' ? 'text-sf-success' : row.state === 'differs' ? 'text-sf-warning' : 'text-sf-muted'}>

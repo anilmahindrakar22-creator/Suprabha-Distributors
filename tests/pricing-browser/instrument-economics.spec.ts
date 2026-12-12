@@ -8,9 +8,9 @@ test('placement locks the instrument model and shows its previous customer', asy
     { id: 'rr-installation', name: 'RR analyzer', serialNumber: 'rr 1', customerName: 'Lab B', instrumentId: 'rr-instrument', modelId: 'rr-model', movedFrom: 'Lab A' },
     { id: 'new-installation', name: 'New analyzer', serialNumber: 'NEW-1', customerName: 'Lab B', modelId: null },
   ] }));
-  await expect(page.getByText('Instrument SN rr 1 · placed here since 1 Jan 2025 · previously at Lab A', { exact: true })).toBeVisible();
-  await openAdvanced(page);
-  await page.getByLabel('Action', { exact: true }).selectOption('create_target');
+  await expect(page.getByRole('region', { name: 'Selected target details' })).toContainText('Instrument SN rr 1 · previously at Lab A');
+  await openInstrumentPanel(page);
+  await selectInstrumentAction(page, 'create_target');
   const installation = page.getByLabel('Installation', { exact: true });
   const model = page.getByLabel('Model ID', { exact: true });
   await expect(installation.locator('option[value="rr-installation"]')).toHaveText('RR analyzer · rr 1 · Lab B · moved from Lab A');
@@ -41,12 +41,12 @@ test('instrument sale date drives lifetime labels and simple group and item mapp
     return route.fulfill({ status: 409, json: { error: 'Test keeps the form available for date review' } });
   });
   await page.goto('/?view=instrument-economics');
+  await openRow(page);
   await expect(page.getByText('Reagent GP since 23 Jul 2026', { exact: true }).locator('..')).toContainText('on ₹0.00 sales · 0 invoice lines');
-  await page.getByRole('navigation', { name: 'Economics sections' }).getByRole('button', { name: 'Set up', exact: true }).click();
-  await page.getByText('Advanced (corrections)', { exact: true }).click();
+  await openRow(page);
   await page.getByText('Add a Tally item group', { exact: true }).click();
   const groupForm = page.getByRole('form', { name: 'Add group for an instrument' });
-  await groupForm.getByLabel('Instrument placement', { exact: true }).selectOption(sold.id);
+  await expect(groupForm.getByLabel('Instrument placement', { exact: true })).toHaveValue(sold.id);
   await groupForm.getByLabel('Tally item group', { exact: true }).selectOption('sale-date-group');
   await expect(groupForm.getByLabel('Counts from', { exact: true })).toHaveValue('2026-07-23');
   await groupForm.getByRole('button', { name: 'Add 2 items from Sale date group', exact: true }).click();
@@ -54,7 +54,7 @@ test('instrument sale date drives lifetime labels and simple group and item mapp
   expect(posts[0]).toMatchObject({ action: 'set_mappings', payload: { group: { groupId: 'sale-date-group', effectiveFrom: '2026-07-23' } } });
   await page.getByText('Add a single item', { exact: true }).click();
   const itemForm = page.locator('form').filter({ has: page.getByRole('region', { name: 'Product mapping identity' }) });
-  await itemForm.getByLabel('Instrument placement', { exact: true }).selectOption(sold.id);
+  await expect(itemForm.getByText(sold.name, { exact: false }).first()).toBeVisible();
   await itemForm.getByLabel('Individual reagent item', { exact: true }).selectOption('product-guid-one');
   await expect(itemForm).toContainText('Include in instrument sales and GP · from 2026-07-23');
   await itemForm.getByRole('button', { name: 'Add item', exact: true }).click();
@@ -78,8 +78,8 @@ test('existing instrument registration searches invoices safely and keeps instal
     return route.fulfill({ status: 409, json: { error: 'Instrument invoice changed; refresh before registration' } });
   });
   await page.goto('/?view=instrument-economics');
-  await openAdvanced(page);
-  await page.getByLabel('Action', { exact: true }).selectOption('register_historical_instrument');
+  await openInstrumentPanel(page);
+  // Installed earlier opens the existing registration form directly.
   await page.getByRole('combobox', { name: 'Instrument selling line', exact: true }).fill('HIST-SERIAL');
   await expect(page.getByRole('option', { name: /Bulk analyzer/ })).toHaveCount(0);
   await page.getByRole('option', { name: /Historical analyzer.*HIST-SERIAL/ }).click();
@@ -100,7 +100,7 @@ test('existing instrument registration searches invoices safely and keeps instal
   await page.getByLabel('Confirmed installation date').fill('2026-07-30');
   await page.getByLabel('Installation verification evidence').fill('Management confirmed historical installation and serial');
   await expect(page.getByText('Invoice date: 2026-07-23.', { exact: false })).toBeVisible();
-  await page.getByRole('button', { name: 'Register existing instrument', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm installed instrument', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Instrument invoice changed');
   expect(posts).toHaveLength(1);
   expect(posts[0]).toMatchObject({ action: 'register_historical_instrument', payload: { sourceLineId: 'historical-sale', expectedSourceRevision: '7', customerId: 'customer-1', installedOn: '2026-07-30', serialNumber: 'HIST-SERIAL' } });
@@ -132,6 +132,7 @@ const economicsData = (overrides: Record<string, unknown> = {}) => ({
 test('payback timeline shows forecast against limits', async ({ page }) => {
   const forecastTarget = { ...target, forecastMonths: 14, forecastReview: { status: 'within_limit', policyId: 'policy-1', reviewMonths: 36, exceptionMonths: 48 } };
   await mockWorkspace(page, economicsData({ targets: [forecastTarget] }));
+  await openInstrumentPanel(page, 'Reports');
   const timeline = page.locator('[data-payback-timeline]');
   await expect(timeline).toBeVisible();
   await expect(timeline).toHaveAttribute('data-payback-status', 'within_limit');
@@ -144,10 +145,12 @@ test('payback timeline shows forecast against limits', async ({ page }) => {
 test('payback timeline reflects review and clamps long forecasts', async ({ page }) => {
   const reviewTarget = { ...target, forecastMonths: 40, forecastReview: { status: 'review_required', policyId: 'policy-1', reviewMonths: 36, exceptionMonths: 48 } };
   await mockWorkspace(page, economicsData({ targets: [reviewTarget] }));
+  await openInstrumentPanel(page, 'Reports');
   await expect(page.locator('[data-payback-timeline]')).toHaveAttribute('data-payback-status', 'review_required');
   await expect(page.locator('[data-payback-timeline]')).toContainText('needs review');
   const clampedTarget = { ...reviewTarget, forecastMonths: 150, forecastReview: { ...reviewTarget.forecastReview, status: 'limit_exceeded' as const } };
   await mockWorkspace(page, economicsData({ targets: [clampedTarget] }));
+  await openInstrumentPanel(page, 'Reports');
   await expect(page.locator('[data-payback-clamped]')).toBeVisible();
   await expect(page.locator('[data-payback-timeline]')).toContainText('150');
 });
@@ -155,13 +158,17 @@ test('payback timeline reflects review and clamps long forecasts', async ({ page
 test('payback timeline handles missing, blocked, recovered and proposed instruments', async ({ page }) => {
   const base = { ...target, forecastReview: { status: 'within_limit' as const, policyId: 'policy-1', reviewMonths: 36, exceptionMonths: 48 } };
   await mockWorkspace(page, economicsData({ targets: [{ ...base, forecastReview: { ...base.forecastReview, status: 'non_positive_gp' as const } }] }));
+  await openInstrumentPanel(page, 'Reports');
   await expect(page.getByText('Not paying back: verified reagent GP is zero or negative.', { exact: true })).toBeVisible();
   await expect(page.locator('[data-payback-timeline]')).toHaveCount(0);
   await mockWorkspace(page, economicsData({ targets: [{ ...base, outstandingPaise: '0' }] }));
+  await openInstrumentPanel(page, 'Reports');
   await expect(page.locator('[data-payback-timeline]')).toHaveCount(0);
   await mockWorkspace(page, economicsData({ targets: [{ ...base, approval: 'proposed', forecastMonths: 14 }] }));
+  await openInstrumentPanel(page, 'Reports');
   await expect(page.locator('[data-payback-timeline]')).toHaveCount(0);
   await mockWorkspace(page, economicsData({ targets: [{ ...base, forecastMonths: null }] }));
+  await openInstrumentPanel(page, 'Reports');
   await expect(page.getByText('Payback date needs 3 months of complete data.', { exact: true })).toBeVisible();
 });
 
@@ -169,13 +176,67 @@ test('payback timeline fits a 375 pixel screen', async ({ page }) => {
   const forecastTarget = { ...target, forecastMonths: 14, forecastReview: { status: 'within_limit' as const, policyId: 'policy-1', reviewMonths: 36, exceptionMonths: 48 } };
   await mockWorkspace(page, economicsData({ targets: [forecastTarget] }));
   await page.setViewportSize({ width: 375, height: 812 });
+  await openInstrumentPanel(page, 'Reports');
   await expect(page.locator('[data-payback-timeline]')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= 375)).toBe(true);
 });
 
-async function openAdvanced(page: Page, section: 'All actions' | 'Exceptions' | 'Reagent leakage' | 'Reports' = 'All actions') {
-  await page.getByRole('navigation', { name: 'Economics sections' }).getByRole('button', { name: 'Advanced', exact: true }).click();
-  await page.getByRole('navigation', { name: 'Advanced sections' }).getByRole('button', { name: section, exact: true }).click();
+async function openInstrumentPanel(page: Page, section: 'All actions' | 'Reports' = 'All actions') {
+  await expect(page.getByRole('button', { name: 'Add instrument', exact: true })).toBeVisible();
+  if (section === 'All actions') {
+    const more = page.locator('[data-instrument-row]').first().getByRole('button', { name: 'More', exact: true });
+    if (await more.count()) await more.click();
+    else {
+      await page.getByRole('button', { name: 'Add instrument', exact: true }).click();
+      await page.getByRole('button', { name: 'Installed earlier', exact: true }).click();
+    }
+  } else {
+    await openRow(page);
+    const panel = page.getByRole('region', { name: 'Selected target details', exact: true });
+    for (const name of ['Planning and payback', 'Evidence and history']) {
+      const summary = panel.locator(':scope > details > summary').filter({ hasText: name });
+      if (await summary.locator('..').getAttribute('open') === null) await summary.click();
+    }
+  }
+}
+async function expectUnresolvedRowControls(page: Page) {
+  const row = page.locator('[data-instrument-row]').first();
+  const panel = page.getByRole('region', { name: 'Selected target details', exact: true });
+  await expect(page.getByLabel('Action', { exact: true })).toBeDisabled();
+  await expect(panel.getByLabel('Signed amount', { exact: false })).toBeDisabled();
+  await expect(panel.getByRole('button', { name: 'Record capital or contribution', exact: true })).toBeDisabled();
+  for (const name of ['Link invoice', 'Approve']) {
+    const button = row.getByRole('button', { name, exact: true });
+    if (await button.count()) await expect(button).toBeDisabled();
+  }
+  // Disclosure navigation remains available, but every newly opened form is locked.
+  await panel.locator(':scope > details > summary').filter({ hasText: /^Reagents$/ }).click();
+  await panel.locator('summary').filter({ hasText: /^Add a Tally item group$/ }).click();
+  const groupForm = panel.getByRole('form', { name: 'Add group for an instrument' });
+  await expect(groupForm.getByRole('button', { name: 'Add items from a group', exact: true })).toBeDisabled();
+  await expect(groupForm.getByLabel('Instrument placement', { exact: true })).toBeDisabled();
+  await panel.locator('summary').filter({ hasText: /^Add a single item$/ }).click();
+  await expect(panel.getByRole('button', { name: 'Add item', exact: true })).toBeDisabled();
+  const itemForm = panel.getByRole('button', { name: 'Add item', exact: true }).locator('xpath=ancestor::form');
+  for (const control of await itemForm.locator('input:not([type="hidden"]), select, button').all()) {
+    await expect(control).toBeDisabled();
+  }
+  await row.getByRole('button', { name: 'More', exact: true }).click();
+}
+async function selectInstrumentAction(page: Page, action: string, targetId?: string) {
+  const row = targetId ? page.locator(`[data-instrument-row="${targetId}"]`) : page.locator('[data-instrument-row]').first();
+  await row.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Action', exact: true }).selectOption(action);
+}
+
+async function openRow(page: Page) {
+  const row = page.locator('[data-instrument-row]').first();
+  if (await row.getByRole('button').first().getAttribute('aria-expanded') !== 'true') await row.getByRole('button').first().click();
+  const panel = page.getByRole('region', { name: 'Selected target details', exact: true });
+  for (const name of ['Reagents', 'Sales & items']) {
+    const summary = panel.locator(':scope > details > summary').filter({ hasText: name });
+    if (await summary.locator('..').getAttribute('open') === null) await summary.click();
+  }
 }
 
 function workspaceResponse(route: Route, rawBody = economicsData()) {
@@ -203,10 +264,10 @@ async function mockWorkspace(page: Page, body = economicsData()) {
     ? route.fulfill({ json: workspaceResponse(route, body) })
     : route.fulfill({ json: { ok: true } }));
   await page.goto('/?view=instrument-economics');
-  await expect(page.getByRole('heading', { name: 'Instrument economics' })).toBeVisible();
-  await expect(page.getByText('Business date 9 Oct 2026', { exact: false })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Economics' })).toBeVisible();
+  await expect(page.getByText(/^Tally /).first()).toBeVisible();
   // Preserve the existing single-instrument fixture setup through the real detail path.
-  if (body.targets.length === 1) await page.getByRole('button', { name: 'Sales & items', exact: true }).click();
+  if (body.targets.length === 1) await openRow(page);
 }
 
 test('mismatched detail generation reloads summary and never displays its item breakdown', async ({ page }) => {
@@ -226,12 +287,12 @@ test('mismatched detail generation reloads summary and never displays its item b
     return route.fulfill({ json: workspaceResponse(route, body) });
   });
   await page.goto('/?view=instrument-economics');
-  await expect(page.getByRole('heading', { name: target.name, exact: true })).toBeVisible();
+  await expect(page.locator('[data-instrument-row]').getByText(target.name, { exact: true })).toBeVisible();
   await expect.poll(() => details).toBe(1);
   releaseFirstDetail();
   await expect.poll(() => summaries).toBe(2);
   await expect.poll(() => details).toBe(2);
-  await openAdvanced(page, 'Reports');
+  await openInstrumentPanel(page, 'Reports');
   const breakdown = page.getByRole('region', { name: 'Item sales and GP breakdown', exact: true });
   await expect(breakdown).toContainText('Verified generation reagent');
   await expect(page.getByText('MISMATCHED DETAIL REAGENT', { exact: true })).toHaveCount(0);
@@ -239,20 +300,20 @@ test('mismatched detail generation reloads summary and never displays its item b
 
 test('only administrators see the policy action', async ({ page }) => {
   await mockWorkspace(page, economicsData({ canAdministrator: false }));
-  await openAdvanced(page);
+  await openInstrumentPanel(page);
   await expect(page.getByLabel('Action', { exact: true }).locator('option[value="set_policy"]')).toHaveCount(0);
   await page.unroute('**/api/instrument-economics');
   await mockWorkspace(page, economicsData({ canAdministrator: true }));
-  await openAdvanced(page);
+  await openInstrumentPanel(page);
   await expect(page.getByLabel('Action', { exact: true }).locator('option[value="set_policy"]')).toHaveCount(1);
-  await page.getByLabel('Action', { exact: true }).selectOption('set_policy');
+  await selectInstrumentAction(page, 'set_policy');
   await expect(page.getByLabel('Management can approve up to (months)', { exact: true })).toBeVisible();
 });
 
 test('proposed reagent totals say pending approval instead of zero sales or no billed items', async ({ page }, testInfo) => {
   await mockWorkspace(page, economicsData({ targets: [{ ...target, approval: 'proposed', health: 'proposed', expectation: null, revenuePaise: '0', knownGpPaise: '0', forecastMonths: null, itemBreakdown: [] }] }));
-  await expect(page.getByText('Waiting for approval in Set up.', { exact: false })).toBeVisible();
-  await openAdvanced(page, 'Reports');
+  await expect(page.getByText('Waiting for approval', { exact: false })).toBeVisible();
+  await openInstrumentPanel(page, 'Reports');
   const breakdown = page.getByRole('region', { name: 'Item sales and GP breakdown', exact: true });
   await expect(breakdown).toContainText('Reagent sales and GP are pending approval.');
   await expect(breakdown).not.toContainText('₹0.00');
@@ -275,9 +336,9 @@ test('proposal review shows net investment and the placement-start baseline befo
     return route.fulfill({ status: 409, json: { error: 'Financial preview changed; refresh before approval' } });
   });
   await page.goto('/?view=instrument-economics');
-  // Approval is step 2 of the simple Set up flow.
-  await page.getByRole('navigation', { name: 'Economics sections' }).getByRole('button', { name: 'Set up', exact: true }).click();
-  await expect(page.getByRole('region', { name: /^Waiting for approval/ }).first()).toBeVisible();
+  // The queue opens approval under the waiting instrument.
+  await page.getByRole('button', { name: /^To approve / }).click();
+  await expect(page.getByRole('region', { name: 'Placement approval preview' })).toBeVisible();
   const proposal = page.getByRole('region', { name: 'Placement approval preview' });
   await expect(proposal.getByText('₹5,50,000.00', { exact: true })).toBeVisible();
   await expect(proposal.getByText('₹2,00,000.00', { exact: true })).toBeVisible();
@@ -308,7 +369,7 @@ test('verified placement can start actual tracking without an expected target', 
     return route.fulfill({ status: 409, json: { error: 'Actual tracking approval retained for test' } });
   });
   await page.goto('/?view=instrument-economics');
-  await openAdvanced(page);
+  await page.locator('[data-instrument-row]').first().getByRole('button', { name: 'Approve', exact: true }).click();
   const proposal = page.getByRole('region', { name: 'Placement approval preview' });
   await expect(proposal.getByText('Ready for actual tracking', { exact: true })).toBeVisible();
   await expect(proposal.getByText('Expected sales and GP are optional.', { exact: false })).toBeVisible();
@@ -330,7 +391,7 @@ test('proposal above the review band requires explicit administrator approval', 
     return route.fulfill({ status: 400, json: { error: 'Review retained for test' } });
   });
   await page.goto('/?view=instrument-economics');
-  await openAdvanced(page);
+  await page.locator('[data-instrument-row]').first().getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(page.getByText('Administrator approval required', { exact: true })).toBeVisible();
   await page.getByRole('combobox', { name: 'Decision', exact: true }).selectOption('approved');
   await page.getByLabel('Decision reason', { exact: true }).fill('Administrator reviewed the extended investment payback');
@@ -348,7 +409,7 @@ test('management above the review band needs an administrator and can still reje
     if (route.request().method() === 'GET') return route.fulfill({ json: workspaceResponse(route, economicsData({ canAdministrator: false, canApprove: true, targets: [{ ...target, approval: 'proposed', health: 'proposed', approvalPreview: { status: 'director_exception_required', capitalPaise: '40000000', instrumentBillingPaise: '0', netInvestmentPaise: '40000000', expectedMonthlyGpPaise: '1000000', expectedPaybackMonths: 40, expectationId: 'start-baseline', expectationEffectiveFrom: '2025-01-01', policyId: 'policy-1', reviewMonths: 36, exceptionMonths: 48 } }] })) });
     posts.push(route.request().postDataJSON()); return route.fulfill({ status: 400, json: { error: 'Rejection retained for test' } });
   });
-  await page.goto('/?view=instrument-economics'); await openAdvanced(page);
+  await page.goto('/?view=instrument-economics'); await page.locator('[data-instrument-row]').first().getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(page.getByText('Needs an Administrator to approve (payback over 36 months).', { exact: true })).toBeVisible();
   await expect(page.getByRole('checkbox', { name: 'Administrator approval: I confirm this payback beyond the review band' })).toHaveCount(0);
   await expect(page.locator('select[name="decision"] option[value="approved"]')).toHaveAttribute('disabled', '');
@@ -368,7 +429,7 @@ test('blocked proposal can be rejected explicitly while approval remains unavail
     return route.fulfill({ status: 400, json: { error: 'Rejection retained for test' } });
   });
   await page.goto('/?view=instrument-economics');
-  await openAdvanced(page);
+  await page.locator('[data-instrument-row]').first().getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(page.getByText('Approval payback limit exceeded', { exact: true })).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Decision', exact: true }).locator('option[value="approved"]')).toHaveAttribute('disabled', '');
   await expect(page.getByRole('checkbox')).toHaveCount(0);
@@ -384,7 +445,7 @@ test('Administrators can inspect retained non-economic documents in Reports with
   await mockWorkspace(page, economicsData({ canManage: true, sourceDocumentExclusionCount: 102, sourceDocumentExclusions: [
     { sourceId, revision: '3', date: '2026-09-12', voucherType: 'Proforma Invoice', reason: 'Accounts-approved proposal document; linked actual sales are separate.', cancelled: false },
   ] }));
-  await openAdvanced(page, 'Reports');
+  await openInstrumentPanel(page, 'Reports');
   const summary = page.locator('summary').filter({ hasText: 'Excluded documents (102)' });
   await expect(page.getByText(sourceId, { exact: true })).not.toBeVisible();
   await summary.focus();
@@ -400,9 +461,9 @@ test('reconciliation exposes missing FOC costs even when their sales value is ze
     netSalesPaise: '0', attributedSalesPaise: '0', unattributedSalesPaise: '0', excludedSalesPaise: '0',
     instrumentBillingSalesPaise: '0', verifiedCostPaise: '125050', knownGpPaise: '-125050', missingCostSalesPaise: '0', missingCostLines: 1,
   } }));
-  await openAdvanced(page, 'Reports');
-  const disclosure = page.locator('details').filter({ hasText: 'Monthly sales reconciliation' });
-  await disclosure.locator('summary').click();
+  await openInstrumentPanel(page, 'Reports');
+  const disclosure = page.locator('details').filter({ has: page.locator(':scope > summary').filter({ hasText: /^Monthly sales reconciliation/ }) });
+  await disclosure.locator(':scope > summary').click();
   await expect(disclosure.locator('div').filter({ has: page.locator('dt', { hasText: 'Lines missing cost' }) }).locator('dd')).toHaveText('1');
   await expect(disclosure.getByText('−₹1,250.50', { exact: true })).toBeVisible();
   await expect(disclosure.getByText('Verified-cost lines only; may be partial', { exact: true })).toBeVisible();
@@ -420,7 +481,7 @@ test('instrument acquisition previews Tally net cost and submits a source link i
     return route.fulfill({ status: 400, json: { error: 'Keep evidence for review' } });
   });
   await page.goto('/?view=instrument-economics');
-  await openAdvanced(page);
+  await selectInstrumentAction(page, 'create_target');
   await page.getByLabel('Capital source', { exact: true }).selectOption('tally');
   await page.getByLabel('Tally acquisition purchase', { exact: true }).click();
   await page.getByRole('option', { name: /PUR-INSTRUMENT-9/ }).click();
@@ -445,11 +506,11 @@ test('instrument acquisition previews Tally net cost and submits a source link i
 
 test('changed Tally acquisition remains visible with an explicit review warning', async ({ page }) => {
   await mockWorkspace(page, economicsData({ targets: [{ ...target, capitalSource: 'tally_purchase', capitalEvidenceCurrent: false, health: 'data_incomplete', forecastMonths: null }], acquisitionReviews: [{ id: 'review-1', target_id: target.id, revision: 1, previous_amount_paise: '55000000', amount_paise: '57000000', actor: 'manager@example.com', reason: 'Serial verified against revised invoice', recorded_at: '2026-10-08T10:00:00Z' }] }));
-  await openAdvanced(page, 'Reports');
+  await openInstrumentPanel(page, 'Reports');
+  await page.getByRole('region', { name: 'Selected target details' }).locator('summary').filter({ hasText: 'Full financial breakdown' }).click();
   await expect(page.getByText('Capital source: Verified Tally purchase.', { exact: true })).toBeVisible();
   await expect(page.getByRole('alert').filter({ hasText: 'Tally acquisition evidence has changed' })).toBeVisible();
-  await page.getByRole('region', { name: 'Selected target details' }).locator('summary').filter({ hasText: 'Full financial breakdown' }).click();
-  await expect(page.getByRole('region', { name: 'Selected target details' }).getByText('₹12,00,000.00', { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Cumulative financial breakdown' }).getByText('Instrument cost', { exact: true }).locator('..').getByText('₹12,00,000.00', { exact: true })).toBeVisible();
   await page.getByText('Acquisition reviews (1)', { exact: true }).click();
   await expect(page.getByText('₹5,50,000.00 → ₹5,70,000.00', { exact: true })).toBeVisible();
   await expect(page.getByText(/manager@example.com.*Serial verified against revised invoice/)).toBeVisible();
@@ -466,9 +527,9 @@ for (const cancelled of [false, true]) {
       return route.fulfill({ status: 409, json: { error: 'Source changed again; refresh' } });
     });
     await page.goto('/?view=instrument-economics');
-    await openAdvanced(page);
-    await page.getByRole('combobox', { name: 'Action', exact: true }).selectOption('review_acquisition');
-    await page.getByLabel('Acquisition to review', { exact: true }).selectOption(target.id);
+    await openInstrumentPanel(page);
+    await selectInstrumentAction(page, 'review_acquisition');
+    await expect(page.locator('input[name="targetId"]').first()).toHaveValue(target.id);
     await expect(page.getByText('Previously verified acquisition: ₹5,50,000.00', { exact: true })).toBeVisible();
     await expect(page.getByText(cancelled ? 'Proposed acquisition: ₹0.00 · capital adjustment: −₹5,50,000.00' : 'Proposed acquisition: ₹5,70,000.00 · capital adjustment: ₹20,000.00', { exact: true })).toBeVisible();
     await page.getByLabel('Acquisition review evidence', { exact: true }).fill('Verified instrument serial and revised purchase');
@@ -496,9 +557,9 @@ test('incompatible acquisition evidence cannot be acknowledged through the revie
     posts.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } });
   });
   await page.goto('/?view=instrument-economics');
-  await openAdvanced(page);
-  await page.getByRole('combobox', { name: 'Action', exact: true }).selectOption('review_acquisition');
-  await page.getByLabel('Acquisition to review', { exact: true }).selectOption(target.id);
+  await openInstrumentPanel(page);
+  await selectInstrumentAction(page, 'review_acquisition');
+  await expect(page.locator('input[name="targetId"]').first()).toHaveValue(target.id);
   await expect(page.getByRole('alert').filter({ hasText: 'missing or incompatible instrument evidence' })).toBeVisible();
   await page.getByLabel('Acquisition review evidence', { exact: true }).fill('Investigated missing line');
   await page.getByRole('button', { name: 'Review acquisition revision', exact: true }).click();
@@ -516,9 +577,9 @@ test('below-cost instrument billing previews the investment and displays the aut
     return route.fulfill({ json: workspaceResponse(route, economicsData({ targets: [{ ...instrumentTarget, ...(linked ? { version: 3, instrumentBillingPaise: '20000000', netInvestmentPaise: '35000000', recoveryPaise: '20000000', outstandingPaise: '35000000' } : {}) }], sourceLines: [sale, { ...sale, id: 'other-customer-sale', customerSourceId: 'another-customer' }, { ...sale, id: 'reagent-sale', productId: 'reagent-guid' }], instrumentBillings: linked ? [{ target_id: target.id, source_line_id: sale.id, source_id: sale.voucherId, line_key: '1', actor: 'manager@example.com', reason: 'Confirmed serial and below-cost customer invoice', current: true, billedRecoveryPaise: '20000000' }] : [] })) });
   });
   await page.goto('/?view=instrument-economics');
-  await openAdvanced(page);
-  await page.getByRole('combobox', { name: 'Action', exact: true }).selectOption('link_instrument_billing');
-  await page.getByLabel('Instrument placement', { exact: true }).selectOption(target.id);
+  await openInstrumentPanel(page);
+  await selectInstrumentAction(page, 'link_instrument_billing');
+  await expect(page.locator('input[name="targetId"]').first()).toHaveValue(target.id);
   await page.getByLabel('Instrument selling invoice', { exact: true }).click();
   await expect(page.getByRole('option')).toHaveCount(1);
   await page.getByRole('option', { name: /INSTRUMENT-INV-1/ }).click();
@@ -531,9 +592,9 @@ test('below-cost instrument billing previews the investment and displays the aut
   expect(posts).toHaveLength(1);
   expect(posts[0]).toMatchObject({ action: 'link_instrument_billing', payload: { targetId: target.id, expectedVersion: '2', sourceLineId: sale.id, reason: 'Confirmed serial and below-cost customer invoice' } });
   expect((posts[0].payload as Record<string, unknown>).amountPaise).toBeUndefined();
-  await openAdvanced(page, 'Reports');
-  const details = page.getByRole('region', { name: 'Selected target details', exact: true });
-  await details.locator('summary').filter({ hasText: 'Full financial breakdown' }).click();
+  await openInstrumentPanel(page, 'Reports');
+  const details = page.getByRole('region', { name: 'Cumulative financial breakdown', exact: true });
+  await page.getByRole('region', { name: 'Selected target details', exact: true }).locator('summary').filter({ hasText: 'Full financial breakdown' }).click();
   await expect(details.getByText('Net investment', { exact: true }).locator('..').getByText('₹3,50,000.00', { exact: true })).toBeVisible();
   await expect(details.getByText('Instrument billing', { exact: true }).locator('..').getByText('₹2,00,000.00', { exact: true })).toBeVisible();
   await expect(details.getByText('Net invoiced recovery; not cash receipts', { exact: true })).toBeVisible();
@@ -552,11 +613,11 @@ test('portfolio shows API health colors, reporting dates and fits the browser vi
   await expect(cards.getByText('Inactive', { exact: true }).first()).toHaveClass(/text-sf-muted/);
   await expect(cards.getByText('Watch', { exact: true }).first()).toHaveClass(/text-sf-warning/);
   await expect(cards.getByText('Data incomplete', { exact: true }).first()).toHaveClass(/text-sf-body/);
-  await expect(cards.getByText('Proposed', { exact: true }).first()).toHaveClass(/text-sf-info/);
-  await expect(page.getByText('Tally data from', { exact: false })).toBeVisible();
+  await expect(cards.getByText('Waiting for approval', { exact: true }).first()).toHaveClass(/text-sf-warning/);
+  await expect(page.getByText(/^Tally /).first()).toBeVisible();
   const widths = await page.evaluate(() => ({ viewport: document.documentElement.clientWidth, document: document.documentElement.scrollWidth }));
   expect(widths.document).toBeLessThanOrEqual(widths.viewport);
-  for (const name of ['Instruments', 'To do', 'Set up', 'Advanced']) {
+  for (const name of [/^Instruments \d+$/, /^Add instrument$/]) {
     const button = await page.getByRole('navigation', { name: 'Economics sections' }).getByRole('button', { name, exact: true }).boundingBox();
     expect(button).not.toBeNull();
     expect(button!.x).toBeGreaterThanOrEqual(0);
@@ -568,23 +629,24 @@ test('portfolio shows API health colors, reporting dates and fits the browser vi
 test('portfolio filters intersect status, type and search and keep details aligned with visible results', async ({ page }) => {
   const data = economicsData();
   await mockWorkspace(page, economicsData({ targets: [...data.targets, { ...target, id: 'group-1', kind: 'group', name: 'Shared analyzer group', health: 'critical' }] }));
+  await page.getByText('Status / type', { exact: true }).click();
   await page.getByLabel('Status', { exact: true }).selectOption('critical');
-  await expect(page.getByText('2 of 4 instruments')).toBeVisible();
+  await expect(page.getByText('2 of 4 instruments')).toHaveText('2 of 4 instruments');
   await page.getByLabel('Type', { exact: true }).selectOption('group');
-  await expect(page.getByText('1 of 4 instruments')).toBeVisible();
-  await page.getByRole('button', { name: 'Sales & items', exact: true }).click();
+  await expect(page.getByText('1 of 4 instruments')).toHaveText('1 of 4 instruments');
+  await openRow(page);
   await expect(page.getByRole('heading', { name: 'Shared analyzer group · sales' })).toBeVisible();
   await page.getByLabel('Search instruments', { exact: true }).fill('missing site');
   await expect(page.getByRole('heading', { name: 'No matching instruments' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Instrument sales' })).toHaveCount(0);
   await page.getByLabel('Search instruments', { exact: true }).fill('ALPHA LABORATORY');
-  await expect(page.getByText('1 of 4 instruments')).toBeVisible();
+  await expect(page.getByText('1 of 4 instruments')).toHaveText('1 of 4 instruments');
   await page.getByRole('button', { name: 'Reset filters', exact: true }).focus();
   await page.keyboard.press('Enter');
   await expect(page.getByLabel('Search instruments', { exact: true })).toHaveValue('');
   await expect(page.getByLabel('Status', { exact: true })).toHaveValue('all');
   await expect(page.getByLabel('Type', { exact: true })).toHaveValue('all');
-  await expect(page.getByText('4 of 4 instruments')).toBeVisible();
+  await expect(page.getByText('4 of 4 instruments')).toHaveText('4 of 4 instruments');
   await expect(page.getByRole('button', { name: 'Reset filters', exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
@@ -592,7 +654,9 @@ test('portfolio filters intersect status, type and search and keep details align
 test('read-only roles can inspect economics but see no setup or case mutation controls', async ({ page }) => {
   await mockWorkspace(page, economicsData({ canManage: false, canApprove: false, canAct: false }));
   const nav = page.getByRole('navigation', { name: 'Economics sections' });
-  await expect(nav.getByRole('button', { name: 'Instruments', exact: true })).toBeVisible();
+  await expect(nav.getByRole('button', { name: /^Instruments \d+$/ })).toBeVisible();
+  await expect(nav.getByRole('button', { name: 'Add instrument', exact: true })).toHaveCount(0);
+  await expect(page.locator('[data-instrument-row]').getByRole('button', { name: 'More', exact: true })).toHaveCount(0);
   await expect(nav.getByRole('button', { name: 'Set up', exact: true })).toHaveCount(0);
   await expect(nav.getByRole('button', { name: 'Advanced', exact: true })).toHaveCount(0);
   await expect(page.getByLabel('Action')).toHaveCount(0);
@@ -604,7 +668,7 @@ for (const status of [401, 403]) {
     let authorized = true;
     await page.route('**/api/instrument-economics', route => route.fulfill(authorized ? { json: workspaceResponse(route, economicsData()) } : { status, json: { error: 'Financial access is no longer available' } }));
     await page.goto('/?view=instrument-economics');
-    await expect(page.getByRole('heading', { name: 'Alpha chemistry analyzer', exact: true })).toBeVisible();
+    await expect(page.locator('[data-instrument-row]').getByText('Alpha chemistry analyzer', { exact: true })).toBeVisible();
     authorized = false;
     await page.getByRole('button', { name: 'Refresh', exact: true }).click();
     await expect(page.getByRole('alert')).toContainText('Financial access is no longer available');
@@ -616,9 +680,9 @@ for (const status of [401, 403]) {
   test(`authorization loss ${status} on save clears economics and mutation controls`, async ({ page }) => {
     await page.route('**/api/instrument-economics', route => route.fulfill(route.request().method() === 'GET' ? { json: workspaceResponse(route, economicsData()) } : { status, json: { error: 'Financial access is no longer available' } }));
     await page.goto('/?view=instrument-economics');
-    await openAdvanced(page);
-    await page.getByLabel('Action').selectOption('record_capital');
-    await page.getByRole('combobox', { name: /^Target/ }).selectOption('target-placement-1');
+    await openInstrumentPanel(page);
+    await selectInstrumentAction(page, 'record_capital');
+    await expect(page.locator('input[name="targetId"]').first()).toHaveValue('target-placement-1');
     await page.getByLabel('Signed amount (₹)').fill('100');
     await page.getByLabel('Entry kind').selectOption('capital');
     await page.getByLabel('Effective date').fill('2026-09-10');
@@ -627,7 +691,7 @@ for (const status of [401, 403]) {
     await expect(page.getByRole('alert')).toContainText('Financial access is no longer available');
     await expect(page.getByLabel('Action')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Retry saved command', exact: true })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Instruments', exact: true }).click();
+    await page.getByRole('button', { name: /^Instruments \d+$/ }).click();
     await expect(page.getByRole('region', { name: 'Economic targets', exact: true })).toHaveCount(0);
   });
 }
@@ -641,9 +705,9 @@ test('an uncertain save survives access loss and only the original account can r
     return route.fulfill(posts.length === 1 ? { status: 503, json: { error: 'Temporary save response' } } : posts.length === 2 ? { status: 401, json: { error: 'Sign in again' } } : { json: { ok: true } });
   });
   await page.goto('/?view=instrument-economics');
-  await openAdvanced(page);
-  await page.getByLabel('Action').selectOption('record_capital');
-  await page.getByRole('combobox', { name: /^Target/ }).selectOption('target-placement-1');
+  await openInstrumentPanel(page);
+  await selectInstrumentAction(page, 'record_capital');
+  await expect(page.locator('input[name="targetId"]').first()).toHaveValue('target-placement-1');
   await page.getByLabel('Signed amount (₹)').fill('100');
   await page.getByLabel('Entry kind').selectOption('capital');
   await page.getByLabel('Effective date').fill('2026-09-10');
@@ -655,7 +719,9 @@ test('an uncertain save survives access loss and only the original account can r
   account = 'another-manager@example.com';
   await page.getByRole('button', { name: 'Refresh', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('saved command belongs to another account');
+  await openInstrumentPanel(page);
   await expect(page.getByLabel('Action')).toBeDisabled();
+  await expectUnresolvedRowControls(page);
   await expect(page.getByRole('button', { name: 'Retry saved command', exact: true })).toHaveCount(0);
   expect(posts).toHaveLength(2);
   account = 'manager@example.com';
@@ -670,7 +736,7 @@ test('non-JSON access rejection still clears financial figures', async ({ page }
   let authorized = true;
   await page.route('**/api/instrument-economics', route => route.fulfill(authorized ? { json: workspaceResponse(route, economicsData()) } : { status: 403, contentType: 'text/html', body: 'Access expired' }));
   await page.goto('/?view=instrument-economics');
-  await expect(page.getByRole('heading', { name: 'Alpha chemistry analyzer', exact: true })).toBeVisible();
+  await expect(page.locator('[data-instrument-row]').getByText('Alpha chemistry analyzer', { exact: true })).toBeVisible();
   authorized = false;
   await page.getByRole('button', { name: 'Refresh', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Financial access is no longer available');
@@ -684,9 +750,9 @@ test('keeps explicit server errors visible and preserves entered product row val
     if (route.request().method() === 'GET') return route.fulfill({ json: workspaceResponse(route, economicsData()) });
     posts.push(route.request().postDataJSON()); return route.fulfill({ status: 400, json: { error: 'Expectation evidence is invalid' } });
   });
-  await page.goto('/?view=instrument-economics'); await openAdvanced(page);
-  await page.getByLabel('Action').selectOption('set_expectation');
-  await page.getByLabel('Economic target').selectOption('target-placement-1');
+  await page.goto('/?view=instrument-economics'); await openInstrumentPanel(page);
+  await selectInstrumentAction(page, 'set_expectation');
+  await expect(page.locator('input[name="targetId"]').first()).toHaveValue('target-placement-1');
   await page.getByLabel('Effective from').fill('2026-10-01');
   await page.getByLabel('Monthly revenue (₹)').fill('5000.00');
   await page.getByLabel('Monthly GP (₹)').fill('1500.00');
@@ -722,9 +788,9 @@ test('retries an unknown response with the exact saved command and idempotency k
     posts.push(route.request().postDataJSON());
     return route.fulfill(posts.length === 1 ? { status: 503, json: { error: 'Temporary gateway response' } } : { json: { ok: true } });
   });
-  await page.goto('/?view=instrument-economics'); await openAdvanced(page);
-  await page.getByLabel('Action').selectOption('set_expectation');
-  await page.getByLabel('Economic target').selectOption('target-placement-1');
+  await page.goto('/?view=instrument-economics'); await openInstrumentPanel(page);
+  await selectInstrumentAction(page, 'set_expectation');
+  await expect(page.locator('input[name="targetId"]').first()).toHaveValue('target-placement-1');
   await page.getByLabel('Effective from').fill('2026-10-01');
   await page.getByLabel('Monthly revenue (₹)').fill('5000.00'); await page.getByLabel('Monthly GP (₹)').fill('1500.00');
   await page.getByLabel('Reason').fill('Approved monthly commercial baseline');
@@ -748,9 +814,9 @@ test('preserves the exact sign and paise of a capital adjustment with surroundin
     posts.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } });
   });
   await page.goto('/?view=instrument-economics');
-  await openAdvanced(page);
-  await page.getByLabel('Action').selectOption('record_capital');
-  await page.getByRole('combobox', { name: /^Target/ }).selectOption('target-placement-1');
+  await openInstrumentPanel(page);
+  await selectInstrumentAction(page, 'record_capital');
+  await expect(page.locator('input[name="targetId"]').first()).toHaveValue('target-placement-1');
   await page.getByLabel('Signed amount (₹)').fill(' -1.50 ');
   await page.getByLabel('Entry kind').selectOption('capital');
   await page.getByLabel('Effective date').fill('2026-09-10');
@@ -767,9 +833,9 @@ test('capital review sends explicit administrator approval without changing the 
     posts.push(route.request().postDataJSON()); return route.fulfill({ status: 400, json: { error: 'Review configured approval limit' } });
   });
   await page.goto('/?view=instrument-economics');
-  await openAdvanced(page);
-  await page.getByLabel('Action').selectOption('record_capital');
-  await page.getByRole('combobox', { name: /^Target/ }).selectOption(target.id);
+  await openInstrumentPanel(page);
+  await selectInstrumentAction(page, 'record_capital');
+  await expect(page.locator('input[name="targetId"]').first()).toHaveValue(target.id);
   await page.getByLabel('Signed amount (₹)').fill('100000.01');
   await page.getByLabel('Entry kind').selectOption('capital');
   await page.getByLabel('Effective date').fill('2026-09-10');
@@ -791,8 +857,8 @@ test('FOC review submits its classification without requiring an original-sale l
     posts.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } });
   });
   await page.goto('/?view=instrument-economics');
-  await openAdvanced(page);
-  await page.getByLabel('Action').selectOption('resolve_line');
+  await openInstrumentPanel(page);
+  await selectInstrumentAction(page, 'resolve_line');
   await page.getByLabel('Current unresolved source line', { exact: true }).click();
   await page.getByRole('option', { name: /product-guid-one/ }).filter({ hasText: '₹0.00' }).click();
   await page.getByLabel('FOC reason when reviewing a zero-value sale', { exact: true }).selectOption('commercial_support');
@@ -817,8 +883,8 @@ test('verifies a sale against multiple compatible historical purchases without g
     posts.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } });
   });
   await page.goto('/?view=instrument-economics');
-  await openAdvanced(page);
-  await page.getByLabel('Action').selectOption('verify_cost');
+  await openInstrumentPanel(page);
+  await selectInstrumentAction(page, 'verify_cost');
   await expect(page.getByText('1 sale line needs cost evidence.', { exact: true })).toBeVisible();
   await expect(page.getByText('1 with several possible purchases', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Sale needing cost', { exact: true }).locator('option[value="sale-line-2"]')).toHaveCount(0);
@@ -848,8 +914,8 @@ test('shared reagent allocation supports three placements and rejects an incompl
     posts.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } });
   });
   await page.goto('/?view=instrument-economics');
-  await openAdvanced(page);
-  await page.getByLabel('Action').selectOption('set_allocation');
+  await openInstrumentPanel(page);
+  await selectInstrumentAction(page, 'set_allocation');
   await page.getByLabel('Tally company GUID').fill('company-guid');
   await page.getByLabel('Canonical customer GUID').fill('canonical-customer-guid');
   await page.getByLabel('Site ID').fill('site-1');
@@ -885,9 +951,9 @@ for (const resolution of ['accepted', 'not_saved'] as const) {
       return route.fulfill({ json: { status: resolution === 'accepted' ? 'accepted' : post.payload.closeUnresolved ? 'not_saved' : 'unresolved' } });
     });
     await page.goto('/?view=instrument-economics');
-    await openAdvanced(page);
-    await page.getByLabel('Action').selectOption('record_capital');
-    await page.getByRole('combobox', { name: /^Target/ }).selectOption('target-placement-1');
+    await openInstrumentPanel(page);
+    await selectInstrumentAction(page, 'record_capital');
+    await expect(page.locator('input[name="targetId"]').first()).toHaveValue('target-placement-1');
     await page.getByLabel('Signed amount (₹)').fill('1234.56');
     await page.getByLabel('Entry kind').selectOption('capital');
     await page.getByLabel('Effective date').fill('2026-09-10');
@@ -901,13 +967,15 @@ for (const resolution of ['accepted', 'not_saved'] as const) {
     await expect(page.getByRole('alert')).toContainText('saved command belongs to another account');
     await expect(page.getByRole('button', { name: 'Check saved command', exact: true })).toHaveCount(0);
     account = 'manager@example.com'; await page.reload();
-    await openAdvanced(page);
+    await openInstrumentPanel(page);
     await expect(page.getByLabel('Action')).toBeDisabled();
+    await expectUnresolvedRowControls(page);
     await expect(page.getByRole('button', { name: 'Retry saved command', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Check saved command', exact: true }).click();
     if (resolution === 'not_saved') {
       await expect(page.getByRole('alert')).toContainText('result is still unknown');
       await expect(page.getByLabel('Action')).toBeDisabled();
+      await expectUnresolvedRowControls(page);
       await page.getByRole('button', { name: 'Close unresolved request', exact: true }).click();
       await expect(page.getByText('The request was closed before saving. Late delivery is blocked; you can enter a new command.')).toBeVisible();
     } else await expect(page.getByText('The original command was saved. Workspace refreshed.')).toBeVisible();
@@ -918,76 +986,13 @@ for (const resolution of ['accepted', 'not_saved'] as const) {
   });
 }
 
-test('leakage classification requires evidence and submits multiple reasons without asserting a causal split', async ({ page }) => {
-  const posts: Array<{ action: string; payload: Record<string, unknown> }> = [];
-  await page.route('**/api/instrument-economics', route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: workspaceResponse(route, economicsData({ canAct: true, leakage: [{ targetId: target.id, productId: 'product-guid-one', windowFrom: '2026-09-01', windowTo: '2026-10-01', expectedUnits: '100', actualUnits: '60', shortfallUnits: '40', potentialRevenuePaise: '200000', potentialGpPaise: '60000', evidenceTier: 'supply_proxy', status: 'review_required' }] })) });
-    posts.push(route.request().postDataJSON()); return route.fulfill({ status: 400, json: { error: 'Keep evidence for review' } });
-  });
-  await page.goto('/?view=instrument-economics');
-  await openAdvanced(page, 'Reagent leakage');
-  await page.getByLabel('Case title', { exact: true }).fill('Review laboratory supply gap');
-  await page.getByLabel('Reason', { exact: true }).fill('Customer sourcing investigation');
-  await page.getByLabel('Owner', { exact: true }).fill('manager@example.com');
-  await page.getByLabel('Follow-up action', { exact: true }).fill('Review visit evidence and pricing');
-  await page.getByRole('combobox', { name: 'Primary reason', exact: true }).selectOption('competitor_sourcing');
-  await page.getByRole('combobox', { name: 'Reason confidence', exact: true }).selectOption('confirmed');
-  await page.getByRole('button', { name: 'Create case', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('Confirmed reasons require a supporting evidence reference');
-  expect(posts).toHaveLength(0);
-  await page.getByLabel('Classification evidence reference', { exact: true }).fill('Visit VN-12 / customer supplier invoice');
-  await page.getByText('Additional contributing reasons', { exact: true }).click();
-  await page.getByRole('checkbox', { name: 'Pricing / discount pressure', exact: true }).check();
-  await page.getByRole('button', { name: 'Create case', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('Keep evidence for review');
-  expect(posts).toHaveLength(1);
-  expect(posts[0]).toMatchObject({ action: 'create_case', payload: { primaryReason: 'competitor_sourcing', reasonCodes: ['competitor_sourcing', 'pricing_pressure'], confidence: 'confirmed', evidenceReference: 'Visit VN-12 / customer supplier invoice' } });
-  await expect(page.getByLabel('Classification evidence reference', { exact: true })).toHaveValue('Visit VN-12 / customer supplier invoice');
-});
-
-for (const status of ['dismissed', 'no_recovery'] as const) {
-  test(`${status} cases require reopening before recording new recovery`, async ({ page }) => {
-    await mockWorkspace(page, economicsData({ canAct: true, cases: [{ id: 'closed-case', targetId: target.id, title: 'Closed supply review', reason: 'Review concluded', status, owner: 'manager@example.com', dueDate: null, action: 'Review supply', outcome: 'Review completed without recovery', version: 2, potentialRevenuePaise: '200000', potentialGpPaise: '60000', recoveredRevenuePaise: '0', recoveredGpPaise: '0' }] }));
-    await openAdvanced(page, 'Reagent leakage');
-    await expect(page.getByText('Reopen this case before recording new recovery evidence.', { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Claim recovery', exact: true })).toBeDisabled();
-    await expect(page.getByRole('combobox', { name: /^Follow-up sale source line/ })).toBeDisabled();
-    await expect(page.getByRole('button', { name: 'Update case', exact: true })).toBeEnabled();
-  });
-}
-test('read-only case review shows frozen estimate evidence and only its own audit history', async ({ page }) => {
-  await mockWorkspace(page, economicsData({ canManage: true, canAct: false, cases: [{ id: 'case-review-1', targetId: target.id, title: 'Laboratory supply review', reason: 'Customer sourcing investigation', status: 'qualified', owner: 'manager@example.com', dueDate: null, action: 'Review visit', outcome: '', version: 2, primaryReason: 'competitor_sourcing', reasonCodes: ['competitor_sourcing'], confidence: 'confirmed', evidenceReference: 'Visit VN-12', potentialRevenuePaise: '200000', potentialGpPaise: '60000', recoveredRevenuePaise: '0', recoveredGpPaise: '0', evaluation: { expectationId: 'baseline-immutable-1', generationId: 'source-generation-1', evaluatedAt: '2026-10-08T10:00:00Z', evidenceTier: 'inventory_reconciled', expectedUnits: '100', actualUnits: '60', shortfallUnits: '40' } }], caseHistory: [{ id: 'event-1', caseId: 'case-review-1', action: 'update_case', actor: 'reviewer@example.com', recordedAt: '2026-10-08T11:00:00Z', payload: { status: 'qualified', classification: { primaryReason: 'competitor_sourcing', confidence: 'confirmed', evidenceReference: 'Visit VN-12' } } }, { id: 'event-2', caseId: 'another-case', action: 'update_case', actor: 'private-other-case@example.com', recordedAt: '2026-10-08T11:00:00Z', payload: { outcome: 'Unrelated case outcome' } }] }));
-  await openAdvanced(page, 'Reagent leakage');
-  await page.getByText('Original estimate evidence', { exact: true }).click();
-  await expect(page.getByText('Expected units at creation', { exact: true })).toBeVisible();
-  await expect(page.getByText(/Baseline reference: baseline-immutable-1/)).toBeVisible();
-  await page.getByText('Case history', { exact: true }).click();
-  await expect(page.getByText('Case updated', { exact: true })).toBeVisible();
-  await expect(page.getByText('reviewer@example.com', { exact: true })).toBeVisible();
-  await expect(page.getByText('private-other-case@example.com', { exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Update case', exact: true })).toHaveCount(0);
-});
-
-test('leakage separates signed financial variance from supply-gap estimates and blocks ambiguous valuations', async ({ page }) => {
-  await mockWorkspace(page, economicsData({ leakage: [{ targetId: target.id, productId: 'product-guid-one', windowFrom: '2026-09-01', windowTo: '2026-10-01', expectedUnits: '100', actualUnits: '70', shortfallUnits: '30', potentialRevenuePaise: '300000', potentialGpPaise: '120000', evidenceTier: 'supply_proxy', status: 'potential_shortfall', attributionComplete: true, expectedRevenuePaise: '1000000', actualRevenuePaise: '0', revenueVariancePaise: '-1000000', expectedGpPaise: '400000', actualGpPaise: '-3200000', gpVariancePaise: '-3600000', financialVarianceStatus: 'verified' }, { targetId: target.id, productId: 'product-guid-two', windowFrom: '2026-09-01', windowTo: '2026-10-01', expectedUnits: '10', actualUnits: '0', shortfallUnits: '10', potentialRevenuePaise: null, potentialGpPaise: null, evidenceTier: 'supply_proxy', status: 'data_review_required', attributionComplete: false, expectedRevenuePaise: null, actualRevenuePaise: null, revenueVariancePaise: null, expectedGpPaise: null, actualGpPaise: null, gpVariancePaise: null, financialVarianceStatus: 'data_review_required' }] }));
-  await openAdvanced(page, 'Reagent leakage');
-  const panels = page.getByText('Actual economics vs baseline', { exact: true });
-  await panels.first().click();
-  await expect(page.getByText('−₹10,000.00', { exact: true })).toBeVisible();
-  await expect(page.getByText('−₹36,000.00', { exact: true })).toBeVisible();
-  await expect(page.getByText(/They overlap with supply-gap estimates and must not be added together/).first()).toBeVisible();
-  await expect(page.getByRole('alert')).toContainText('Resolve mappings before valuing the supply gap');
-  await panels.nth(1).click();
-  await expect(page.getByText('Financial evidence needs review before these values can be relied on.', { exact: true })).toBeVisible();
-});
-
 for (const [status, months, label, color] of [
   ['review_required', 40, 'Investment review required', 'border-sf-warning-line'],
   ['limit_exceeded', 55, 'Investment payback limit exceeded', 'border-sf-danger-line'],
 ] as const) {
   test(`instrument billing restatement exposes ${status} separately from the actual forecast`, async ({ page }, testInfo) => {
     await mockWorkspace(page, economicsData({ targets: [{ ...target, capitalPaise: '55000000', instrumentBillingPaise: String(55000000 - months * 1000000), netInvestmentPaise: String(months * 1000000), recoveryPaise: String(78000000 - months * 1000000), outstandingPaise: String(months * 1000000 - 23000000), health: status === 'limit_exceeded' ? 'critical' : 'watch', forecastMonths: 18, investmentReview: { status, expectedPaybackMonths: months, expectationId: 'approved-start-baseline', policyId: 'policy-1', expectedMonthlyGpPaise: '1000000', netInvestmentPaise: String(months * 1000000), reviewMonths: 36, exceptionMonths: 48, approvedPaybackMonths: 35, approvedNetInvestmentPaise: '35000000', approvedDirectorException: false } }] }));
-    await openAdvanced(page, 'Reports');
+    await openInstrumentPanel(page, 'Reports');
     const review = page.getByRole('region', { name: 'Investment payback review' });
     await expect(review.getByText(label, { exact: true })).toBeVisible();
     await expect(review).toHaveClass(new RegExp(color));
@@ -1003,7 +1008,7 @@ test.describe('Indian evidence timestamp display', () => {
   test.use({ timezoneId: 'America/Los_Angeles' });
   test('source freshness stays on the Indian business clock in another browser timezone', async ({ page }) => {
     await mockWorkspace(page, economicsData({ sourceImportedAt: '2026-09-30T18:30:00Z', lastRebuiltAt: '2026-09-30T18:31:00Z' }));
-    await openAdvanced(page, 'Reports');
+    await openInstrumentPanel(page, 'Reports');
     const coverage = page.getByRole('region', { name: 'Economics data coverage' });
     await expect(coverage).toContainText('1 Oct 2026');
     await expect(coverage).toContainText('12:00 am');
@@ -1022,7 +1027,7 @@ for (const [status, months, actualGp, health, label] of [
       forecastReview: { status, policyId: 'policy-1', reviewMonths: 36, exceptionMonths: 48 },
       investmentReview: { status: 'within_limit', expectedPaybackMonths: 30.56, expectationId: 'approval-baseline', policyId: 'policy-1', expectedMonthlyGpPaise: '1800000', netInvestmentPaise: '55000000', reviewMonths: 36, exceptionMonths: 48, approvedPaybackMonths: 55000000 / 1800000 },
     }] }));
-    await openAdvanced(page, 'Reports');
+    await openInstrumentPanel(page, 'Reports');
     const review = page.getByRole('region', { name: 'Actual GP forecast review' });
     await expect(review.getByText(label, { exact: true })).toBeVisible();
     await expect(review).toContainText(`Actual recovery forecast: ${months == null ? 'Unavailable' : `${months} months`}`);
@@ -1050,8 +1055,8 @@ test('mapping suggestions stay company-scoped and submit exact IDs for a placeme
     return route.fulfill({ json: { ok: true } });
   });
   await page.goto('/?view=instrument-economics');
-  await openAdvanced(page);
-  await page.getByRole('combobox', { name: 'Action', exact: true }).selectOption('set_mapping');
+  await openInstrumentPanel(page);
+  await selectInstrumentAction(page, 'set_mapping');
   await page.getByRole('button', { name: 'Advanced: model-wide mapping or verified IDs', exact: true }).click();
   const identity = page.getByRole('region', { name: 'Product mapping identity' });
   await identity.getByLabel('Tally company GUID').fill('company-guid');
@@ -1080,8 +1085,8 @@ test('mapping suggestions stay company-scoped and submit exact IDs for a placeme
 test('changing mapping company or model clears incompatible selection', async ({ page }) => {
   const base = economicsData();
   await mockWorkspace(page, economicsData({ targets: [target, { ...target, id: 'other-placement', companyId: 'other-company' }], sourceLines: [...base.sourceLines, { ...base.sourceLines[0], id: 'other-sale', companyId: 'other-company', productId: 'other-product' }] }));
-  await openAdvanced(page);
-  await page.getByRole('combobox', { name: 'Action', exact: true }).selectOption('set_mapping');
+  await openInstrumentPanel(page);
+  await selectInstrumentAction(page, 'set_mapping');
   await page.getByRole('button', { name: 'Advanced: model-wide mapping or verified IDs', exact: true }).click();
   const identity = page.getByRole('region', { name: 'Product mapping identity' });
   await identity.getByLabel('Tally company GUID').fill('company-guid');
@@ -1104,8 +1109,8 @@ test('verified IDs outside imported history still permit a model mapping', async
     posts.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } });
   });
   await page.goto('/?view=instrument-economics');
-  await openAdvanced(page);
-  await page.getByRole('combobox', { name: 'Action', exact: true }).selectOption('set_mapping');
+  await openInstrumentPanel(page);
+  await selectInstrumentAction(page, 'set_mapping');
   await page.getByRole('button', { name: 'Advanced: model-wide mapping or verified IDs', exact: true }).click();
   await page.getByLabel('Tally company GUID', { exact: true }).fill('verified-unimported-company');
   await page.getByLabel('Model ID', { exact: true }).pressSequentially('SYS 240');
@@ -1129,13 +1134,13 @@ test('mapping forms opened from an instrument show the placement as fixed text',
     return route.fulfill({ status: 409, json: { error: 'Test keeps the mapping forms available' } });
   });
   await page.goto('/?view=instrument-economics');
-  await page.getByRole('button', { name: 'Add reagents', exact: true }).click();
-  await page.getByText('More options (dates, exclusion, note)', { exact: true }).click();
+  await page.locator('[data-instrument-row]').first().getByRole('button', { name: /^(Add reagents|Reagents \d+)$/ }).click();
+  await page.getByText('Group dates, exclusion or note', { exact: true }).click();
   const groupForm = page.locator('form').filter({ has: page.getByRole('region', { name: 'Item group mapping identity' }) });
   await expect(groupForm.getByLabel('Instrument placement', { exact: true })).toHaveCount(0);
   await expect(groupForm.getByText(`For: ${target.name} · ${target.customerName}`, { exact: true })).toBeVisible();
   await groupForm.getByLabel('Tally item group', { exact: true }).selectOption('group-one');
-  await groupForm.getByRole('button', { name: 'Add item group', exact: true }).click();
+  await groupForm.getByRole('button', { name: 'Map item group to instrument', exact: true }).click();
   await expect.poll(() => posts.length).toBe(1);
   expect(posts[0]).toMatchObject({ action: 'set_item_group_mapping', payload: { targetId: target.id, companyId: target.companyId, modelId: target.modelId, groupId: 'group-one', expectedCatalogId: 'current-catalog' } });
   await page.getByText('Add a single item', { exact: true }).click();
@@ -1161,7 +1166,7 @@ test('single item picker filters by search', async ({ page }) => {
     posts.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } });
   });
   await page.goto('/?view=instrument-economics');
-  await page.getByRole('button', { name: 'Add reagents', exact: true }).click();
+  await page.locator('[data-instrument-row]').first().getByRole('button', { name: /^(Add reagents|Reagents \d+)$/ }).click();
   await page.getByText('Add a single item', { exact: true }).click();
   const itemForm = page.locator('form').filter({ has: page.getByRole('region', { name: 'Product mapping identity' }) });
   const search = itemForm.getByRole('searchbox', { name: 'Search items', exact: true });
@@ -1208,11 +1213,11 @@ test('item group mapping follows the selected placement company and submits exac
     posts.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } });
   });
   await page.goto('/?view=instrument-economics');
-  await openAdvanced(page);
-  await page.getByRole('combobox', { name: 'Action', exact: true }).selectOption('set_item_group_mapping');
+  await openInstrumentPanel(page);
+  await selectInstrumentAction(page, 'set_item_group_mapping');
   const identity = page.getByRole('region', { name: 'Item group mapping identity' });
   await expect(identity.getByText('All items in the selected group, including subgroups, contribute reagent sales and GP.', { exact: false })).toBeVisible();
-  const placement = identity.getByLabel('Instrument placement');
+  const placement = { selectOption: async (id: string) => { await selectInstrumentAction(page, 'set_item_group_mapping', id); } };
   const group = identity.getByLabel('Tally item group');
   await placement.selectOption('target-placement-1');
   await expect(group.locator('option[value="group-reagents"]')).toContainText('Reagents · 7 items');
@@ -1252,10 +1257,10 @@ test('item group mapping shows empty and stale catalog states and blocks submiss
     posts.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } });
   });
   await page.goto('/?view=instrument-economics');
-  await openAdvanced(page);
-  await page.getByRole('combobox', { name: 'Action', exact: true }).selectOption('set_item_group_mapping');
+  await openInstrumentPanel(page);
+  await selectInstrumentAction(page, 'set_item_group_mapping');
   const identity = page.getByRole('region', { name: 'Item group mapping identity' });
-  const placement = identity.getByLabel('Instrument placement');
+  const placement = { selectOption: async (id: string) => { await selectInstrumentAction(page, 'set_item_group_mapping', id); } };
   await placement.selectOption('target-placement-1');
   await expect(identity.getByText('The current Tally catalog has no item groups to map.', { exact: true })).toBeVisible();
   await placement.selectOption('foreign-placement');
@@ -1283,8 +1288,8 @@ test('selected placement details retain item group mapping versions and current 
     ],
   });
   await mockWorkspace(page, data);
-  const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: target.name, exact: true }) });
-  await card.getByRole('button', { name: 'Sales & items', exact: true }).click();
+  const card = page.getByRole('region', { name: 'Selected target details', exact: true });
+  await openRow(page);
   const details = page.getByRole('region', { name: 'Instrument sales' });
   const mappingDetails = details.locator('details').filter({ hasText: 'Item group mappings (2)' });
   await expect(mappingDetails).toBeVisible();
@@ -1303,10 +1308,12 @@ test('instrument card keeps the sales table scrolling inside the card on a phone
   await page.setViewportSize({ width: 375, height: 800 });
   const line = (id: string, itemId: string, itemName: string) => ({ id, sourceLineId: `source-${id}`, targetId: target.id, status: 'attributed', reason: '', shareBasisPoints: 10000, quantity: '2', revenuePaise: '586000', costPaise: '300000', gpPaise: '286000', date: '2026-10-05', voucherId: `TEST-INV-${id}`, revision: '1', productId: itemId, productName: itemName, unit: 'qty', costEvidence: null });
   await mockWorkspace(page, economicsData({ targets: [target], attributionLines: [line('t1', 'TEST-ITEM-1', 'TEST-ITEM One'), line('t2', 'TEST-ITEM-2', 'TEST-ITEM Two')] }));
-  const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: target.name, exact: true }) });
+  const card = page.getByRole('region', { name: 'Selected target details', exact: true });
   const open = card.getByRole('button', { name: 'Sales & items', exact: true });
   if (await open.count()) await open.click();
-  await expect(card.getByRole('button', { name: 'Hide sales & items', exact: true })).toBeVisible();
+  const salesDisclosure = card.locator(':scope > details').filter({ has: page.locator(':scope > summary').filter({ hasText: /^Sales & items$/ }) });
+  if (await salesDisclosure.getAttribute('open') === null) await salesDisclosure.locator(':scope > summary').click();
+  await expect(salesDisclosure).toHaveAttribute('open', '');
   const table = card.getByRole('region', { name: 'Instrument sales' }).locator('table');
   await expect(table).toBeVisible();
   expect(await page.getByRole('main').last().evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
@@ -1321,7 +1328,7 @@ test('monthly item GP breakdown shows unique billed items and partial costs with
     { productId: 'reagent-b', productName: 'Shared reagent name', unit: 'kit', quantity: '1.250001', revenuePaise: '2000000', knownCostPaise: '500000', knownGpPaise: '1000000', sourceLines: 2, missingCostLines: 1 },
     { productId: 'foc-control', productName: 'FOC control', unit: 'pack', quantity: '1', revenuePaise: '0', knownCostPaise: '500000', knownGpPaise: '-500000', sourceLines: 1, missingCostLines: 0 },
   ] }] }));
-  await openAdvanced(page, 'Reports');
+  await openInstrumentPanel(page, 'Reports');
   const region = page.getByRole('region', { name: 'Item sales and GP breakdown' });
   await expect(region).toBeVisible();
   await expect(region.getByText('Unique billed items', { exact: true })).toBeVisible();
@@ -1351,33 +1358,33 @@ test('monthly item GP breakdown shows unique billed items and partial costs with
 
 test('simple investment view works without planning expectations and keeps details optional', async ({ page }, testInfo) => {
   await mockWorkspace(page, economicsData({ targets: [{ ...target, expectation: null, capitalPaise: '62500000', instrumentBillingPaise: '40000000', netInvestmentPaise: '22500000', recoveryPaise: '45000000', outstandingPaise: '17500000' }] }));
-  const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: target.name, exact: true }) });
-  await expect(card.getByRole('region', { name: 'Investment and recovery' })).toContainText('₹2,25,000.00');
-  await expect(card.getByRole('region', { name: 'Investment and recovery' })).toContainText('₹50,000.00');
-  await expect(card.getByRole('region', { name: 'Investment and recovery' })).toContainText('₹1,75,000.00');
+  const card = page.getByRole('region', { name: 'Selected target details', exact: true });
+  const row = page.locator('[data-instrument-row]').first();
+  await expect(row).toContainText('₹50,000 of ₹2,25,000');
+  await expect(card.getByText('Balance ₹1,75,000', { exact: true })).toBeVisible();
+  await expect(card.getByRole('region', { name: 'Investment and recovery' })).toHaveCount(0);
   // Planning and payback detail is not on the simple card; Administrators find it under Advanced.
-  await expect(card.getByText('Invoice and planning details', { exact: true })).toHaveCount(0);
-  await expect(card.getByText('Expected sales / GP: not set.', { exact: false })).toHaveCount(0);
+  await expect(card.getByText('Invoice and planning details', { exact: true })).not.toBeVisible();
+  await expect(card.getByText('Expected sales / GP: not set.', { exact: false })).not.toBeVisible();
   await card.scrollIntoViewIfNeeded();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: `docs/UI-PREVIEWS/instrument-simple-investment-${testInfo.project.name}.png`, fullPage: false });
 });
 
-test('simple view sends missing Tally purchases to To do and shows the three set-up steps', async ({ page }, testInfo) => {
+test('missing Tally purchases open Accounts review and adding starts a linear flow', async ({ page }, testInfo) => {
   const sale = { id: 'sale-calcium', companyId: 'company-guid', voucherId: 'tally-guid-0404', voucherNumber: 'SD/26-27/0404', revision: '1', lineKey: '5', date: '2026-07-25', kind: 'sale', customerSourceId: 'canonical-customer-guid', productId: 'calcium', productName: 'SYS 480 Calcium AS FS', quantity: '2.000000', unit: 'qty', netSalesPaise: '586000', batchId: '0652605' };
   const purchase = { ...sale, id: 'purchase-calcium', voucherId: 'tally-guid-1164', voucherNumber: '1164MF/CDI/2627', kind: 'purchase', customerSourceId: null, quantity: '1.000000', netSalesPaise: '0', batchId: '0652505' };
   await mockWorkspace(page, economicsData({ targets: [{ ...target, health: 'data_incomplete', missingCostLines: 1 }], sourceLines: [sale, purchase],
     attributionLines: [{ id: 'result-calcium', sourceLineId: sale.id, targetId: target.id, status: 'cost_unavailable', reason: 'Historical purchase linkage unavailable', shareBasisPoints: 10000, quantity: '2', revenuePaise: '586000', costPaise: null, gpPaise: null, date: sale.date, voucherId: sale.voucherId, revision: '1', productId: sale.productId, productName: sale.productName, unit: 'qty', costEvidence: null }],
     exceptions: [{ sourceId: 'import', productId: '', date: '2026-08-05', netSalesPaise: '0', status: 'import_rejected', reason: 'Incomplete voucher identity, lines or net economic values', voucherNumber: '6466', voucherType: 'Sales', voucherDate: '2026-10-10', detail: 'Canonical customer GUID unavailable in the master export.' }, { sourceId: 'other-customer:1', productId: 'x', date: '2026-08-05', netSalesPaise: '1000', status: 'unattributed', reason: 'no_verified_compatible_placement' }] }));
-  const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: target.name, exact: true }) });
+  const card = page.getByRole('region', { name: 'Selected target details', exact: true });
   await expect(card.getByText('Reagent GP since 1 Jan 2025', { exact: true }).locator('..')).toContainText('on ₹5,860.00 sales · 1 invoice line · 1 without purchase cost');
-  await card.getByRole('button', { name: '1 sale needs purchase-cost review · See To do', exact: true }).click();
+  await page.getByRole('button', { name: /^Accounts review / }).first().click();
   const todo = page.getByRole('region', { name: 'Sales without purchase cost' });
   await expect(todo).toContainText('SYS 480 Calcium AS FS · 2 qty · ₹5,860.00');
   await expect(todo).toContainText('Tally SD/26-27/0404 line 5 · batch 0652605');
   await expect(todo).toContainText('Tally purchases of this item are less than the quantity sold.');
-  await expect(page.getByRole('region', { name: 'Tally import problems' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Accounts review (1)', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Tally import problems' })).toBeVisible();
   const problems = page.getByRole('region', { name: 'Tally import problems' });
   await expect(problems.getByRole('heading', { name: 'Tally documents needing review (1)' })).toBeVisible();
   await expect(problems).toContainText('This covers imported Tally data across instruments.');
@@ -1386,22 +1393,12 @@ test('simple view sends missing Tally purchases to To do and shows the three set
   await expect(problems.getByText('Sales invoice 6466 · 10 Oct 2026', { exact: true })).toBeVisible();
   await expect(problems.getByText("The party ledger on this invoice wasn't found in Tally's customer list.", { exact: true })).toBeVisible();
   await expect(problems).not.toContainText('no_verified_compatible_placement');
-  await page.getByRole('navigation', { name: 'Economics sections' }).getByRole('button', { name: 'Set up', exact: true }).click();
-  const instrumentRegion = page.getByRole('region', { name: 'Add an instrument', exact: true });
-  const advancedSummary = page.getByText('Advanced (corrections)', { exact: true });
-  // The steps are an accordion, one panel open at a time. Items are missing, so step 3 opens first.
-  await expect(advancedSummary).toBeVisible();
-  for (const title of [/^Add an instrument/, /^Waiting for approval/, /^Choose reagent items/]) await expect(page.getByRole('button', { name: title })).toBeVisible();
-  await page.getByRole('button', { name: /^Add an instrument/ }).click();
-  await expect(instrumentRegion).toBeVisible();
+  await page.getByRole('button', { name: 'Add instrument', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Add an instrument', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^1. Choose the machine/ })).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('button', { name: /^2. Lab \/ site/ })).toHaveAttribute('aria-expanded', 'false');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await expect(advancedSummary).not.toBeVisible();
-  await page.getByRole('button', { name: /^Choose reagent items/ }).click();
-  await expect(advancedSummary).toBeVisible();
-  await advancedSummary.click();
-  await expect(page.getByLabel('Action', { exact: true })).toHaveCount(0);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await page.screenshot({ path: `docs/UI-PREVIEWS/instrument-simple-setup-${testInfo.project.name}.png`, fullPage: false });
+
 });
 
 test('instrument items panel suggests related items but searches all groups with explicit add/remove dates', async ({ page }) => {
@@ -1423,7 +1420,7 @@ test('instrument items panel suggests related items but searches all groups with
     posts.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } });
   });
   await page.goto('/?view=instrument-economics');
-  await page.getByRole('button', { name: 'Sales & items', exact: true }).click();
+  await openRow(page);
   const items = page.getByRole('region', { name: 'Instrument items' });
   await expect(items).toContainText('SYS 480 · Tally item group · 30 items');
   await expect(items).toContainText('SYS 480 Urea FS · single item');
@@ -1474,9 +1471,9 @@ test('simple group mapping saves with two selections and keeps dates editable', 
     posts.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } });
   });
   await page.goto('/?view=instrument-economics');
-  await openAdvanced(page);
-  await page.getByLabel('Action', { exact: true }).selectOption('set_item_group_mapping');
-  await page.getByLabel('Instrument placement', { exact: true }).selectOption(target.id);
+  await openInstrumentPanel(page);
+  await selectInstrumentAction(page, 'set_item_group_mapping');
+  await expect(page.locator('input[name="targetId"]').first()).toHaveValue(target.id);
   await page.getByLabel('Tally item group', { exact: true }).selectOption('group-one');
   await expect(page.getByLabel('Effective from', { exact: true })).toHaveCount(0);
   await expect(page.getByText('Include in instrument sales and GP · from 2026-10-09', { exact: true })).toBeVisible();
@@ -1494,14 +1491,15 @@ test('simple individual mapping submits canonical IDs and clears item on placeme
     posts.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } });
   });
   await page.goto('/?view=instrument-economics');
-  await openAdvanced(page);
-  await page.getByLabel('Action', { exact: true }).selectOption('set_mapping');
-  await page.getByLabel('Instrument placement', { exact: true }).selectOption(target.id);
+  await openInstrumentPanel(page);
+  await selectInstrumentAction(page, 'set_mapping');
+  await expect(page.locator('input[name="targetId"]').first()).toHaveValue(target.id);
   await page.getByLabel('Individual reagent item', { exact: true }).selectOption('product-guid-one');
-  await page.getByLabel('Instrument placement', { exact: true }).selectOption('foreign-placement');
+  await selectInstrumentAction(page, 'set_mapping', 'foreign-placement');
   await expect(page.getByLabel('Individual reagent item', { exact: true })).toHaveValue('');
   await expect(page.getByLabel('Individual reagent item').locator('option[value="product-guid-one"]')).toHaveCount(0);
-  await page.getByLabel('Instrument placement', { exact: true }).selectOption(target.id);
+  await selectInstrumentAction(page, 'set_mapping', target.id);
+  await expect(page.locator('input[name="targetId"]').first()).toHaveValue(target.id);
   await page.getByLabel('Individual reagent item', { exact: true }).selectOption('product-guid-one');
   await expect(page.getByLabel('Tally company GUID')).toHaveCount(0);
   await expect(page.getByLabel('Model ID')).toHaveCount(0);
@@ -1515,7 +1513,6 @@ test('review documents remain readable and scrollable on a narrow phone', async 
   await page.setViewportSize({ width: 375, height: 532 });
   const exceptions = Array.from({ length: 11 }, (_, i) => ({ sourceId: `review-source-${i}`, productId: '', date: '2026-10-10', netSalesPaise: '0', status: 'import_rejected', reason: 'Review required', voucherNumber: i ? `DN/${i}` : 'SD/26-27/VERY-LONG-UNBROKEN-INVOICE-REFERENCE-0123456789012345678901234567890', voucherType: i ? 'Debit Note' : 'GST SALE', voucherDate: i === 10 ? '' : '2026-10-10', detail: i ? 'Unclassified inventory voucher type; configure its verified voucher role.' : 'Accounting-only credit or voucher needs verified product/original-sale linkage.' }));
   await mockWorkspace(page, economicsData({ exceptions }));
-  await page.getByRole('navigation', { name: 'Economics sections' }).getByRole('button', { name: 'To do (11)', exact: true }).click();
   await page.getByRole('button', { name: 'Accounts review (11)', exact: true }).click();
   const region = page.getByRole('region', { name: 'Tally import problems' });
   await region.getByText('Show document details (11)', { exact: true }).click();
@@ -1532,48 +1529,11 @@ test('review documents remain readable and scrollable on a narrow phone', async 
 });
 
 
-test('Advanced exceptions tab reads the paged endpoint, shows its count and recovers from an error', async ({ page }) => {
-  const exceptions = Array.from({ length: 60 }, (_, i) => ({ sourceId: `exception-source-${i}:1`, productId: `exception-product-${i}`, date: '2026-10-05', netSalesPaise: '10000', status: i % 2 ? 'missing_cost' : 'unattributed', reason: `exception-reason-${i}` }));
-  await mockWorkspace(page, economicsData({ exceptions }));
-  let failing = true; const urls: string[] = [];
-  await page.route('**/api/instrument-economics/exceptions**', route => {
-    const url = new URL(route.request().url());
-    if (url.searchParams.has('status')) return route.fallback();
-    urls.push(url.search);
-    if (failing) return route.fulfill({ status: 502, json: { error: 'Instrument economics is temporarily unavailable' } });
-    const limit = Number(url.searchParams.get('limit')); const offset = Number(url.searchParams.get('offset'));
-    return route.fulfill({ json: { rows: exceptions.slice(offset, offset + limit), groups: [], total: exceptions.length, limit, offset } });
-  });
-  await openAdvanced(page, 'Exceptions');
-  const region = page.locator('section', { has: page.getByRole('heading', { name: /Attribution and cost exceptions/ }) });
-  await expect(region.getByRole('alert')).toContainText('Could not load records.');
-  await expect(region.locator('tbody tr')).toHaveCount(0);
-  failing = false;
-  await region.getByRole('button', { name: 'Retry', exact: true }).click();
-  await expect(region.locator('tbody tr')).toHaveCount(50);
-  await expect(region.getByRole('heading', { name: 'Attribution and cost exceptions (60)' })).toBeVisible();
-  await expect(region.getByText('Showing 50 of 60', { exact: true })).toBeVisible();
-  await expect(region).toContainText('exception-reason-0');
-  await region.getByRole('button', { name: 'Show more', exact: true }).click();
-  await expect(region.locator('tbody tr')).toHaveCount(60);
-  await expect(region.getByText('Showing 60 of 60', { exact: true })).toBeVisible();
-  await expect(region.getByRole('button', { name: 'Show more', exact: true })).toHaveCount(0);
-  expect(urls.every(search => search.includes('limit=50'))).toBe(true);
-  expect(urls.some(search => search.includes('offset=50'))).toBe(true);
-});
-
-test('Advanced exceptions tab shows an empty state when the paged endpoint has no rows', async ({ page }) => {
-  await mockWorkspace(page, economicsData({ exceptions: [] }));
-  await openAdvanced(page, 'Exceptions');
-  await expect(page.getByText('No current exceptions', { exact: true })).toBeVisible();
-});
-
-
 test('financial breakdown uses cumulative reagent totals and distinguishes billing from recovered investment on a phone', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 375, height: 532 });
   const lifetime = { salesPaise: '45266952', knownGpPaise: '29853706', lines: 35, missingCostLines: 0 };
   await mockWorkspace(page, economicsData({ targets: [{ ...target, salesFrom: '2026-07-23', expectation: null, capitalPaise: '62500000', instrumentBillingPaise: '40000000', netInvestmentPaise: '22500000', recoveryPaise: '69853706', outstandingPaise: '0', revenuePaise: '0', knownGpPaise: '0', attributedLines: 0, reagentLifetime: lifetime }] }));
-  await openAdvanced(page, 'Reports');
+  await openInstrumentPanel(page, 'Reports');
   const details = page.getByRole('region', { name: 'Selected target details', exact: true });
   await details.getByText('Full financial breakdown', { exact: true }).click();
   const breakdown = details.getByRole('region', { name: 'Cumulative financial breakdown' });
@@ -1594,13 +1554,13 @@ test('financial breakdown uses cumulative reagent totals and distinguishes billi
 test('Accounts can read document review without setup or financial edit actions', async ({ page }) => {
   await mockWorkspace(page, economicsData({ canManage: false, canApprove: false, canAct: false, exceptions: [{ sourceId: 'debit-1', productId: '', date: '2026-10-10', netSalesPaise: '0', status: 'import_rejected', reason: 'Unclassified inventory voucher type; configure its verified voucher role.', voucherNumber: '1', voucherType: 'Debit Note', voucherDate: '' }] }));
   const nav=page.getByRole('navigation', { name: 'Economics sections' });
-  await nav.getByRole('button', { name: /^To do/ }).click();
   await expect(page.getByRole('region', { name: 'Tally import problems' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Accounts review (1)', exact: true }).click();
   await page.getByText('Show document details (1)', { exact: true }).click();
   await expect(page.getByText('Debit Note 1 · Date unavailable', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Back to instrument tasks', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Sales without purchase cost' })).toBeVisible();
+  await page.getByRole('button', { name: 'Back to instruments', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Economic targets', exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Tally import problems' })).toHaveCount(0);
   await expect(nav.getByRole('button', { name: 'Set up', exact: true })).toHaveCount(0);
   await expect(nav.getByRole('button', { name: 'Advanced', exact: true })).toHaveCount(0);
@@ -1623,7 +1583,7 @@ test('group item checklist unticks an item from the group start and records the 
     posts.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } });
   });
   await page.goto('/?view=instrument-economics');
-  await page.getByRole('button', { name: 'Sales & items', exact: true }).click();
+  await openRow(page);
   const items = page.getByRole('region', { name: 'Instrument items' });
   const checklist = items.locator('details[data-group-items="haem"]');
   await expect(checklist.locator('summary')).toHaveText('Items in this group · 2 of 3 counted');
@@ -1653,7 +1613,7 @@ test('group item checklist collects ticks and saves them in one batch', async ({
     posts.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } });
   });
   await page.goto('/?view=instrument-economics');
-  await page.getByRole('button', { name: 'Sales & items', exact: true }).click();
+  await openRow(page);
   const items = page.getByRole('region', { name: 'Instrument items' });
   const checklist = items.locator('details[data-group-items="haem"]');
   await checklist.locator('summary').click();
@@ -1685,7 +1645,7 @@ test('group checklist can search and untick all items in one batch', async ({ pa
     posts.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } });
   });
   await page.goto('/?view=instrument-economics');
-  await page.getByRole('button', { name: 'Sales & items', exact: true }).click();
+  await openRow(page);
   const checklist = page.locator('details[data-group-items="haem"]');
   await checklist.locator('summary').click();
   await checklist.getByRole('button', { name: 'Untick all', exact: true }).click();
@@ -1729,7 +1689,7 @@ async function mockAreaWorkspace(page: Page, existingGroup = true, failFirst = f
 
 test('area chips filter the group list and untick-all-shown acts on the chip', async ({ page }) => {
   const posts = await mockAreaWorkspace(page);
-  await page.getByRole('button', { name: 'Sales & items', exact: true }).click();
+  await openRow(page);
   const checklist = page.locator('details[data-group-items="sysmex"]');
   await checklist.locator('summary').click();
   for (const name of ['All · 10', 'Haematology · 5', 'Coagulation · 3', 'No area · 2']) await expect(checklist.getByRole('button', { name, exact: true })).toBeVisible();
@@ -1760,7 +1720,7 @@ test('the item checklist shows areas read-only and points to Item areas for chan
   const suggested = { ...areaWorkspace(true), itemAreas: areaLinks.map((link, index) => index === 0 ? { ...link, source: 'suggested' as const } : link) };
   await page.route('**/api/instrument-economics', route => route.request().method() === 'GET' ? route.fulfill({ json: workspaceResponse(route, suggested) }) : route.fallback());
   await openEmbeddedEconomics(page);
-  await page.getByRole('button', { name: 'Sales & items', exact: true }).click();
+  await openRow(page);
   const checklist = page.locator('details[data-group-items="sysmex"]');
   await checklist.locator('summary').click();
   await expect(checklist.getByRole('button', { name: 'Set area…', exact: true })).toHaveCount(0);
@@ -1778,7 +1738,7 @@ test('Change test types in Item areas lands on Growth with Item areas open and t
   await page.route('**/api/instrument-watch**', route => route.fulfill({ json: { rows: [], total: 0, page: 1, pageSize: 50, labAreas: areaLabAreas } }));
   await mockAreaWorkspace(page, true, false, false);
   await openEmbeddedEconomics(page);
-  await page.getByRole('button', { name: 'Sales & items', exact: true }).click();
+  await openRow(page);
   const checklist = page.locator('details[data-group-items="sysmex"]');
   await checklist.locator('summary').click();
   await checklist.getByRole('button', { name: 'Change test types in Item areas', exact: true }).click();
@@ -1790,8 +1750,9 @@ test('Change test types in Item areas lands on Growth with Item areas open and t
 test('This instrument tests pre-ticks only matching area items', async ({ page }) => {
   const data = areaWorkspace(false, [areaProducts[0], areaProducts[8], areaProducts[3]]);
   await mockWorkspace(page, data);
-  await page.getByRole('button', { name: 'Add reagents', exact: true }).click();
-  const form = page.getByRole('form', { name: 'Add group with items' });
+  await page.locator('[data-instrument-row]').first().getByRole('button', { name: /^(Add reagents|Reagents \d+)$/ }).click();
+  await page.getByText('Add a Tally item group', { exact: true }).click();
+  const form = page.getByRole('form', { name: 'Add group for an instrument' });
   await form.getByLabel('Tally item group', { exact: true }).selectOption('sysmex');
   await expect(form.getByRole('checkbox', { checked: true })).toHaveCount(3);
   await form.getByLabel('This instrument tests', { exact: true }).selectOption('COAG');
@@ -1800,13 +1761,14 @@ test('This instrument tests pre-ticks only matching area items', async ({ page }
   await expect(form.getByLabel('Count Item 3 for this instrument', { exact: true })).not.toBeChecked();
   await expect(form.getByText('No area set', { exact: true })).toBeVisible();
   await expect(form.getByText('Other area: Haematology', { exact: true })).toBeVisible();
-  await expect(form.getByRole('button', { name: 'Add group · 1 of 3 items', exact: true })).toBeEnabled();
+  await expect(form.getByRole('button', { name: 'Add 1 items from Sysmex', exact: true })).toBeEnabled();
 });
 
 test('adding a group opens its items and saves group and excludes in one command', async ({ page }) => {
   const posts = await mockAreaWorkspace(page, false);
-  await page.getByRole('button', { name: 'Add reagents', exact: true }).click();
-  const form = page.getByRole('form', { name: 'Add group with items' });
+  await page.locator('[data-instrument-row]').first().getByRole('button', { name: /^(Add reagents|Reagents \d+)$/ }).click();
+  await page.getByText('Add a Tally item group', { exact: true }).click();
+  const form = page.getByRole('form', { name: 'Add group for an instrument' });
   await form.getByLabel('Tally item group', { exact: true }).selectOption('sysmex');
   await expect(form.getByRole('checkbox')).toHaveCount(10);
   await form.getByLabel('This instrument tests', { exact: true }).selectOption('COAG');
@@ -1816,7 +1778,7 @@ test('adding a group opens its items and saves group and excludes in one command
   for (const product of areaProducts.slice(8)) await expect(form.getByLabel(`Count ${product.name} for this instrument`, { exact: true })).not.toBeChecked();
   await expect(form.getByText('No area set', { exact: true })).toHaveCount(2);
   await expect(form.getByRole('button', { name: 'Apply area', exact: true })).toHaveCount(0);
-  await form.getByRole('button', { name: 'Add group · 3 of 10 items', exact: true }).click();
+  await form.getByRole('button', { name: 'Add 3 items from Sysmex', exact: true }).click();
   await expect.poll(() => posts.length).toBe(1);
   expect(posts[0]).toMatchObject({ action: 'set_mappings', payload: { companyId: target.companyId, modelId: target.modelId, targetId: target.id, reason: `Added Sysmex to ${target.name}`, group: { groupId: 'sysmex', expectedCatalogId: 'area-catalog', effectiveFrom: '2026-07-23', effectiveTo: '' } } });
   expect(posts[0].payload.items).toEqual(areaProducts.slice(3).map(product => ({ productId: product.id, effect: 'exclude', effectiveFrom: '2026-07-23', effectiveTo: '' })));
@@ -1826,28 +1788,30 @@ test('adding a group opens its items and saves group and excludes in one command
 
 test('Add group is disabled when nothing is ticked', async ({ page }) => {
   const posts = await mockAreaWorkspace(page, false);
-  await page.getByRole('button', { name: 'Add reagents', exact: true }).click();
-  const form = page.getByRole('form', { name: 'Add group with items' });
+  await page.locator('[data-instrument-row]').first().getByRole('button', { name: /^(Add reagents|Reagents \d+)$/ }).click();
+  await page.getByText('Add a Tally item group', { exact: true }).click();
+  const form = page.getByRole('form', { name: 'Add group for an instrument' });
   await form.getByLabel('Tally item group', { exact: true }).selectOption('sysmex');
   await form.getByRole('button', { name: 'Untick all', exact: true }).click();
-  await expect(form.getByRole('button', { name: 'Add group · 0 of 10 items', exact: true })).toBeDisabled();
+  await expect(form.getByRole('button', { name: 'Add 0 items from Sysmex', exact: true })).toBeDisabled();
   await expect(form.getByText("Tick at least one item, or don't add this group.", { exact: true })).toBeVisible();
   await form.getByLabel('This instrument tests', { exact: true }).selectOption('COAG');
-  await expect(form.getByRole('button', { name: 'Add group · 3 of 10 items', exact: true })).toBeEnabled();
+  await expect(form.getByRole('button', { name: 'Add 3 items from Sysmex', exact: true })).toBeEnabled();
   expect(posts).toHaveLength(0);
 });
 
 test('adding a group preserves selections and reuses the request key on retry', async ({ page }) => {
   const posts = await mockAreaWorkspace(page, false, true);
-  await page.getByRole('button', { name: 'Add reagents', exact: true }).click();
-  const form = page.getByRole('form', { name: 'Add group with items' });
+  await page.locator('[data-instrument-row]').first().getByRole('button', { name: /^(Add reagents|Reagents \d+)$/ }).click();
+  await page.getByText('Add a Tally item group', { exact: true }).click();
+  const form = page.getByRole('form', { name: 'Add group for an instrument' });
   await form.getByLabel('Tally item group', { exact: true }).selectOption('sysmex');
   await form.getByLabel('This instrument tests', { exact: true }).selectOption('COAG');
   await form.getByLabel('Counts from', { exact: true }).fill('2026-08-01');
-  await form.getByRole('button', { name: 'Add group · 3 of 10 items', exact: true }).click();
+  await form.getByRole('button', { name: 'Add 3 items from Sysmex', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Test conflict');
   await expect(form.getByLabel('Counts from', { exact: true })).toHaveValue('2026-08-01');
-  await form.getByRole('button', { name: 'Add group · 3 of 10 items', exact: true }).click();
+  await form.getByRole('button', { name: 'Add 3 items from Sysmex', exact: true }).click();
   await expect.poll(() => posts.length).toBe(2);
   expect(posts[1]).toEqual(posts[0]);
   await expect(form).toHaveCount(0);
@@ -1856,10 +1820,11 @@ test('adding a group preserves selections and reuses the request key on retry', 
 test('area chips and add group form fit a 375 pixel screen', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await mockAreaWorkspace(page);
-  await page.getByRole('button', { name: 'Sales & items', exact: true }).click();
+  await openRow(page);
   await page.locator('details[data-group-items="sysmex"] > summary').click();
-  await page.getByRole('button', { name: 'Add reagents', exact: true }).click();
-  const form = page.getByRole('form', { name: 'Add group with items' });
+  await page.locator('[data-instrument-row]').first().getByRole('button', { name: /^(Add reagents|Reagents \d+)$/ }).click();
+  await page.getByText('Add a Tally item group', { exact: true }).click();
+  const form = page.getByRole('form', { name: 'Add group for an instrument' });
   await form.getByLabel('Tally item group', { exact: true }).selectOption('sysmex');
   await form.getByLabel('This instrument tests', { exact: true }).selectOption('COAG');
   await expect(form.locator('[data-area-chip]')).toHaveCount(4);
@@ -1873,7 +1838,7 @@ test('group checklist search limits tick-all-shown and reports no matches', asyn
   await mockWorkspace(page, data);
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('/?view=instrument-economics');
-  await page.getByRole('button', { name: 'Sales & items', exact: true }).click();
+  await openRow(page);
   const checklist = page.locator('details[data-group-items="haem"]');
   await checklist.locator('summary').click();
   await checklist.getByLabel('Find an item in Generic haematology').fill('coag');
@@ -1938,7 +1903,7 @@ async function mockProducts(page: Page, lines: Record<string, unknown>[], attrib
 
 test('an instrument that earned back more than it cost shows the surplus instead of a zero balance', async ({ page }) => {
   await mockWorkspace(page, economicsData({ targets: [{ ...target, salesFrom: '2026-07-23', expectation: null, capitalPaise: '102500000', recoveryPaise: '113972400', outstandingPaise: '0', revenuePaise: '0', knownGpPaise: '0', attributedLines: 0, reagentLifetime: { salesPaise: '45266952', knownGpPaise: '29853706', lines: 35, missingCostLines: 0 } }] }));
-  await openAdvanced(page, 'Reports');
+  await openInstrumentPanel(page, 'Reports');
   const details = page.getByRole('region', { name: 'Selected target details', exact: true });
   await details.getByText('Full financial breakdown', { exact: true }).click();
   const card = details.getByRole('region', { name: 'Cumulative financial breakdown' }).getByText('Surplus above investment', { exact: true }).locator('..');
@@ -1956,7 +1921,7 @@ test('a group with reagents, an instrument and a part lists only the reagents an
   await mockProducts(page, data.sourceLines);
   await page.route('**/api/instrument-economics', route => route.fulfill({ json: workspaceResponse(route, data) }));
   await page.goto('/?view=instrument-economics');
-  await page.getByRole('button', { name: 'Sales & items', exact: true }).click();
+  await openRow(page);
   const checklist = page.locator('details[data-group-items="sysmex"]');
   await checklist.locator('summary').click();
   await expect(checklist.getByRole('list', { name: 'Items in Sysmex' }).getByRole('listitem')).toHaveCount(3);
@@ -1965,7 +1930,7 @@ test('a group with reagents, an instrument and a part lists only the reagents an
   await expect(checklist.getByText('Not shown: 1 instrument, 1 part or accessory', { exact: true })).toBeVisible();
 });
 
-test('Set up group form counts only the chosen area, items with no area, and never instruments or parts', async ({ page }) => {
+test('row group form counts only the chosen area, never no-area items, instruments or parts', async ({ page }) => {
   const products = [
     { id: 'su-haem', name: 'Haem reagent', groupId: 'sysmex', unit: 'qty' },
     { id: 'su-coag', name: 'Coag reagent', groupId: 'sysmex', unit: 'qty' },
@@ -1985,18 +1950,90 @@ test('Set up group form counts only the chosen area, items with no area, and nev
     return route.fulfill({ json: { ok: true } });
   });
   await page.goto('/?view=instrument-economics');
-  await page.getByRole('navigation', { name: 'Economics sections' }).getByRole('button', { name: 'Set up', exact: true }).click();
-  await page.getByText('Advanced (corrections)', { exact: true }).click();
+  await openRow(page);
   await page.getByText('Add a Tally item group', { exact: true }).click();
   const form = page.getByRole('form', { name: 'Add group for an instrument' });
   await form.getByLabel('Instrument placement', { exact: true }).selectOption(target.id);
   await form.getByLabel('Tally item group', { exact: true }).selectOption('sysmex');
   await expect(form.getByText('Counts 3 of 5 items: all reagents. Leaves out 2 instruments and parts.', { exact: true })).toBeVisible();
   await form.getByLabel('This instrument tests', { exact: true }).selectOption('HAEM');
-  await expect(form.getByText('Counts 2 of 5 items: Haematology reagents and items with no area. Leaves out 1 other-area item and 2 instruments and parts.', { exact: true })).toBeVisible();
+  await expect(form.getByLabel('Count Unmapped reagent for this instrument', { exact: true })).not.toBeChecked();
+  await expect(form.getByRole('button', { name: 'Add 1 items from Sysmex', exact: true })).toBeEnabled();
+  await form.getByLabel('Count Unmapped reagent for this instrument', { exact: true }).check();
+  await expect(form.getByText('Counts 2 of 5 items: Haematology reagents. Other areas and unassigned items need an explicit tick. Leaves out 1 other-area item and 2 instruments and parts.', { exact: true })).toBeVisible();
   await expect(form.getByText('Check items (3)', { exact: true })).toBeVisible();
   await form.getByRole('button', { name: 'Add 2 items from Sysmex', exact: true }).click();
   await expect.poll(() => posts.length).toBe(1);
   expect(posts[0]).toMatchObject({ action: 'set_mappings', payload: { targetId: target.id, group: { groupId: 'sysmex' } } });
   expect((posts[0].payload.items as { productId: string }[]).map(item => item.productId).sort()).toEqual(['su-coag', 'su-instrument', 'su-part']);
+});
+
+
+test('six instruments meet laptop and phone density without horizontal scrolling', async ({ page }) => {
+  const targets = Array.from({ length: 6 }, (_, index) => ({ ...target, id: 'dense-' + index, name: 'Analyzer ' + (index + 1), missingCostLines: 0 }));
+  await page.setViewportSize({ width: 1280, height: 680 });
+  await mockWorkspace(page, economicsData({ targets }));
+  const rows = page.locator('[data-instrument-row]');
+  await expect(rows).toHaveCount(6);
+  await expect(page.getByRole('navigation', { name: 'Economics sections' }).getByRole('button')).toHaveCount(2);
+  expect(await rows.evaluateAll(elements => elements.filter(element => { const box = element.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight; }).length)).toBeGreaterThanOrEqual(5);
+  await page.setViewportSize({ width: 375, height: 812 });
+  const first = await rows.first().boundingBox();
+  expect(first!.y).toBeGreaterThanOrEqual(0);
+  expect(first!.y + first!.height).toBeLessThanOrEqual(812);
+  expect(await page.locator('[data-economics-workspace]').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('Add reagents on a row sends the existing group mapping payload with its instrument preset', async ({ page }) => {
+  const posts: { action: string; payload: Record<string, unknown> }[] = [];
+  const data = economicsData({ targets: [target], mappings: [], itemGroupMappings: [], itemGroupCatalogs: [{
+    id: 'row-catalog', companyId: target.companyId, current: true, observedAt: '2026-10-09T10:00:00Z', sourceVersion: 'row-v1',
+    groups: [{ id: 'row-group', name: 'Row reagents', parentId: null, itemCount: 2 }],
+    products: [{ id: 'reagent-1', name: 'Reagent one', groupId: 'row-group', unit: 'qty' }, { id: 'part-1', name: 'Spare part', groupId: 'row-group', unit: 'qty', itemClass: 'part' }],
+  }] });
+  await mockProducts(page, data.sourceLines);
+  await page.route('**/api/instrument-economics', route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: workspaceResponse(route, data) });
+    posts.push(route.request().postDataJSON());
+    return route.fulfill({ status: 409, json: { error: 'Keep selections for inspection' } });
+  });
+  await page.goto('/?view=instrument-economics');
+  await page.locator('[data-instrument-row]').getByRole('button', { name: 'Add reagents', exact: true }).click();
+  await page.getByText('Add a Tally item group', { exact: true }).click();
+  const form = page.getByRole('form', { name: 'Add group for an instrument' });
+  await expect(form.getByLabel('Instrument placement', { exact: true })).toHaveValue(target.id);
+  await form.getByLabel('Tally item group', { exact: true }).selectOption('row-group');
+  await form.getByRole('button', { name: 'Add 1 items from Row reagents', exact: true }).click();
+  await expect.poll(() => posts.length).toBe(1);
+  expect(posts[0]).toMatchObject({ action: 'set_mappings', payload: {
+    companyId: target.companyId, modelId: target.modelId, targetId: target.id,
+    reason: 'Added Row reagents to ' + target.name,
+    group: { groupId: 'row-group', expectedCatalogId: 'row-catalog', effectiveFrom: target.effectiveFrom, effectiveTo: '' },
+    items: [{ productId: 'part-1', effect: 'exclude', effectiveFrom: target.effectiveFrom, effectiveTo: '' }],
+  } });
+  expect(posts[0].payload.idempotencyKey).toBeTruthy();
+});
+
+
+test('approval and no-reagent chips filter actual rows using current mapping versions', async ({ page }) => {
+  const waiting = { ...target, id: 'queue-waiting', name: 'Waiting analyzer', approval: 'proposed', health: 'proposed' };
+  const mapped = { ...target, id: 'queue-mapped', name: 'Mapped analyzer' };
+  const rule = { companyId: target.companyId, modelId: target.modelId, productId: 'reagent', targetId: target.id, effect: 'include', effectiveFrom: '2025-01-01', effectiveTo: null };
+  await mockWorkspace(page, economicsData({ targets: [target, waiting, mapped], mappings: [
+    { ...rule, id: 'include-old' }, { ...rule, id: 'exclude-now', effect: 'exclude', effectiveFrom: '2026-01-01' },
+    { ...rule, id: 'future-only', productId: 'future', effectiveFrom: '2030-01-01' },
+    { ...rule, id: 'mapped-rule', targetId: mapped.id },
+  ] }));
+  const rows = page.locator('[data-instrument-row]');
+  await expect(rows).toHaveCount(3);
+  await page.getByRole('button', { name: 'To approve 1', exact: true }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('Waiting analyzer');
+  await expect(page.getByRole('region', { name: 'Selected target details' })).toContainText('Waiting analyzer');
+  await page.getByRole('button', { name: 'No reagents 2', exact: true }).click();
+  await expect(rows).toHaveCount(2);
+  await expect(rows.filter({ hasText: 'Mapped analyzer' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'All', exact: true }).click();
+  await expect(rows).toHaveCount(3);
 });

@@ -12,7 +12,10 @@ for (const surface of ['service', 'instrument-economics', 'embedded-economics'])
       })), tickets: [],
     } }));
     await page.route('**/api/instrument-economics', route => route.fulfill({ json: {
-      actorEmail: 'staff@example.test', businessDate: '2026-10-10', businessTimezone: 'Asia/Kolkata', targets: [], mappings: [],
+      actorEmail: 'staff@example.test', businessDate: '2026-10-10', businessTimezone: 'Asia/Kolkata', targets: Array.from({ length: 6 }, (_, index) => ({
+        id: 'scroll-' + index, name: 'Scroll analyzer ' + index, customerName: 'Scroll laboratory', companyId: 'company', customerId: 'customer', customerSourceId: 'customer-guid', siteId: 'site', modelId: 'model', kind: 'placement', installationId: null,
+        effectiveFrom: '2026-01-01', salesFrom: '2026-01-01', effectiveTo: null, approval: 'approved', version: 1, capitalPaise: '100000', recoveryPaise: '0', outstandingPaise: '100000', revenuePaise: '0', knownGpPaise: '0', missingCostLines: 0, attributedLines: 0, health: 'healthy', forecastMonths: null, expectation: null,
+      })), mappings: [],
       exceptions: [], leakage: [], cases: [], customers: [], installations: [], sourceLines: [], canManage: true,
       canApprove: false, canAct: false, generation: 'scroll-run', lastRebuiltAt: '2026-10-10T07:00:00Z',
       sourceImportedAt: '2026-10-10T07:00:00Z', sourceLineCount: 0, unattributedPaise: '0', reportingFrom: '2026-09-01', reportingTo: '2026-10-01',
@@ -26,12 +29,11 @@ for (const surface of ['service', 'instrument-economics', 'embedded-economics'])
       if (await more.isVisible()) await more.click();
       await page.getByRole('button', { name: 'economics', exact: true }).click();
     } else await page.goto(`/?view=${surface}`);
-    await expect(page.getByRole('heading', { name: surface === 'service' ? 'Equipment & service' : 'Instrument economics', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: surface === 'service' ? 'Equipment & service' : 'Economics', exact: true })).toBeVisible();
     if (surface === 'service') await expect(page.getByRole('region', { name: 'Service overview' })).toBeVisible();
     if (surface !== 'service') {
-      // The long evidence lists now live in Advanced → Reports.
-      await page.getByRole('navigation', { name: 'Economics sections' }).getByRole('button', { name: 'Advanced', exact: true }).click();
-      await page.getByRole('navigation', { name: 'Advanced sections' }).getByRole('button', { name: 'Reports', exact: true }).click();
+      await page.locator('[data-instrument-row]').last().getByRole('button').first().click();
+      await page.getByRole('region', { name: 'Selected target details' }).locator(':scope > details > summary').filter({ hasText: /^Evidence and history$/ }).click();
       await page.getByRole('main').last().evaluate(element => { element.scrollTop = 0; });
     }
     const scrollArea = surface === 'service' ? page.getByRole('main').locator(':scope > div').first() : page.getByRole('main').last();

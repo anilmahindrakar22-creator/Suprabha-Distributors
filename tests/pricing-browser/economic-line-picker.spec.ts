@@ -16,9 +16,8 @@ const workspace = {
 async function openPicker(page: Page) {
   await page.route('**/api/instrument-economics', route => route.fulfill({ json: workspace }));
   await page.goto('/?view=instrument-economics');
-  await page.getByRole('navigation', { name: 'Economics sections' }).getByRole('button', { name: 'Advanced', exact: true }).click();
-  await page.getByRole('navigation', { name: 'Advanced sections' }).getByRole('button', { name: 'All actions', exact: true }).click();
-  await page.getByLabel('Action', { exact: true }).selectOption('register_historical_instrument');
+  await page.getByRole('button', { name: 'Add instrument', exact: true }).click();
+  await page.getByRole('button', { name: 'Installed earlier', exact: true }).click();
   return page.getByRole('combobox', { name: 'Instrument selling line', exact: true });
 }
 
@@ -29,6 +28,7 @@ for (const width of [375, 1280]) {
     const rows = Array.from({ length: 51 }, (_, index) => invoice(index + 1));
     await page.route('**/api/instrument-economics/lines**', route => {
       const params = new URL(route.request().url()).searchParams;
+      if (params.get('kind') === 'purchase') return route.fulfill({ json: { rows: [], total: 0, limit: 50, offset: 0 } });
       requests.push(params);
       const matches = params.get('q') === 'missing words' ? [] : rows;
       const offset = Number(params.get('offset') ?? 0);
@@ -63,6 +63,7 @@ for (const width of [375, 1280]) {
     await page.setViewportSize({ width, height: 812 });
     let calls = 0;
     await page.route('**/api/instrument-economics/lines**', route => {
+      if (new URL(route.request().url()).searchParams.get('kind') === 'purchase') return route.fulfill({ json: { rows: [], total: 0, limit: 50, offset: 0 } });
       calls++;
       if (calls === 1) return route.fulfill({ status: 502, json: { error: 'Unavailable' } });
       return route.fulfill({ json: { rows: [invoice(1)], total: 1, limit: 50, offset: 0 } });

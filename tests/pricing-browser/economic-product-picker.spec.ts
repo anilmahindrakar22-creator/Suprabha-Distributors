@@ -21,8 +21,7 @@ async function openAction(page: Page, action: string, posts: Record<string, unkn
     return route.fulfill({ json: { ok: true } });
   });
   await page.goto('/?view=instrument-economics');
-  await page.getByRole('navigation', { name: 'Economics sections' }).getByRole('button', { name: 'Advanced', exact: true }).click();
-  await page.getByRole('navigation', { name: 'Advanced sections' }).getByRole('button', { name: 'All actions', exact: true }).click();
+  await page.locator('[data-instrument-row]').first().getByRole('button', { name: 'More', exact: true }).click();
   await page.getByLabel('Action', { exact: true }).selectOption(action);
 }
 
@@ -46,7 +45,7 @@ for (const width of [375, 1280]) {
     await page.getByRole('option', { name: /Reagent with a long/ }).click();
     await expect(page.locator('input[name="productId"]')).toHaveValue(product.productId);
     const form = picker.locator('xpath=ancestor::form');
-    await page.getByLabel('Economic target', { exact: true }).selectOption(target.id);
+    await expect(form.locator('input[name="targetId"]')).toHaveValue(target.id);
     await page.getByLabel('Base unit', { exact: true }).fill('pack');
     await page.getByLabel('Observation period starts').fill('2026-09-01');
     await page.getByLabel('Observation period ends (exclusive)').fill('2026-10-01');
@@ -56,7 +55,7 @@ for (const width of [375, 1280]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await form.getByRole('button', { name: 'Record consumption observation', exact: true }).click();
     await expect.poll(() => posts.length).toBe(1);
-    expect(posts[0]).toMatchObject({ action: 'record_observation', payload: { productId: product.productId } });
+    expect(posts[0]).toMatchObject({ action: 'record_observation', payload: { productId: product.productId, targetId: target.id } });
   });
 
   test(`allocation datalist waits for two characters at ${width}px`, async ({ page }) => {

@@ -40,7 +40,7 @@ async function mockReads(page: Page, failFirst = false) {
   });
   await page.route('**/api/instrument-economics/products**', route => route.fulfill({ json: { rows: [], total: 0, limit: 200, offset: 0, companies: [] } }));
   await page.goto('/?view=instrument-economics');
-  await expect(page.getByRole('heading', { name: 'Instrument economics', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Economics', exact: true })).toBeVisible();
   return { posts, costRequests: () => costRequests };
 }
 
@@ -52,8 +52,8 @@ for (const width of [375, 1280]) {
   test(`focused cost and line reads supply economics consumers at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     const { posts } = await mockReads(page);
-    const expand = page.getByRole('button', { name: 'Sales & items', exact: true });
-    if (await expand.count()) await expand.click();
+    await page.locator('[data-instrument-row]').first().getByRole('button', { name: /^Reagents \d+$/ }).click();
+    await page.getByText('Sales & items', { exact: true }).click();
     const salesTable = page.getByRole('region', { name: 'Instrument sales', exact: true });
     await expect(salesTable).toContainText('REFS/0042');
     await expect(salesTable).toContainText(batchSale.voucherId);
@@ -62,17 +62,14 @@ for (const width of [375, 1280]) {
     await expect(suggestions).not.toContainText('Other customer reagent');
     await noHorizontalScroll(page);
 
-    const sections = page.getByRole('navigation', { name: 'Economics sections' });
-    await sections.getByRole('button', { name: /^To do/ }).click();
+    await page.getByRole('button', { name: /^Accounts review / }).first().click();
     const todo = page.getByRole('region', { name: 'Sales without purchase cost' });
     await expect(todo).toContainText(sale.productName!);
     await expect(todo).toContainText('Tally SALE/0042 line 2');
     await expect(todo).toContainText('No Tally purchase of this item on or before the sale date. Import the purchase or check the item.');
     await noHorizontalScroll(page);
 
-    await sections.getByRole('button', { name: 'Advanced', exact: true }).click();
-    await page.getByRole('navigation', { name: 'Advanced sections' }).getByRole('button', { name: 'All actions', exact: true }).click();
-    await page.getByLabel('Action', { exact: true }).selectOption('verify_cost');
+    // The unchanged cost-confirmation form is now inside Accounts review.
     const saleSelect = page.getByLabel('Sale needing cost', { exact: true });
     await expect(saleSelect.locator(`option[value="${sale.id}"]`)).toContainText(sale.productName!);
     await expect(saleSelect.locator(`option[value="${batchSale.id}"]`)).toContainText(batchSale.productName!);
@@ -93,7 +90,7 @@ for (const width of [375, 1280]) {
   test(`cost-review retry recovers at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     const reads = await mockReads(page, true);
-    await page.getByRole('navigation', { name: 'Economics sections' }).getByRole('button', { name: /^To do/ }).click();
+    await page.getByRole('button', { name: /^Accounts review / }).first().click();
     const todo = page.getByRole('region', { name: 'Sales without purchase cost' });
     await expect(todo.getByText('Could not load sales.', { exact: true })).toBeVisible();
     await todo.getByRole('button', { name: 'Retry', exact: true }).click();
