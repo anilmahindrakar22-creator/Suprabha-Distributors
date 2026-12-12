@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Footprints, IndianRupee, Lock, Package, TrendingDown, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { ToneIcon, type Tone } from './ui/glance';
 import { InstrumentUpgrades } from './instrument-upgrades';
+import { RecoverReview } from './recover-review';
 import { actionIcons, commercialIcons } from '@/lib/glance-icons';
 import { readSavedToday, writeSavedToday } from '@/lib/today-saved';
 import { formatTodayPaise, parseToday, todayValueLabel, type Today, type TodayDecision, type TodayTarget } from '@/lib/today';
@@ -33,6 +34,8 @@ function TodayCard({ row, onOpen }: { row: TodayDecision; onOpen: (target: Today
   const inFlight = useRef(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const reviewId = useId();
   const recover = row.type === 'recover';
   const baseline = recover ? salesLabel(row.baselinePaisePerMonth) : '';
   const recent = recover ? salesLabel(row.recentPaisePerMonth) : '';
@@ -64,9 +67,10 @@ function TodayCard({ row, onOpen }: { row: TodayDecision; onOpen: (target: Today
       <div className="min-w-0 flex-1"><h3 className="line-clamp-2 break-words text-sm font-semibold leading-5 text-sf-ink">{recover ? `Recover · ${row.title}` : row.title}</h3><p className="truncate text-xs text-sf-muted" title={subtitle}>{subtitle}</p></div>
       <div className="flex shrink-0 flex-col items-end gap-0.5">
         <span className={`whitespace-nowrap text-right text-[15px] font-semibold leading-5 tabular-nums ${todayValueLabel(row) === '₹ ?' ? 'text-sf-muted' : 'text-sf-ink'}`}>{todayValueLabel(row)}</span>
-        {!terminal && <button type="button" disabled={busy} className="min-h-11 min-w-[72px] rounded-xl border border-sf-line px-3 text-xs font-semibold text-sf-ink disabled:opacity-50" onClick={() => recover ? void openRecover() : onOpen(row.target)}>{buttons[row.type]}</button>}
+        {(recover || !terminal) && <button type="button" disabled={!recover && busy} aria-expanded={recover ? reviewOpen : undefined} aria-controls={recover ? reviewId : undefined} className="min-h-11 min-w-[72px] rounded-xl border border-sf-line px-3 text-xs font-semibold text-sf-ink disabled:opacity-50" onClick={() => recover ? setReviewOpen(open => !open) : onOpen(row.target)}>{buttons[row.type]}</button>}
       </div>
     </div>
+    {row.type === 'recover' && <RecoverReview customerId={row.target.customerId} customerName={row.title} expanded={reviewOpen} panelId={reviewId} busy={busy} terminal={terminal} onStart={() => void openRecover()} onOpenWallet={() => onOpen(row.target)} onClose={() => setReviewOpen(false)} />}
     {status && <output className="block break-words text-sm text-sf-muted">{status}</output>}
   </article>;
 }

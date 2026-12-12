@@ -1977,6 +1977,13 @@
     "remoteVersion": null,
     "remoteSha256": null,
     "status": "not_deployed"
+},
+{
+    "localFile": "20270226090000_growth_account_last_bought.sql",
+    "localSha256": "134c51bd5db0199ecf4f549c6e08774b5d6c5e5f21dce205041d54d992a13095",
+    "remoteVersion": null,
+    "remoteSha256": null,
+    "status": "not_deployed"
 }
                    ],
     "liveCheck":  {

@@ -17,6 +17,19 @@ beforeEach(() => {
 });
 describe('account parser', () => {
   it('accepts the contract including negative paise', () => expect(parseGrowthAccount(body())).toEqual(body()));
+  it.each(['2026-11-15', null])('accepts lastBoughtOn %s in both item lists', lastBoughtOn => {
+    const raw = { ...body(), growing: [{ ...item, lastBoughtOn }], falling: [{ ...item, lastBoughtOn }] };
+    expect(parseGrowthAccount(raw)).toEqual(raw);
+  });
+  it('accepts older items without lastBoughtOn in both lists', () => {
+    const raw = { ...body(), falling: [item] };
+    expect(parseGrowthAccount(raw)).toEqual(raw);
+  });
+  it.each(['2026-02-30', '2026-13-01', '2026-1-01', 'yesterday', 123, undefined])('rejects invalid lastBoughtOn %s in either list', lastBoughtOn => {
+    for (const list of ['growing', 'falling']) {
+      expect(() => parseGrowthAccount({ ...body(), [list]: [{ ...item, lastBoughtOn }] })).toThrow();
+    }
+  });
   it.each([
     { ...body(), months: body().months.slice(1) }, { ...body(), monthsPaise: Array(11).fill(0) },
     { ...body(), lastNinetyPaise: 0.5 }, { ...body(), growing: Array(6).fill(item) },
