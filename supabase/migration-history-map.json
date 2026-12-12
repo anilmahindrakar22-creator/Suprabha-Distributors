@@ -1935,6 +1935,13 @@
     "remoteVersion": null,
     "remoteSha256": null,
     "status": "not_deployed"
+},
+{
+    "localFile": "20270221140000_economics_deferred_commands.sql",
+    "localSha256": "63aada1e59d9df2abb1b3dc0093bb25ab8cdb632387653a185eac1217c31dbe9",
+    "remoteVersion": null,
+    "remoteSha256": null,
+    "status": "not_deployed"
 }
                    ],
     "liveCheck":  {

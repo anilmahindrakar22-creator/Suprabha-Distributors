@@ -251,12 +251,14 @@ try {
   $salesNames += '20270221110000_usage_events.sql'
   $salesNames += '20270221120000_clear_test_orders.sql'
   $salesNames += '20270221130000_letterhead_ids.sql'
+  $salesNames += '20270221140000_economics_deferred_commands.sql'
   for ($salesIndex = 1; $salesIndex -lt $salesNames.Count; $salesIndex++) {
     if ([array]::IndexOf($planNames,$salesNames[$salesIndex]) -le [array]::IndexOf($planNames,$salesNames[$salesIndex-1])) { throw 'Full sales replay order is invalid' }
   }
   if ([array]::IndexOf($planNames,$registerNames[0]) -le [array]::IndexOf($planNames,'20261029100000_supplier_purchase_orders.sql') -or [array]::IndexOf($planNames,$registerNames[1]) -le [array]::IndexOf($planNames,$registerNames[0])) { throw 'Instrument register replay order is invalid' }
   if ([array]::IndexOf($planNames,'20261102090000_po_tally_receipts.sql') -le [array]::IndexOf($planNames,'20261029100000_supplier_purchase_orders.sql')) { throw 'PO Tally receipts replay order is invalid' }
   foreach ($migration in $migrationPlan) {
+    if ($migration.Name -eq '20270221140000_economics_deferred_commands.sql') { continue }
     if ($migration.Name -eq $registerNames[0]) {
       $registerCopies = @()
       foreach ($registerName in $registerNames) {
@@ -639,6 +641,11 @@ end$$;
   Invoke-DatabaseCommand $psqlProgram @('-U',$databaseUser,'-X','-q','-v','ON_ERROR_STOP=1','-d',$database,'-f',(Join-Path $work '20270221130000_letterhead_ids.sql'))
   Invoke-DatabaseCommand $psqlProgram @('-U',$databaseUser,'-X','-q','-v','ON_ERROR_STOP=1','-d',$database,'-f',(Join-Path $repository 'supabase/tests/letterhead_ids.sql'))
   Write-Output 'PASS: letterhead ids'
+  Invoke-DatabaseCommand $psqlProgram @('-U',$databaseUser,'-X','-q','-v','ON_ERROR_STOP=1','-d',$database,'-f',(Join-Path $work '20270221140000_economics_deferred_commands.sql'))
+  Invoke-DatabaseCommand $psqlProgram @('-U',$databaseUser,'-X','-q','-v','ON_ERROR_STOP=1','-d',$database,'-f',(Join-Path $repository 'supabase/tests/economics_deferred_commands.sql'))
+  # Exactly the cron simple-query message: one implicit repeatable-read transaction.
+  Invoke-DatabaseCommand $psqlProgram @('-U',$databaseUser,'-X','-q','-v','ON_ERROR_STOP=1','-d',$database,'-c',"set transaction isolation level repeatable read; set local statement_timeout='120s'; select private.stockflow_run_pending_economic_rebuild();")
+  Write-Output 'PASS: deferred economics commands and cron transaction'
   Invoke-DatabaseCommand $psqlProgram @('-U',$databaseUser,'-X','-q','-v','ON_ERROR_STOP=1','-d',$database,'-f',(Join-Path $repository 'supabase/tests/economics_candidate_rebuild.sql'))
   Write-Output 'PASS: rebuild containment, sales coverage and exact control reconciliation'
   Invoke-DatabaseCommand $psqlProgram @('-U',$databaseUser,'-X','-q','-v','ON_ERROR_STOP=1','-d',$database,'-f',(Join-Path $repository 'supabase/tests/mapped_instrument_cost_scope.sql'))
