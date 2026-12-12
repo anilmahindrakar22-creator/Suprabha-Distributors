@@ -251,6 +251,7 @@ try {
   $salesNames += '20270221110000_usage_events.sql'
   $salesNames += '20270221120000_clear_test_orders.sql'
   $salesNames += '20270221130000_letterhead_ids.sql'
+  $salesNames += '20270221140000_economics_deferred_commands.sql'
   $salesNames += '20270222090000_po_auto_link.sql'
   $salesNames += '20270223090000_instrument_watch.sql'
   $salesNames += '20270223100000_week_visits.sql'
@@ -264,6 +265,7 @@ try {
   if ([array]::IndexOf($planNames,$registerNames[0]) -le [array]::IndexOf($planNames,'20261029100000_supplier_purchase_orders.sql') -or [array]::IndexOf($planNames,$registerNames[1]) -le [array]::IndexOf($planNames,$registerNames[0])) { throw 'Instrument register replay order is invalid' }
   if ([array]::IndexOf($planNames,'20261102090000_po_tally_receipts.sql') -le [array]::IndexOf($planNames,'20261029100000_supplier_purchase_orders.sql')) { throw 'PO Tally receipts replay order is invalid' }
   foreach ($migration in $migrationPlan) {
+    if ($migration.Name -eq '20270221140000_economics_deferred_commands.sql') { continue }
     if ($migration.Name -eq $registerNames[0]) {
       $registerCopies = @()
       foreach ($registerName in $registerNames) {
@@ -289,7 +291,7 @@ create table public.test_upgrade_expected as select to_jsonb(o) as order_data,(s
     if ($migration.Name -ge '20260913130000_customer_price_book.sql' -and (Get-FileHash $migration.FullName).Hash -ne (Get-FileHash (Join-Path $migrationSource $migration.Name)).Hash) { throw "Pricing migration copy changed: $($migration.Name)" }
     # The speed fixture checks the idle item keys before buyerCount was added.
     # Apply this final migration after that historical fixture below.
-    if ($migration.Name -in @('20261217110000_idle_buyers.sql','20261220090000_growth_period.sql','20261220100000_growth_period_labs.sql','20261220110000_growth_period_profit.sql','20261227090000_economics_read_speed.sql','20261227100000_economic_line_reads.sql','20261227110000_economic_products_read.sql','20261227120000_economic_cost_review.sql','20261227130000_data_speed_report.sql','20270103090000_po_quantity_corrections.sql','20270103100000_item_forecast_trial.sql','20270103120000_import_exception_hygiene.sql','20270103130000_voucher_exclusions.sql','20270103140000_growth_cohorts.sql','20270103150000_reorder_point.sql','20270103160000_item_demand_estimates.sql','20270103170000_growth_new_labs.sql','20270103180000_lab_tiers.sql','20270110100000_economic_delta_upload.sql','20270110110000_foc_cost_charged.sql','20270117100000_go_live_adoption.sql','20270117110000_customer_tiers.sql','20270117120000_lab_tiers_quarterly.sql','20270117130000_health_per_instrument.sql','20270124100000_errored_voucher_exclusion.sql','20270131100000_economics_read_deterministic_order.sql','20270131110000_economics_detail_open_exceptions_once.sql','20270131120000_economics_detail_slim_targets.sql','20270131130000_opportunity_outcomes_ist_date.sql','20270207100000_growth_account_read.sql','20270221090000_accounts_money_mask.sql','20270221100000_go_live_daily.sql','20270221110000_usage_events.sql','20270221120000_clear_test_orders.sql','20270221130000_letterhead_ids.sql','20270222090000_po_auto_link.sql','20270223090000_instrument_watch.sql','20270223100000_week_visits.sql','20270224090000_economic_coverage_period.sql','20270224100000_economic_item_class.sql','20270225090000_lab_size_segments.sql','20270226090000_growth_account_last_bought.sql')) { continue }
+    if ($migration.Name -in @('20261217110000_idle_buyers.sql','20261220090000_growth_period.sql','20261220100000_growth_period_labs.sql','20261220110000_growth_period_profit.sql','20261227090000_economics_read_speed.sql','20261227100000_economic_line_reads.sql','20261227110000_economic_products_read.sql','20261227120000_economic_cost_review.sql','20261227130000_data_speed_report.sql','20270103090000_po_quantity_corrections.sql','20270103100000_item_forecast_trial.sql','20270103120000_import_exception_hygiene.sql','20270103130000_voucher_exclusions.sql','20270103140000_growth_cohorts.sql','20270103150000_reorder_point.sql','20270103160000_item_demand_estimates.sql','20270103170000_growth_new_labs.sql','20270103180000_lab_tiers.sql','20270110100000_economic_delta_upload.sql','20270110110000_foc_cost_charged.sql','20270117100000_go_live_adoption.sql','20270117110000_customer_tiers.sql','20270117120000_lab_tiers_quarterly.sql','20270117130000_health_per_instrument.sql','20270124100000_errored_voucher_exclusion.sql','20270131100000_economics_read_deterministic_order.sql','20270131110000_economics_detail_open_exceptions_once.sql','20270131120000_economics_detail_slim_targets.sql','20270131130000_opportunity_outcomes_ist_date.sql','20270207100000_growth_account_read.sql','20270221090000_accounts_money_mask.sql','20270221100000_go_live_daily.sql','20270221110000_usage_events.sql','20270221120000_clear_test_orders.sql','20270221130000_letterhead_ids.sql','20270221140000_economics_deferred_commands.sql','20270222090000_po_auto_link.sql','20270223090000_instrument_watch.sql','20270223100000_week_visits.sql','20270224090000_economic_coverage_period.sql','20270224100000_economic_item_class.sql','20270225090000_lab_size_segments.sql','20270226090000_growth_account_last_bought.sql')) { continue }
     if ($migration.Name -eq '20261129160000_growth_item_kind.sql') {
       # Retain actual pre-patch definitions for byte-for-byte read comparisons.
       $baselineSql = @'
@@ -646,6 +648,11 @@ end$$;
   Invoke-DatabaseCommand $psqlProgram @('-U',$databaseUser,'-X','-q','-v','ON_ERROR_STOP=1','-d',$database,'-f',(Join-Path $work '20270221130000_letterhead_ids.sql'))
   Invoke-DatabaseCommand $psqlProgram @('-U',$databaseUser,'-X','-q','-v','ON_ERROR_STOP=1','-d',$database,'-f',(Join-Path $repository 'supabase/tests/letterhead_ids.sql'))
   Write-Output 'PASS: letterhead ids'
+  Invoke-DatabaseCommand $psqlProgram @('-U',$databaseUser,'-X','-q','-v','ON_ERROR_STOP=1','-d',$database,'-f',(Join-Path $work '20270221140000_economics_deferred_commands.sql'))
+  Invoke-DatabaseCommand $psqlProgram @('-U',$databaseUser,'-X','-q','-v','ON_ERROR_STOP=1','-d',$database,'-f',(Join-Path $repository 'supabase/tests/economics_deferred_commands.sql'))
+  # Exactly the cron simple-query message: one implicit repeatable-read transaction.
+  Invoke-DatabaseCommand $psqlProgram @('-U',$databaseUser,'-X','-q','-v','ON_ERROR_STOP=1','-d',$database,'-c',"set transaction isolation level repeatable read; set local statement_timeout='120s'; select private.stockflow_run_pending_economic_rebuild();")
+  Write-Output 'PASS: deferred economics commands and cron transaction'
   Invoke-DatabaseCommand $psqlProgram @('-U',$databaseUser,'-X','-q','-v','ON_ERROR_STOP=1','-d',$database,'-f',(Join-Path $work '20270222090000_po_auto_link.sql'))
   Invoke-DatabaseCommand $psqlProgram @('-U',$databaseUser,'-X','-q','-v','ON_ERROR_STOP=1','-d',$database,'-f',(Join-Path $repository 'supabase/tests/po_auto_link.sql'))
   # Recheck the patched receipt, NP, PO JSON and correction readers after the auto-link migration.
@@ -681,6 +688,10 @@ end$$;
   Invoke-DatabaseCommand $psqlProgram @('-U',$databaseUser,'-X','-q','-v','ON_ERROR_STOP=1','-d',$database,'-f',(Join-Path $work '20270226090000_growth_account_last_bought.sql'))
   Invoke-DatabaseCommand $psqlProgram @('-U',$databaseUser,'-X','-q','-v','ON_ERROR_STOP=1','-d',$database,'-f',(Join-Path $repository 'supabase/tests/growth_account_last_bought.sql'))
   Write-Output 'PASS: growth account last bought LB-1-LB-5'
+  Invoke-DatabaseCommand $psqlProgram @('-U',$databaseUser,'-X','-q','-v','ON_ERROR_STOP=1','-d',$database,'-f',(Join-Path $repository 'supabase/tests/economics_deferred_commands.sql'))
+  # Exactly the cron simple-query message: one implicit repeatable-read transaction.
+  Invoke-DatabaseCommand $psqlProgram @('-U',$databaseUser,'-X','-q','-v','ON_ERROR_STOP=1','-d',$database,'-c',"set transaction isolation level repeatable read; set local statement_timeout='120s'; select private.stockflow_run_pending_economic_rebuild();")
+  Write-Output 'PASS: deferred economics after January migrations'
   Invoke-DatabaseCommand $psqlProgram @('-U',$databaseUser,'-X','-q','-v','ON_ERROR_STOP=1','-d',$database,'-f',(Join-Path $repository 'supabase/tests/economics_candidate_rebuild.sql'))
   Write-Output 'PASS: rebuild containment, sales coverage and exact control reconciliation'
   Invoke-DatabaseCommand $psqlProgram @('-U',$databaseUser,'-X','-q','-v','ON_ERROR_STOP=1','-d',$database,'-f',(Join-Path $repository 'supabase/tests/mapped_instrument_cost_scope.sql'))
@@ -699,12 +710,12 @@ end$$;
   Write-Output 'PASS: supplier snapshot evidence, private purchase orders and to-order coverage'
   Invoke-DatabaseCommand $psqlProgram @('-U',$databaseUser,'-X','-q','-v','ON_ERROR_STOP=1','-d',$database,'-f',(Join-Path $repository 'supabase/tests/order_list_priority_sort.sql'))
   Write-Output 'PASS: to-order priority sorting and stable pagination'
-  Invoke-DatabaseCommand $psqlProgram @('-U',$databaseUser,'-X','-q','-v','ON_ERROR_STOP=1','-d',$database,'-f',(Join-Path $repository 'supabase/tests/role_money_sweep.sql'))
-  Write-Output 'PASS: role money sweep (operations, warehouse, billing)'
   Invoke-DatabaseCommand $psqlProgram @('-U',$databaseUser,'-X','-q','-v','ON_ERROR_STOP=1','-d',$database,'-f',(Join-Path $repository 'supabase/tests/instrument_register_concurrency.sql'))
   Write-Output 'PASS: two-session instrument commissioning and placement races'
   Invoke-DatabaseCommand $psqlProgram @('-U',$databaseUser,'-X','-q','-v','ON_ERROR_STOP=1','-d',$database,'-f',(Join-Path $repository 'supabase/tests/po_auto_link_concurrency.sql'))
   Write-Output 'PASS: PO auto-link races (po_auto_link_concurrency.sql): job vs job, job vs receive_from_tally'
+  Invoke-DatabaseCommand $psqlProgram @('-U',$databaseUser,'-X','-q','-v','ON_ERROR_STOP=1','-d',$database,'-f',(Join-Path $repository 'supabase/tests/role_money_sweep.sql'))
+  Write-Output 'PASS: role money sweep (operations, warehouse, billing)'
 } finally {
   if ($env:STOCKFLOW_KEEP_DATABASE -eq '1') {
     Write-Output "KEPT DATABASE: $database"

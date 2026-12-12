@@ -1937,6 +1937,13 @@
     "status": "not_deployed"
 },
 {
+    "localFile": "20270221140000_economics_deferred_commands.sql",
+    "localSha256": "63aada1e59d9df2abb1b3dc0093bb25ab8cdb632387653a185eac1217c31dbe9",
+    "remoteVersion": null,
+    "remoteSha256": null,
+    "status": "not_deployed"
+},
+{
     "localFile": "20270222090000_po_auto_link.sql",
     "localSha256": "9c85486e2c90c303544b8c8dc0c913f5f0502b3217abf063be65f2c2bcef1cdb",
     "remoteVersion": null,

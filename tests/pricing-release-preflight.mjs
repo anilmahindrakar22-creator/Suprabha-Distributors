@@ -113,6 +113,7 @@ const pricingReleaseFiles = new Set([
   '20270221110000_usage_events.sql',
   '20270221120000_clear_test_orders.sql',
   '20270221130000_letterhead_ids.sql',
+  '20270221140000_economics_deferred_commands.sql',
   '20270222090000_po_auto_link.sql',
   '20270223090000_instrument_watch.sql',
   '20270223100000_week_visits.sql',
@@ -344,6 +345,7 @@ export const pricingReleaseSqlTests = [
   'supabase/tests/usage_events.sql',
   'supabase/tests/clear_test_orders.sql',
   'supabase/tests/letterhead_ids.sql',
+  'supabase/tests/economics_deferred_commands.sql',
   'supabase/tests/po_auto_link.sql',
   'supabase/tests/instrument_watch.sql',
   'supabase/tests/week_visits.sql',
@@ -351,8 +353,8 @@ export const pricingReleaseSqlTests = [
   'supabase/tests/economic_item_class.sql',
   'supabase/tests/lab_size_segments.sql',
   'supabase/tests/growth_account_last_bought.sql',
-  'supabase/tests/role_money_sweep.sql',
   'supabase/tests/po_auto_link_concurrency.sql',
+  'supabase/tests/role_money_sweep.sql',
 ];
 
 export function pricingReleasePreflight(evidence, files) {
