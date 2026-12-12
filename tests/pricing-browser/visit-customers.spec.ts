@@ -24,13 +24,18 @@ async function fixture(page: Page, failure?: 'network' | 'malformed' | 'conflict
     await route.fulfill({ json: { accounts, page: { page: 1, pageSize: 50, total: accounts.length }, owners: [], territories: [], canAssign: false, canEraseContacts: false, canSeePowerMap: false, actorEmail: 'sales@example.test', today: '2026-10-15', classPolicy: { aMinPaise: '20000000', bMinPaise: '7500000' } } });
   });
   await page.goto('/?view=accounts');
-  await page.getByRole('button', { name: 'More account views', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Accounts', exact: true })).toBeVisible();
+  const directAdd = page.getByRole('button', { name: 'Add customer', exact: true });
+  const more = page.getByRole('button', { name: 'More account views', exact: true });
+  await expect(directAdd.or(more).filter({ visible: true }).first()).toBeVisible();
+  const launcher = await directAdd.isVisible() ? directAdd : more;
+  if (!await directAdd.isVisible()) await launcher.click();
   await page.getByRole('button', { name: 'Add customer', exact: true }).click();
   const form = page.getByRole('form', { name: 'Add customer for visits' });
   await expect(form.getByLabel('Customer name')).toBeFocused();
   await form.getByLabel('Customer name').fill('New visit lab');
   await form.getByLabel('Town (optional)').fill('Bidar');
-  return { posts, form };
+  return { posts, form, launcher };
 }
 test('Sales adds a customer without a ledger and logs the visit on the same record', async ({ page }) => {
   const { posts, form } = await fixture(page);
@@ -59,12 +64,12 @@ for (const failure of ['network', 'malformed'] as const) test(`${failure} save r
   expect(posts[1]).toEqual(posts[0]);
 });
 test('duplicate rejection keeps the form editable and never pretends to save', async ({ page }) => {
-  const { posts, form } = await fixture(page, 'conflict');
+  const { posts, form, launcher } = await fixture(page, 'conflict');
   await form.getByRole('button', { name: 'Save customer', exact: true }).click();
   await expect(form.getByRole('alert')).toHaveText(/already exists/);
   await expect(form.getByLabel('Customer name')).toBeEnabled();
   await expect(form.getByRole('button', { name: 'Cancel', exact: true })).toBeEnabled();
   await form.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'More account views', exact: true })).toBeFocused();
+  await expect(launcher).toBeFocused();
   expect(posts).toHaveLength(1);
 });

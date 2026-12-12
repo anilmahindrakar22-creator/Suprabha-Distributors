@@ -14,6 +14,25 @@ async function mockLinks(page: Page, options: { canAssign?: boolean; waiting?: b
   const gets: string[] = [];
   const posts: Record<string, unknown>[] = [];
   let currentRows = rows.map(row => ({ ...row }));
+  // Growth mounts its revenue-by-brand panel alongside Data health.
+  await page.route('**/api/growth/brands{,?*}', route => route.fulfill({ json: {
+    window: { from: '2025-11-01', to: '2026-11-01', h2From: '2026-05-01' },
+    totals: { salesPaise: 19000000, instrumentSalesPaise: 0, consumablesSalesPaise: 19000000, knownSalesPaise: 19000000, gpPaise: 4000000, marginPct: 22.5 },
+    rows: [{ key: 'brand:1', kind: 'brand', brandCode: 'P1', name: 'Reagents', salesPaise: 19000000, h1Paise: 8000000, h2Paise: 11000000,
+      instrumentSalesPaise: 0, consumablesSalesPaise: 19000000, knownSalesPaise: 19000000, gpPaise: 4000000, marginPct: 22.5, items: 4, lines: [] }],
+  } }));
+  await page.route(url => {
+    const requestUrl = new URL(url);
+    return requestUrl.pathname === '/api/growth' && requestUrl.searchParams.has('period');
+  }, route => route.fulfill({ json: {
+    view: 'period',
+    period: { kind: 'fy', fy: 2026, quarter: null, label: 'FY 2026-27 to 24 Nov', from: '2026-04-01', to: '2026-11-24', running: true },
+    current: { key: 'current', label: 'FY 2026-27 to 24 Nov', from: '2026-04-01', to: '2026-11-24', tree: { revenuePaise: 120000000, repeatPaise: 100000000, bulkPaise: 20000000, bulkInvoices: 1, labsBuying: 10, buyingMonths: 20, perBuyingMonthPaise: 5000000 }, check: { days: 55, historyDays: 55, historySharePct: 100, coverageComplete: true, months: [{ month: '2026-10', state: 'matches' }], state: 'confirmed' } },
+    comparisons: [{ key: 'last_year', label: 'FY 2025-26', from: '2025-04-01', to: '2025-11-24', tree: { revenuePaise: 120000000, repeatPaise: 100000000, bulkPaise: 20000000, bulkInvoices: 1, labsBuying: 10, buyingMonths: 20, perBuyingMonthPaise: 5000000 }, bridge: { h1Paise: 100000000, h2Paise: 120000000, new: { labs: 2, paise: 20000000 }, stopped: { labs: 2, paise: 0 }, stoppedRegular: { labs: 1, paise: 0 }, grew: { labs: 5, paise: 0 }, fell: { labs: 1, paise: 0 }, same: { labs: 2, paise: 0 }, other: { labs: 0, paise: 0 } }, check: { days: 55, historyDays: 55, historySharePct: 100, coverageComplete: true, months: [{ month: '2026-10', state: 'matches' }], state: 'confirmed' } }],
+  } }));
+  await page.route('**/api/instrument-watch?view=windows&page=1', route => route.fulfill({ json: {
+    rows: [], total: 0, openSignals: 0, page: 1, pageSize: 20, labAreas: [],
+  } }));
   await page.route('**/api/accounts**', async route => {
     const body: AccountsResponse = { accounts: [], page: { page: 1, pageSize: 50, total: 0 }, owners: [], territories: [], canAssign: options.canAssign ?? true, canEraseContacts: false, canSeePowerMap: false, actorEmail: 'manager@example.test', today: '2026-10-15', classPolicy: { aMinPaise: '20000000', bMinPaise: '7500000' } };
     await route.fulfill({ json: body });

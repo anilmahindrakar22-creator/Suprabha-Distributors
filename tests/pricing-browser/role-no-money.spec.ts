@@ -142,6 +142,10 @@ async function mockReads(page: Page, role: Role, screen: string, unmocked: strin
     : route.fallback());
   if (screen === 'orders') {
     await read('users?scope=assignable', { users: [{ email, role }] });
+  }
+  // Orders stays mounted after navigation; only Billing may request its money sheet.
+  // Leave Operations requests unmocked so a permission regression still fails.
+  if (role === 'billing') {
     await read('pricing?*', (url: URL) => {
       const order = orders.find(entry => entry.id === url.searchParams.get('orderId'));
       if (!order || url.searchParams.get('view') !== 'billing') return undefined;
@@ -208,6 +212,8 @@ test.describe('Operations never sees money; Billing never sees cost, margin or G
           await page.goto(`/?view=frame&role=${role}&roles=${role}`);
           const stock = page.frameLocator('iframe[title="Suprabha stock dashboard"]');
           await page.waitForLoadState('networkidle');
+          // Check the landing Orders screen too, before navigation can hide its billing sheet.
+          noMoney(await page.locator('main').first().innerText(), role, `${screen} landing Orders`);
           let navigation = page.getByRole('button', { name: new RegExp(`^${target.label}$`, 'i') }).filter({ visible: true });
           if (!await navigation.count()) {
             await page.getByRole('button', { name: 'More', exact: true }).click();

@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { mockGrowth } from './data-health-helpers';
+import { readFileSync } from 'node:fs';
 
 test.beforeEach(async ({ page }) => { await mockProducts(page, economicsData().sourceLines); });
 
@@ -129,6 +130,71 @@ const economicsData = (overrides: Record<string, unknown> = {}) => ({
   policy: { attractiveMonths: 24, reviewMonths: 36, exceptionMonths: 48, forecastWindowMonths: 3, watchRevenuePercent: 80, criticalRevenuePercent: 50 }, ...overrides,
 });
 
+test('Link invoice is the first command under More and absent from the row', async ({ page }) => {
+  await mockWorkspace(page, economicsData({ targets: [target] }));
+  const row = page.locator('[data-instrument-row]').first();
+  await expect(row.getByRole('button', { name: 'Link invoice', exact: true })).toHaveCount(0);
+  await row.getByRole('button', { name: 'More', exact: true }).click();
+  const commands = page.getByRole('region', { name: 'Instrument commands', exact: true });
+  await expect(commands.getByRole('button').first()).toHaveText('Link invoice');
+  await commands.getByRole('button', { name: 'Link invoice', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Link billing', exact: true })).toBeVisible();
+});
+
+for (const mode of ['clean', 'dirty', 'unresolved'] as const) {
+  test(`pending figures disable approval and handle ${mode} forms when cleared`, async ({ page }) => {
+    await page.clock.install();
+    const coverage = JSON.parse(readFileSync('tests/fixtures/sales-coverage-example.json', 'utf8'));
+    let pending = true;
+    let coverageReads = 0;
+    let summaryReads = 0;
+    const proposal = { ...target, approval: 'proposed', health: 'proposed', approvalPreview: { status: 'actuals_only', capitalPaise: '0', instrumentBillingPaise: '0', netInvestmentPaise: '0', expectedMonthlyGpPaise: null, expectedPaybackMonths: null, expectationId: null, policyId: 'policy-1', reviewMonths: 36, exceptionMonths: 48 } };
+    const data = economicsData({ canApprove: true, targets: [proposal] });
+    await page.route('**/api/instrument-economics?**', route => {
+      if (new URL(route.request().url()).searchParams.get('action') !== 'get_sales_coverage') return route.fallback();
+      coverageReads++;
+      return route.fulfill({ json: { ...coverage, rebuild: { state: 'ok', since: null, reason: null, pendingSince: pending ? coverage.importedAt : null } } });
+    });
+    await page.route('**/api/instrument-economics', route => {
+      if (route.request().method() === 'POST') return route.fulfill({ status: 503, json: { error: 'Save result unknown' } });
+      if (route.request().headers()['x-stockflow-economics-view'] === 'summary') summaryReads++;
+      return route.fulfill({ json: workspaceResponse(route, data) });
+    });
+    await page.goto('/?view=instrument-economics');
+    await expect(page.locator('header').getByText('Figures updating', { exact: true })).toBeVisible();
+    await expect(page.locator('[data-instrument-row]').getByRole('button', { name: 'Approve', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: /^To approve / }).click();
+    const panel = page.getByRole('region', { name: 'Selected target details', exact: true });
+    await expect(panel.getByText('Figures updating', { exact: true })).toBeVisible();
+    await expect(panel.locator('option[value="approved"]')).toHaveAttribute('disabled', '');
+    if (mode === 'dirty') await panel.getByLabel('Decision reason', { exact: true }).fill('Keep this draft');
+    if (mode === 'unresolved') {
+      await page.locator('[data-instrument-row]').getByRole('button', { name: 'More', exact: true }).click();
+      await panel.getByLabel('Signed amount', { exact: false }).fill('0');
+      await panel.getByLabel('Entry kind', { exact: true }).selectOption('capital');
+      await panel.getByLabel('Effective date', { exact: true }).fill('2026-09-10');
+      await panel.getByLabel('Reason', { exact: true }).fill('Reviewed instrument acquisition');
+      await panel.getByRole('button', { name: 'Record capital or contribution', exact: true }).click();
+      await expect(page.getByRole('button', { name: 'Retry saved command', exact: true })).toBeVisible();
+      // Remove the edited form so this case checks the unresolved-command guard alone.
+      await panel.getByRole('button', { name: 'Close details', exact: true }).click();
+    }
+    const before = summaryReads;
+    pending = false;
+    await page.clock.fastForward(20_000);
+    await expect.poll(() => coverageReads).toBe(2);
+    if (mode !== 'clean') {
+      await expect(page.getByRole('button', { name: 'Figures updated - Refresh', exact: true })).toBeVisible();
+      if (mode === 'dirty') await expect(panel.getByLabel('Decision reason', { exact: true })).toHaveValue('Keep this draft');
+      else await expect(page.getByRole('button', { name: 'Figures updated - Refresh', exact: true })).toBeDisabled();
+      expect(summaryReads).toBe(before);
+    } else await expect.poll(() => summaryReads).toBe(before + 1);
+    await page.clock.fastForward(60_000);
+    expect(coverageReads).toBe(2);
+    expect(summaryReads).toBe(before + (mode === 'clean' ? 1 : 0));
+  });
+}
+
 test('payback timeline shows forecast against limits', async ({ page }) => {
   const forecastTarget = { ...target, forecastMonths: 14, forecastReview: { status: 'within_limit', policyId: 'policy-1', reviewMonths: 36, exceptionMonths: 48 } };
   await mockWorkspace(page, economicsData({ targets: [forecastTarget] }));
@@ -206,7 +272,7 @@ async function expectUnresolvedRowControls(page: Page) {
   await expect(panel.getByLabel('Signed amount', { exact: false })).toBeDisabled();
   await expect(panel.getByRole('button', { name: 'Record capital or contribution', exact: true })).toBeDisabled();
   for (const name of ['Link invoice', 'Approve']) {
-    const button = row.getByRole('button', { name, exact: true });
+    const button = (name === 'Link invoice' ? panel : row).getByRole('button', { name, exact: true });
     if (await button.count()) await expect(button).toBeDisabled();
   }
   // Disclosure navigation remains available, but every newly opened form is locked.

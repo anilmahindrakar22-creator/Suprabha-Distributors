@@ -25,6 +25,9 @@ async function setupFrame(page: Page) {
 
 // today.spec.ts: decision cards in both lanes. parseToday caps each lane at five.
 async function setupToday(page: Page) {
+  await jsonRoute(page, '**/api/instrument-watch?view=windows&page=1', {
+    rows: [], total: 0, openSignals: 0, page: 1, pageSize: 20, labAreas: [],
+  });
   await jsonRoute(page, '**/api/today**', {
     policyVersion: 'today-v1', generatedAt: now, coverageCertified: true,
     unblock: { total: 12, rows: rows(i => ({ type: 'approve_price', title: lab(i), subtitle: product(i), valuePaise: 4800000,
@@ -286,7 +289,7 @@ test.describe('Screen fit audit @audit', () => {
           orders: content.getByRole('button', { name: /^SF-AUDIT-/ }).first(), requests: content.locator('details[data-request-group] summary').first(),
           accounts: content.getByRole('list', { name: 'Accounts', exact: true }).getByRole('listitem').first(),
           pricing: content.getByRole('region', { name: 'Order prices waiting for approval' }).getByRole('article').first(),
-          economics: content.getByRole('region', { name: 'Economic targets' }).getByRole('article').first(),
+          economics: content.getByRole('region', { name: 'Economic targets' }).locator('[data-instrument-row]').first(),
           growth: content.getByRole('navigation', { name: 'Growth sections', exact: true }).or(content.getByRole('tablist', { name: 'Growth analysis', exact: true })),
         };
         await expect(ready[surface]).toBeVisible({ timeout: 15000 });

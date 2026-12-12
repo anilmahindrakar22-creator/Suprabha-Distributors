@@ -82,6 +82,15 @@ describe('compact economics corrections', () => {
     expect(html).toContain(`type="hidden" name="targetId" value="${target.id}"`);
     expect(html).not.toContain('aria-label="Target"');
     expect(html).toContain('justify-self-start');
+    expect(html).toContain('<div hidden="" class="min-w-0"><input type="hidden" name="targetId"');
+  });
+  it('blocks approval during a rebuild with a visible reason while retaining rejection', () => {
+    const proposal = { ...target, approval: 'proposed' as const, approvalPreview: { status: 'actuals_only' as const, capitalPaise: '0', instrumentBillingPaise: '0', netInvestmentPaise: '0', expectedMonthlyGpPaise: null, expectedPaybackMonths: null, expectationId: null, expectationEffectiveFrom: null, policyId: 'policy-1', reviewMonths: 36, exceptionMonths: 48 } };
+    const data = { generation: 'run-1', canApprove: true } as EconomicsWorkspaceData;
+    const html = renderToStaticMarkup(<ProposedTargetReview target={proposal} data={data} disabled={false} figuresUpdating onSubmit={vi.fn()} />);
+    expect(html).toContain('Figures updating');
+    expect(html).toContain('<option value="approved" disabled="">Approve</option>');
+    expect(html).toContain('<option value="rejected">Reject</option>');
   });
 });
 

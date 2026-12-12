@@ -368,24 +368,25 @@ export function EconomicApprovalPreview({ target }: { target: EconomicTarget }) 
   </section>;
 }
 
-export function ProposedTargetReview({ target, data, disabled, onSubmit }: { target: EconomicTarget; data: EconomicsWorkspaceData; disabled: boolean; onSubmit: (event: SubmitEvent<HTMLFormElement>) => void }) {
+export function ProposedTargetReview({ target, data, disabled, figuresUpdating = false, onSubmit }: { target: EconomicTarget; data: EconomicsWorkspaceData; disabled: boolean; figuresUpdating?: boolean; onSubmit: (event: SubmitEvent<HTMLFormElement>) => void }) {
   const [decision, setDecision] = useState('');
   const administratorRequired = target.approvalPreview?.status === 'director_exception_required';
   const administratorBlocked = administratorRequired && !data.canAdministrator;
-  const canApprove = !administratorBlocked && Boolean(data.generation && target.approvalPreview && ['within_limit', 'actuals_only', 'director_exception_required'].includes(target.approvalPreview.status));
+  const canApprove = !figuresUpdating && !administratorBlocked && Boolean(data.generation && target.approvalPreview && ['within_limit', 'actuals_only', 'director_exception_required'].includes(target.approvalPreview.status));
   const administratorConfirmationRequired = administratorRequired && !!data.canAdministrator;
   return <div className="mt-3 rounded-xl border border-sf-line-soft p-3">
     <div className="flex flex-wrap justify-between gap-2"><strong className="break-words">{target.name}</strong><EconomicHealthBadge health="proposed" /></div>
     <p className="mt-1 text-xs text-sf-muted">{target.customerName} · version {target.version}</p>
     <p className="mt-1 text-xs text-sf-muted">Serial {target.instrumentSerialNumber || '—'} · installed {target.effectiveFrom} · net investment {money(target.netInvestmentPaise)}</p>
     <EconomicApprovalPreview target={target} />
+    {figuresUpdating ? <p className="text-xs text-sf-warning">Figures updating</p> : null}
     {data.canApprove ? <form onSubmit={onSubmit} className="mt-3 grid gap-2"><fieldset disabled={disabled} className="grid gap-2">
       <input type="hidden" name="targetId" value={target.id} /><input type="hidden" name="expectedVersion" value={target.version} /><input type="hidden" name="expectedGeneration" value={data.generation ?? ''} />
       <label className="grid gap-1 text-xs font-semibold">Decision<select name="decision" required value={decision} onChange={event => setDecision(event.target.value)} className="min-h-10 rounded-lg border bg-white px-3 text-sm"><option value="" disabled>Select a decision…</option><option value="approved" disabled={!canApprove}>Approve</option><option value="rejected">Reject</option></select></label>
       <label className="grid gap-1 text-xs font-semibold">Decision reason<textarea name="reason" required minLength={3} rows={2} className="min-h-16 rounded-lg border px-3 py-2 text-sm" /></label>
       {administratorConfirmationRequired ? <label className="flex items-start gap-2 text-xs"><input name="directorException" type="checkbox" required={decision === 'approved'} className="mt-0.5" /> Administrator approval: I confirm this payback beyond the review band</label> : null}
       {administratorBlocked ? <p className="text-xs text-sf-muted">Needs an Administrator to approve (payback over {target.approvalPreview?.reviewMonths} months).</p> : null}
-      {!canApprove && !administratorBlocked ? <p className="text-xs text-sf-warning inline-flex items-center gap-1"><TriangleAlert size={14} aria-hidden="true" className="shrink-0" />Resolve the preview warning and refresh before approving. A rejection can still be recorded with a reason.</p> : null}
+      {!canApprove && !administratorBlocked && !figuresUpdating ? <p className="text-xs text-sf-warning inline-flex items-center gap-1"><TriangleAlert size={14} aria-hidden="true" className="shrink-0" />Resolve the preview warning and refresh before approving. A rejection can still be recorded with a reason.</p> : null}
       <button disabled={disabled || (decision === 'approved' && !canApprove)} className="min-h-10 rounded-lg bg-sf-brand px-3 text-sm font-bold text-white disabled:opacity-50">Submit review</button>
     </fieldset></form> : null}
   </div>;
@@ -533,7 +534,7 @@ export function CommandForm({ action, data, disabled, busy, onSubmit, label, sim
     {action === 'verify_cost' ? <PurchaseCostVerificationFields attributionLines={data.attributionLines ?? []} /> : null}
     {action === 'set_allocation' ? <EconomicAllocationRows targets={targets} /> : null}
     {action === 'set_mapping' || action === 'set_item_group_mapping' ? <MappingOptions key={`${data.generation}:${mappingTargetId}`} data={data} defaultFrom={mappingFrom} /> : null}
-    {fields[action]?.filter(field => action !== 'set_mapping' && action !== 'set_item_group_mapping' && (field.name !== 'directorException' || !!data.canAdministrator)).map(field => <div key={field.name} hidden={linearAcquisition && (['customerId', 'customerSourceId', 'siteId', 'installationId'].includes(field.name) ? acquisitionStep !== 2 : acquisitionStep !== 3)} className="min-w-0"><Field field={field} data={data} defaultTargetId={defaultTargetId} defaultInstallationId={defaultInstallationId} targets={targets} model={action === 'create_target' && field.name === 'modelId' ? { value: lockedModelId || typedModelId, locked: !!lockedModelId, onChange: setTypedModelId } : undefined} /></div>)}
+    {fields[action]?.filter(field => action !== 'set_mapping' && action !== 'set_item_group_mapping' && (field.name !== 'directorException' || !!data.canAdministrator)).map(field => <div key={field.name} hidden={Boolean(field.name === 'targetId' && defaultTargetId && (field.type !== 'group' || targets.find(row => row.id === defaultTargetId)?.kind === 'group')) || (linearAcquisition && (['customerId', 'customerSourceId', 'siteId', 'installationId'].includes(field.name) ? acquisitionStep !== 2 : acquisitionStep !== 3))} className="min-w-0"><Field field={field} data={data} defaultTargetId={defaultTargetId} defaultInstallationId={defaultInstallationId} targets={targets} model={action === 'create_target' && field.name === 'modelId' ? { value: lockedModelId || typedModelId, locked: !!lockedModelId, onChange: setTypedModelId } : undefined} /></div>)}
     {capitalBlocked ? <p className="text-xs text-sf-muted sm:col-span-2">Needs an Administrator to approve (payback over {data.policy.reviewMonths} months).</p> : null}
     {action === 'set_expectation' ? <ExpectationProductRows /> : null}
     {linearAcquisition && acquisitionStep === 2 ? <button type="button" onClick={() => setAcquisitionStep(3)} className="min-h-11 border border-sf-line px-3 sm:col-span-2">Continue to purchase and customer invoice</button> : <button disabled={disabled || capitalBlocked || acquisitionBlocked} className="min-h-11 justify-self-start rounded bg-sf-brand px-4 text-sm font-bold text-white disabled:opacity-50 sm:col-span-2 lg:min-h-9">{busy ? 'Saving…' : label ?? titleFor[action]}</button>}
@@ -922,7 +923,7 @@ function RowReagents({ target, data, disabled, busy, onSubmit, runCommand }: { t
     </> : null}
   </section>;
 }
-function InstrumentRow({ target, data, expanded, onToggle, disabled, busy, onSubmit, runCommand }: { target: EconomicTarget; data: EconomicsWorkspaceData; expanded: boolean; onToggle: () => Promise<boolean>; disabled: boolean; busy: boolean; onSubmit: SubmitCommand; runCommand: InstrumentAddCommand }) {
+function InstrumentRow({ target, data, expanded, onToggle, disabled, busy, figuresUpdating, onSubmit, runCommand }: { target: EconomicTarget; data: EconomicsWorkspaceData; expanded: boolean; onToggle: () => Promise<boolean>; disabled: boolean; busy: boolean; figuresUpdating: boolean; onSubmit: SubmitCommand; runCommand: InstrumentAddCommand }) {
   const [section, setSection] = useState('details');
   const [command, setCommand] = useState<EconomicAction>('record_capital');
   const requestedSection = useRef('details');
@@ -951,9 +952,8 @@ function InstrumentRow({ target, data, expanded, onToggle, disabled, busy, onSub
       <td className={cell}><span className="lg:hidden">Latest reagent GP </span>{reagentAmount(target, target.knownGpPaise).replace(/\.00$/, '')}{target.missingCostLines && !pending ? <span className="block text-sf-warning">{salesWithoutPurchase(target.missingCostLines)}</span> : null}</td>
       <td className={cell + (warning ? ' text-sf-warning' : '')}><span className="lg:hidden">Payback </span>{forecastLabel(target)}{warning ? <span className="block">{review.status === 'limit_exceeded' ? 'Over limit' : review.status === 'non_positive_gp' ? 'Positive GP required' : 'Review required'}</span> : null}</td>
       <td className={cell + ' col-span-2'}><div className="flex flex-wrap items-center gap-1">
-        {pending && data.canApprove ? <button type="button" disabled={disabled || action.waiting} onClick={() => open('approval')} className={button}>Approve</button> : null}
+        {pending && data.canApprove ? <><button type="button" disabled={disabled || action.waiting || figuresUpdating} onClick={() => open('approval')} className={button}>Approve</button>{figuresUpdating ? <span className="text-sf-warning">Figures updating</span> : null}</> : null}
         {target.kind === 'placement' ? <button type="button" disabled={action.waiting} aria-busy={action.waiting} aria-expanded={expanded && section === 'reagents'} onClick={() => open('reagents')} className={button}>{hasReagents(target, data) ? 'Reagents ' + count : data.canManage ? 'Add reagents' : 'Reagents'}{action.waiting ? <span className="ml-1">Loading…</span> : null}</button> : null}
-        {data.canManage && target.kind === 'placement' && !data.instrumentBillings?.some(row => row.target_id === target.id && row.current) && !Number(target.instrumentBillingPaise ?? '0') ? <button type="button" disabled={disabled || action.waiting} onClick={() => open('billing')} className={button}>Link invoice</button> : null}
         {data.canManage ? <button type="button" disabled={action.waiting} onClick={() => open('more')} className={button}>More</button> : null}
       </div></td>
     </tr>
@@ -964,10 +964,11 @@ function InstrumentRow({ target, data, expanded, onToggle, disabled, busy, onSub
         <p className="text-sf-muted">{target.customerName} · {target.siteId} · Since {displayDate(target.effectiveFrom)}{target.instrumentSerialNumber ? ' · Instrument SN ' + target.instrumentSerialNumber : ''}{target.instrumentMovedFrom ? ' · previously at ' + target.instrumentMovedFrom : ''}</p>
         <p>Balance <strong>{compactMoney(target.outstandingPaise)}</strong></p>
         {partialGp ? gpLead : null}
-        {pending && (section === 'details' || section === 'approval') ? <ProposedTargetReview target={target} data={data} disabled={disabled} onSubmit={event => void onSubmit(event, 'approve_target')} /> : null}
+        {pending && (section === 'details' || section === 'approval') ? <ProposedTargetReview target={target} data={data} disabled={disabled} figuresUpdating={figuresUpdating} onSubmit={event => void onSubmit(event, 'approve_target')} /> : null}
         {section === 'billing' && data.canManage ? <CommandForm action="link_instrument_billing" data={data} disabled={disabled} busy={busy} onSubmit={onSubmit} defaultTargetId={target.id} label="Link billing" /> : null}
         {section === 'more' && data.canManage ? <section aria-label="Instrument commands">
-          <label className="grid gap-1">Action<select aria-label="Action" disabled={disabled} value={command} onChange={event => setCommand(event.target.value as EconomicAction)} className="min-h-11 w-full rounded border border-sf-line lg:min-h-9 lg:w-auto"><EconomicActionOptions data={data} instrument /></select></label>
+          {target.kind === 'placement' && !data.instrumentBillings?.some(row => row.target_id === target.id && row.current) && !Number(target.instrumentBillingPaise ?? '0') ? <button type="button" disabled={disabled || action.waiting} onClick={() => open('billing')} className={button}>Link invoice</button> : null}
+          <label className="grid gap-1 lg:w-fit">Action<select aria-label="Action" disabled={disabled} value={command} onChange={event => setCommand(event.target.value as EconomicAction)} className="min-h-11 w-full rounded border border-sf-line lg:min-h-9 lg:w-auto"><EconomicActionOptions data={data} instrument /></select></label>
           <CommandForm key={command} action={command} data={data} disabled={disabled} busy={busy} onSubmit={onSubmit} defaultTargetId={target.id} />
         </section> : null}
         <details open={section === 'reagents'} onToggle={event => { if (event.currentTarget.open) setSection('reagents'); else setSection(value => value === 'reagents' ? 'details' : value); }}><summary className="min-h-11 cursor-pointer py-3 lg:min-h-8 lg:py-2">Reagents</summary>{section === 'reagents' ? <RowReagents target={target} data={data} disabled={disabled} busy={busy} onSubmit={onSubmit} runCommand={runCommand} /> : null}</details>
@@ -1028,10 +1029,17 @@ export function InstrumentEconomicsWorkspace({ embedded = false, onOpenItemAreas
   const retryKey = useRef<{ signature: string; key: string } | null>(null);
   const pendingCommand = useRef<{ action: EconomicAction; payload: Record<string, unknown>; key: string; form: HTMLFormElement | null } | null>(null);
   const [unresolved, setUnresolved] = useState(false); const [busy, setBusy] = useState(false); const busyRef = useRef(false);
+  const unresolvedRef = useRef(unresolved);
+  unresolvedRef.current = unresolved;
   const [savedCommandActor, setSavedCommandActor] = useState<string | null>(null);
   const recoveryReference = useRef<EconomicRecoveryReference | null>(null);
   const [hasSavedPayload, setHasSavedPayload] = useState(false);
   const measurementElement = useRef<HTMLElement>(null);
+  const dirtyForms = useRef(new Set<HTMLElement>());
+  const [coverageVersion, setCoverageVersion] = useState(0);
+  const [figuresUpdating, setFiguresUpdating] = useState(false);
+  const [figuresUpdated, setFiguresUpdated] = useState(false);
+  const wasPending = useRef(false);
   const readView = useRef<Exclude<EconomicsReadView, 'full'>>('summary');
   const readSequence = useRef(0);
   const lastSummary = useRef<EconomicsWorkspaceData | null>(null);
@@ -1122,6 +1130,27 @@ export function InstrumentEconomicsWorkspace({ embedded = false, onOpenItemAreas
     return promise;
   }, []);
   useEffect(() => { loadRef.current = load; }, [load]);
+  const onCoveragePending = useCallback((pending: boolean, hasPendingSince: boolean) => {
+    setFiguresUpdating(pending);
+    const cleared = wasPending.current && !hasPendingSince;
+    wasPending.current = hasPendingSince;
+    if (pending) setFiguresUpdated(false);
+    if (!cleared) return;
+    const dirty = [...dirtyForms.current].some(form => form.isConnected && form.getClientRects().length > 0);
+    if (busyRef.current || unresolvedRef.current || pendingCommand.current || recoveryReference.current || dirty) setFiguresUpdated(true);
+    else { setFiguresUpdated(false); void loadRef.current(); }
+  }, []);
+  useEffect(() => {
+    const root = measurementElement.current;
+    const changed = (event: Event) => {
+      const target = event.target as HTMLElement;
+      const form = target.closest('form') ?? (target.matches('input[type="checkbox"]') ? target.closest('section') : null);
+      if (form) dirtyForms.current.add(form);
+    };
+    root?.addEventListener('input', changed);
+    root?.addEventListener('change', changed);
+    return () => { root?.removeEventListener('input', changed); root?.removeEventListener('change', changed); };
+  }, []);
   useEffect(() => { const controller = new AbortController(); const timer = window.setTimeout(() => void load(controller.signal), 0); return () => { window.clearTimeout(timer); controller.abort(); }; }, [load]);
   useEffect(() => {
     const sample = loadMeasurement.current;
@@ -1201,7 +1230,7 @@ export function InstrumentEconomicsWorkspace({ embedded = false, onOpenItemAreas
         return;
       }
       clearEconomicRecoveryReference(window.sessionStorage); recoveryReference.current = null;
-      pendingCommand.current = null; setHasSavedPayload(false); retryKey.current = null; setSavedCommandActor(null); setUnresolved(false); setNotice(economicCommandNotice(body)); if (commandToSend.form?.isConnected) commandToSend.form.reset(); if (refresh) await load();
+      pendingCommand.current = null; setHasSavedPayload(false); retryKey.current = null; setSavedCommandActor(null); setUnresolved(false); setNotice(economicCommandNotice(body)); if (commandToSend.form?.isConnected) { commandToSend.form.reset(); dirtyForms.current.delete(commandToSend.form); } setCoverageVersion(value => value + 1); if (refresh) await load();
       if (body.entityId && (commandToSend.action === 'register_historical_instrument' || commandToSend.action === 'create_target')) setSavedEntity({ action: commandToSend.action, id: body.entityId, key: commandToSend.key });
       return body;
     } catch (cause) {
@@ -1226,7 +1255,7 @@ export function InstrumentEconomicsWorkspace({ embedded = false, onOpenItemAreas
       if (!response.ok) throw new Error(body.error || 'Unable to check the saved command.');
       if (body.status !== 'accepted' && body.status !== 'not_saved') { setError('The result is still unknown. Check again, or close the unresolved request to block any late save before entering another command.'); return; }
       clearEconomicRecoveryReference(window.sessionStorage); recoveryReference.current = null; pendingCommand.current = null; setHasSavedPayload(false); retryKey.current = null;
-      setSavedCommandActor(null); setUnresolved(false); setNotice(body.status === 'accepted' ? 'The original command was saved. Workspace refreshed.' : 'The request was closed before saving. Late delivery is blocked; you can enter a new command.'); await load();
+      setSavedCommandActor(null); setUnresolved(false); setNotice(body.status === 'accepted' ? 'The original command was saved. Workspace refreshed.' : 'The request was closed before saving. Late delivery is blocked; you can enter a new command.'); if (body.status === 'accepted') setCoverageVersion(value => value + 1); await load();
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to check the saved command.'); }
     finally { busyRef.current = false; setBusy(false); }
   }
@@ -1300,7 +1329,8 @@ export function InstrumentEconomicsWorkspace({ embedded = false, onOpenItemAreas
       {embedded ? null : <Link href="/" aria-label="Back to workspace" className="inline-flex size-11 items-center justify-center text-sf-brand lg:size-8">←</Link>}<h1 className="text-sm font-semibold">Economics</h1>
       <nav aria-label="Economics sections" className="flex items-center gap-2">{(['Instruments', 'Add instrument'] as Tab[]).filter(name => name === 'Instruments' || data?.canManage).map(name => <button key={name} type="button" onClick={() => { setAccountsOpen(false); void openTab(name); }} disabled={loading || waitingTab !== null} aria-busy={waitingTab === name} aria-current={tab === name ? 'page' : undefined} style={{ textDecoration: 'none', borderBottomColor: tab === name ? undefined : 'transparent' }} className={`min-h-11 border-b-2 px-2 font-medium lg:min-h-8 ${tab === name ? 'border-sf-brand text-sf-brand' : 'border-transparent text-sf-muted no-underline'}`}>{name}{name === 'Instruments' ? ` ${data?.targets.length ?? 0}` : ''}</button>)}</nav>
       <div className="flex min-w-0 flex-1 basis-full flex-wrap items-center justify-end gap-x-2 lg:basis-0 lg:gap-x-3">
-        {data ? <SalesCoverageCard key={data.actorEmail} compact roles={data.canAdministrator ? ['administrator'] : data.canManage ? ['management'] : ['accounts']} /> : null}
+        {figuresUpdating ? <output className="text-xs text-sf-warning">Figures updating</output> : figuresUpdated ? <button type="button" disabled={busy || unresolved || loading} onClick={() => { setFiguresUpdated(false); void load(); }} className="min-h-11 text-xs text-sf-brand lg:min-h-8">Figures updated - Refresh</button> : null}
+        {data ? <SalesCoverageCard key={data.actorEmail} compact refreshVersion={coverageVersion} onPendingChange={onCoveragePending} roles={data.canAdministrator ? ['administrator'] : data.canManage ? ['management'] : ['accounts']} /> : null}
         <span title={economicTimestamp(data?.sourceImportedAt)} className="text-xs text-sf-muted">Tally {economicTimestamp(data?.sourceImportedAt)}</span>
         {data ? <button type="button" onClick={() => void openAccounts()} aria-expanded={accountsOpen} className="min-h-11 text-xs text-sf-brand lg:min-h-8">Accounts review ({todoCount})</button> : null}
         <button type="button" aria-label="Refresh" disabled={loading || busy || (unresolved && canRetrySavedCommand)} onClick={() => void load()} className="inline-flex size-11 shrink-0 items-center justify-center rounded border border-sf-line disabled:opacity-50 lg:size-8"><RefreshCw size={14} className={loading ? 'animate-spin' : ''} aria-hidden="true" /></button>
@@ -1311,13 +1341,13 @@ export function InstrumentEconomicsWorkspace({ embedded = false, onOpenItemAreas
     {loading ? <output className="block text-xs text-sf-muted">Loading economics {data ? 'details' : 'data'}…</output> : null}
     {data && accountsOpen ? <section aria-label="Accounts workspace"><button type="button" onClick={() => setAccountsOpen(false)} className="min-h-11 text-sf-brand">Back to instruments</button><AccountsDocumentReview data={data} /><TodoPanel data={data} />{data.canManage ? <CommandForm action="verify_cost" data={data} disabled={unresolved || busy} busy={busy} onSubmit={submit} /> : null}</section> : null}
     {data && !accountsOpen && tab === 'Instruments' ? <>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto]">
         <InstrumentEconomicsPortfolioFilters filters={portfolioFilters} onChange={setPortfolioFilters} total={data.targets.length} matching={visibleTargets.length} />
-        <div aria-label="Instrument queues" className="flex flex-wrap gap-1">{([['all', 'All'], ['approval', `To approve ${approvalCount}`], ['reagents', `No reagents ${withoutReagents}`]] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={queue === value} onClick={() => { setQueue(value); if (value === 'approval') { const first = data.targets.find(row => row.approval === 'proposed'); if (first && expandedId !== first.id) void toggleTarget(first.id); } }} className={`min-h-11 rounded border px-2 text-xs lg:min-h-8 ${queue === value ? 'border-sf-brand text-sf-brand' : 'border-sf-line text-sf-muted'}`}>{label}</button>)}</div>
-        <span className="ml-auto text-xs">Recovered {compactMoney(recovered)} of {compactMoney(invested)}</span>
+        <div aria-label="Instrument queues" className="flex flex-wrap gap-1 max-sm:order-2 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:whitespace-nowrap max-sm:[&_button]:shrink-0">{([['all', 'All'], ['approval', `To approve ${approvalCount}`], ['reagents', `No reagents ${withoutReagents}`]] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={queue === value} onClick={() => { setQueue(value); if (value === 'approval') { const first = data.targets.find(row => row.approval === 'proposed'); if (first && expandedId !== first.id) void toggleTarget(first.id); } }} className={`min-h-11 rounded border px-2 text-xs lg:min-h-8 ${queue === value ? 'border-sf-brand text-sf-brand' : 'border-sf-line text-sf-muted'}`}>{label}</button>)}</div>
+        <span className="ml-auto text-xs max-sm:order-4 max-sm:col-span-2">Recovered {compactMoney(recovered)} of {compactMoney(invested)}</span>
       </div>
-      {labs.length ? <details className="border-b border-sf-line-soft text-xs"><summary className="min-h-11 cursor-pointer py-3 text-sf-muted lg:min-h-8 lg:py-2">Lab totals · {labs.length} labs</summary><div className="grid gap-2 lg:grid-cols-2">{labs.map(lab => <EconomicsLabTotal key={lab.key} lab={lab} forecastWindowMonths={data.policy.forecastWindowMonths} />)}</div></details> : null}
-      <section aria-label="Economic targets"><table className="block w-full border-collapse text-xs lg:table"><thead className="hidden text-left text-sf-muted lg:table-header-group"><tr><th className="px-2 py-2 font-medium">Lab / instrument</th><th className="px-2 font-medium">Recovered of investment</th><th className="px-2 font-medium">Latest month reagent GP</th><th className="px-2 font-medium">Payback</th><th className="px-2 font-medium">Actions</th></tr></thead><tbody className="block lg:table-row-group">{visibleTargets.map(target => <InstrumentRow key={`${queue}:${target.id}`} target={target} data={data} expanded={expandedId === target.id} onToggle={() => toggleTarget(target.id)} disabled={unresolved || busy} busy={busy} onSubmit={submit} runCommand={runInstrumentCommand} />)}</tbody></table>{!visibleTargets.length ? <Empty title={data.targets.length ? 'No matching instruments' : 'No instruments yet'} body={data.targets.length ? 'Change the search or filters to see more instruments.' : 'Use Add instrument to begin.'} /> : null}</section>
+      {labs.length ? <details className="border-b border-sf-line-soft text-xs"><summary className="min-h-11 cursor-pointer py-3 text-sf-muted lg:min-h-8 lg:py-2">Lab totals · {labs.length} {labs.length === 1 ? 'lab' : 'labs'}</summary><div className="grid gap-2 lg:grid-cols-2">{labs.map(lab => <EconomicsLabTotal key={lab.key} lab={lab} forecastWindowMonths={data.policy.forecastWindowMonths} />)}</div></details> : null}
+      <section aria-label="Economic targets"><table className="block w-full border-collapse text-xs lg:table"><thead className="hidden text-left text-sf-muted lg:table-header-group"><tr><th className="px-2 py-2 font-medium">Lab / instrument</th><th className="px-2 font-medium">Recovered of investment</th><th className="px-2 font-medium">Latest month reagent GP</th><th className="px-2 font-medium">Payback</th><th className="px-2 font-medium">Actions</th></tr></thead><tbody className="block lg:table-row-group">{visibleTargets.map(target => <InstrumentRow key={`${queue}:${target.id}`} target={target} data={data} expanded={expandedId === target.id} onToggle={() => toggleTarget(target.id)} disabled={unresolved || busy} busy={busy} figuresUpdating={figuresUpdating} onSubmit={submit} runCommand={runInstrumentCommand} />)}</tbody></table>{!visibleTargets.length ? <Empty title={data.targets.length ? 'No matching instruments' : 'No instruments yet'} body={data.targets.length ? 'Change the search or filters to see more instruments.' : 'Use Add instrument to begin.'} /> : null}</section>
     </> : null}
     {data && !accountsOpen && tab === 'Add instrument' ? <AddInstrumentFlow savedEntity={savedEntity} data={data} disabled={unresolved || busy} busy={busy} onSubmit={submit} runCommand={runInstrumentCommand} onRefresh={load} onDone={async id => { if (await ensureView('detail')) { setQueue('all'); setPortfolioFilters({ query: '', health: 'all', kind: 'all' }); setExpandedId(id); setTab('Instruments'); requestAnimationFrame(() => document.getElementById('economics-instrument-' + id)?.scrollIntoView({ block: 'nearest' })); } }} /> : null}
   </div></main></CostReviewContext.Provider></OpenItemAreasContext.Provider>;

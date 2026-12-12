@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { fetchSalesCoverage, formatPaise, type SalesCoverage } from '@/lib/sales-coverage';
 import { hasAnyStockFlowRole } from '@/lib/user-types';
 
@@ -18,22 +18,37 @@ function windowLabel(window: SalesCoverage['window']) {
   return `${from.getUTCFullYear() === to.getUTCFullYear() ? shortMonth.format(from) : monthYear.format(from)}–${monthYear.format(to)}`;
 }
 
-export function SalesCoverageCard({ roles, compact = false }: { roles: unknown; compact?: boolean }) {
-  return hasAnyStockFlowRole(roles, ['administrator', 'management', 'accounts']) ? <LoadedSalesCoverageCard compact={compact} /> : null;
+type CoverageStatusProps = { refreshVersion?: number; onPendingChange?: (pending: boolean, hasPendingSince: boolean) => void };
+export function SalesCoverageCard({ roles, compact = false, ...status }: { roles: unknown; compact?: boolean } & CoverageStatusProps) {
+  return hasAnyStockFlowRole(roles, ['administrator', 'management', 'accounts']) ? <LoadedSalesCoverageCard compact={compact} {...status} /> : null;
 }
 
-function LoadedSalesCoverageCard({ compact }: { compact: boolean }) {
+function LoadedSalesCoverageCard({ compact, refreshVersion, onPendingChange }: { compact: boolean } & CoverageStatusProps) {
   const [attempt, setAttempt] = useState(0);
+  const pendingStatus = useRef(false);
   const [state, setState] = useState<{ loading: boolean; coverage: SalesCoverage | null; error: boolean }>({ loading: true, coverage: null, error: false });
   useEffect(() => {
     const controller = new AbortController();
-    void fetchSalesCoverage(controller.signal).then(coverage => {
-      if (!controller.signal.aborted) setState({ loading: false, coverage, error: false });
-    }).catch(() => {
-      if (!controller.signal.aborted) setState({ loading: false, coverage: null, error: true });
-    });
-    return () => controller.abort();
-  }, [attempt]);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let pending = pendingStatus.current;
+    async function read() {
+      try {
+        const coverage = await fetchSalesCoverage(controller.signal);
+        if (controller.signal.aborted) return;
+        const rebuild = coverage.rebuild as typeof coverage.rebuild & { pendingSince?: string | null };
+        pending = Boolean(rebuild.pendingSince && rebuild.state !== 'paused');
+        pendingStatus.current = pending;
+        setState({ loading: false, coverage, error: false });
+        onPendingChange?.(pending, Boolean(rebuild.pendingSince));
+      } catch {
+        if (controller.signal.aborted) return;
+        setState(previous => ({ ...previous, loading: false, error: true }));
+      }
+      if (pending) timer = setTimeout(() => void read(), 20_000);
+    }
+    void read();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [attempt, refreshVersion, onPendingChange]);
   function refresh() {
     setState({ loading: true, coverage: null, error: false });
     setAttempt(value => value + 1);

@@ -78,22 +78,25 @@ export function InstrumentAdd({ data, disabled, runCommand, onRefresh, renderRea
     try {
       if (current === 1) {
         const source = basis === 'sold' ? sale! : purchase;
-        const result = await send('register_historical_instrument', { basis, sourceLineId: source.id, expectedSourceRevision: source.revision, customerId: lab.id, installedOn: date, serialNumber: serial.trim(), reason: `Confirmed ${basis} installation from Tally ${source.voucherNumber || 'invoice'}` }, keys[0]);
+        const result = await send('register_historical_instrument', { basis, sourceLineId: source.id, expectedSourceRevision: source.revision, customerId: lab.id, installedOn: date, serialNumber: serial.trim(), reason: `Confirmed ${basis} installation from Tally ${source.voucherNumber || 'invoice'}` }, keys[0], false);
         if (!result?.entityId) throw new Error(); installed = result.entityId; setInstallationId(installed); current = 2; setStep(2);
       }
       if (current === 2) {
         const serialKey = (value: string) => value.trim().toUpperCase().replace(/[\s\-/.]/g, '');
         const installation = data.installations.find(i => i.id === installed) ?? data.installations.find(i => serialKey(i.serialNumber) === serialKey(serial));
         const { lab: hiddenLab, ...fields } = derivedInstrumentFields(purchase, lab, installation, date);
-        // Linking the billing needs only the new target id, so reload once at the end instead of here.
-        const result = await send('create_target', { ...fields, customerId: hiddenLab.id, installationId: installed, acquisitionPurchaseLineId: purchase.id }, keys[1], basis !== 'sold');
+        // The remaining steps need only receipt IDs; refresh the workspace after the whole flow saves.
+        const result = await send('create_target', { ...fields, customerId: hiddenLab.id, installationId: installed, acquisitionPurchaseLineId: purchase.id }, keys[1], false);
         if (!result?.entityId) throw new Error(); target = result.entityId; setTargetId(target); current = 3; setStep(3);
       }
       if (current === 3 && basis === 'sold') {
-        const result = await send('link_instrument_billing', { targetId: target, expectedVersion: 1, sourceLineId: sale!.id, reason: `Tally instrument invoice ${sale!.voucherNumber || 'verified'}` }, keys[2]);
+        const result = await send('link_instrument_billing', { targetId: target, expectedVersion: 1, sourceLineId: sale!.id, reason: `Tally instrument invoice ${sale!.voucherNumber || 'verified'}` }, keys[2], false);
         if (!result) throw new Error();
       }
       setStep(4);
+      // This controlled form keeps its progress across data refreshes. Load the saved target
+      // explicitly: the workspace's dirty-form guard otherwise defers it and hides Done.
+      await onRefresh();
     } catch { setFailed(true); }
     finally { inFlight.current = false; setSaving(false); }
   }

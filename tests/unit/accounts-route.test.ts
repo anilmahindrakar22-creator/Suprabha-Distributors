@@ -246,7 +246,10 @@ describe('accounts API', () => {
     expect(mocks.gateway).not.toHaveBeenCalled();
   });
   it('bounds POST bodies', async () => {
-    expect((await POST(post({ padding: 'x'.repeat(8_192) }))).status).toBe(413);
+    const limit = 16_384;
+    const body = { padding: 'x'.repeat(limit + 1 - JSON.stringify({ padding: '' }).length) };
+    expect(JSON.stringify(body).length).toBe(limit + 1);
+    expect((await POST(post(body))).status).toBe(413);
     expect(mocks.gateway).not.toHaveBeenCalled();
   });
   it('maps unexpected errors to 502', async () => {
