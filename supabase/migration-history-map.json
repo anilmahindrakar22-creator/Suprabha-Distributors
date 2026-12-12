@@ -1970,6 +1970,13 @@
     "remoteVersion": null,
     "remoteSha256": null,
     "status": "not_deployed"
+},
+{
+    "localFile": "20270225090000_lab_size_segments.sql",
+    "localSha256": "7f6c64c30075a961c1ba7d9531eab9d373264f38cc7326510a4f5101909a997f",
+    "remoteVersion": null,
+    "remoteSha256": null,
+    "status": "not_deployed"
 }
                    ],
     "liveCheck":  {

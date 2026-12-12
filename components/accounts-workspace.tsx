@@ -6,6 +6,7 @@ import { FlaskConical, List, ListFilter, X } from 'lucide-react';
 import { AccountLabPage, type LabTabId } from '@/components/account-lab-page';
 import { AccountFilterSheet, type AccountFilterValues } from '@/components/account-filter-sheet';
 import { LabSizeEditor } from '@/components/lab-size-editor';
+import { LabSizeCard } from '@/components/lab-size-card';
 import { parseCustomerSheet, readCustomerMap, type CustomerSheetData } from '@/lib/customer-map';
 import { NewVisitCustomer } from '@/components/new-visit-customer';
 import { Briefcase, Calculator, Check, Coffee, Crown, FileSearch, Gavel, Handshake, Heart, Hourglass, ListChecks, Megaphone, MessageCircleQuestionMark, Snail, Timer, Users, Zap } from 'lucide-react';
@@ -847,7 +848,7 @@ function AccountLabSize({ row, financial, onCancel, onSaved }: {
     return () => controller.abort();
   }, [row.id, revision]);
   return <div className="mt-4 space-y-3 border-t border-sf-line-soft pt-4">
-    {error ? <div role="alert" className="space-y-2"><p>Lab size could not be loaded.</p><div className="flex flex-wrap gap-2"><button type="button" className={buttonClass} onClick={() => { setError(false); setRevision(n => n + 1); }}>Retry</button><button type="button" className={buttonClass} onClick={onCancel}>Cancel</button></div></div> : sheet ? <LabSizeEditor customerId={row.id} labSize={sheet.labSize} financial={financial} startEditing onCancel={onCancel} onSaved={onSaved} /> : <p>Loading lab size…</p>}
+    {error ? <div role="alert" className="space-y-2"><p>Lab size could not be loaded.</p><div className="flex flex-wrap gap-2"><button type="button" className={buttonClass} onClick={() => { setError(false); setRevision(n => n + 1); }}>Retry</button><button type="button" className={buttonClass} onClick={onCancel}>Cancel</button></div></div> : sheet ? sheet.labProfileOptions ? <LabSizeCard customerId={row.id} labProfile={sheet.labProfile} labSize={sheet.labSize} totalOnly={sheet.labProfileTotalOnly} options={sheet.labProfileOptions} suggestions={sheet.labSuggestions} canAddTest={sheet.labCanAddTest === true} financial={financial} startEditing onCancel={onCancel} onSaved={onSaved} onChanged={() => setRevision(n => n + 1)} /> : <LabSizeEditor customerId={row.id} labSize={sheet.labSize} financial={financial} startEditing onCancel={onCancel} onSaved={onSaved} /> : <p>Loading lab size…</p>}
   </div>;
 }
 

@@ -61,6 +61,8 @@ export type GatewayAction =
   | 'check_in'
   | 'record_lab_size'
   | 'record_lab_mix'
+  | 'record_lab_profile'
+  | 'add_lab_special_test'
   | 'confirm_lab_mix'
   | 'set_lab_mix_policy'
   | 'log_visit'
