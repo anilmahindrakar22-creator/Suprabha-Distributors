@@ -8,7 +8,7 @@ import { formatPaise } from '@/lib/wallet-format';
 
 const areaNames: Record<BrandAreaCode, string> = {
   HAEM: 'Haematology', BIOCHEM: 'Biochemistry', IMMUNO: 'Hormones / immunoassay', HBA1C: 'HbA1c',
-  URINE: 'Urine', COAG: 'Coagulation', RAPID: 'Rapid tests / serology', CULTURE: 'Culture',
+  URINE: 'Urine', COAG: 'Coagulation', RAPID: 'Rapid tests / serology', CULTURE: 'Culture', MOLECULAR: 'Molecular / PCR',
 };
 const control = 'min-h-11 w-full min-w-0 max-w-full rounded-lg border border-sf-line bg-white px-3 text-sm disabled:opacity-50';
 const button = 'min-h-11 rounded-lg border border-sf-line px-3 text-sm disabled:opacity-50';

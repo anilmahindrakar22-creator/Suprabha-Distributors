@@ -58,6 +58,11 @@ describe('lab mix read parser', () => {
       expect(parseLabMix(value)).toEqual(value);
     }
   });
+  it('accepts an in-house MOLECULAR area with generic band 1-20', () => {
+    const molecular = { area: 'MOLECULAR', name: 'Molecular / PCR', status: 'in_house', min: 1, max: 20, exact: false };
+    const value = { ...report, areas: [molecular], busiest: null, fit: 'unknown', packWasteRisk: null };
+    expect(parseLabMix(value)).toEqual(value);
+  });
   it('accepts unknown, none and changed-policy straddles', () => {
     expect(parseLabMix({ ...report, areas: [], busiest: null, fit: 'unknown', packWasteRisk: null }).fit).toBe('unknown');
     for (const status of ['not_done', 'sends_out']) {
@@ -94,6 +99,11 @@ describe('lab mix options parser', () => {
     expect(parseLabMixOptions(options)).toEqual(options);
     const subset = { ...options, areas: options.areas.slice(2), tests: [], panels: [] };
     expect(parseLabMixOptions(subset)).toEqual(subset);
+  });
+  it('accepts MOLECULAR after CULTURE with generic bands', () => {
+    const molecular = { code: 'MOLECULAR', name: 'Molecular / PCR', brandsHint: null, bands: generic };
+    const value = { ...options, areas: [...options.areas.slice(0, -1), molecular] };
+    expect(parseLabMixOptions(value).areas.at(-1)).toEqual(molecular);
   });
   it.each([null, {}, { ...options, extra: true }, { ...options, busiestBands: generic },
     { ...options, areas: [options.areas[0], options.areas[0]] }, { ...options, areas: [...options.areas].reverse() },

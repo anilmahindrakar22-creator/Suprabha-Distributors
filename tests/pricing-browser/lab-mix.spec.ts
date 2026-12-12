@@ -5,7 +5,7 @@ const customerId = '66111111-1111-4111-8111-111111111111';
 const name = 'Example Diagnostic Laboratory';
 const reportId = '19300000-0000-4000-8000-000000000001';
 const genericBands = [{ min: 1, max: 20 }, { min: 21, max: 50 }, { min: 51, max: 100 }, { min: 101, max: null }];
-const names = { HAEM: 'Haematology', BIOCHEM: 'Biochemistry', IMMUNO: 'Hormones / immunoassay', HBA1C: 'HbA1c', URINE: 'Urine', COAG: 'Coagulation', RAPID: 'Rapid tests / serology', CULTURE: 'Culture' };
+const names = { HAEM: 'Haematology', BIOCHEM: 'Biochemistry', IMMUNO: 'Hormones / immunoassay', HBA1C: 'HbA1c', URINE: 'Urine', COAG: 'Coagulation', RAPID: 'Rapid tests / serology', CULTURE: 'Culture', MOLECULAR: 'Molecular / PCR' };
 const panelNames = { FERTILITY: 'Fertility', VITD_B12: 'Vitamin D/B12', CARDIAC: 'Cardiac', TUMOUR: 'Tumour markers', INFECTIOUS: 'Infectious', OTHER: 'Other' };
 const options: LabMixOptions = {
   areas: labAreaCodes.map(code => ({ code, name: names[code], brandsHint: code === 'HBA1C' ? null : 'Brand hint', bands: code === 'IMMUNO' ? [{ min: 1, max: 14 }, { min: 15, max: 30 }, { min: 31, max: 60 }, { min: 61, max: null }] : genericBands })),

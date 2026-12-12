@@ -1,4 +1,4 @@
-export const labAreaCodes = ['HAEM', 'BIOCHEM', 'IMMUNO', 'HBA1C', 'URINE', 'COAG', 'RAPID', 'CULTURE'] as const;
+export const labAreaCodes = ['HAEM', 'BIOCHEM', 'IMMUNO', 'HBA1C', 'URINE', 'COAG', 'RAPID', 'CULTURE', 'MOLECULAR'] as const;
 export const labTestCodes = ['TSH', 'FT4', 'FT3_T3', 'VITD', 'B12', 'FERRITIN', 'PROLACTIN', 'BHCG', 'PSA', 'PCT', 'OTHER'] as const;
 export const labPanelCodes = ['FERTILITY', 'VITD_B12', 'CARDIAC', 'TUMOUR', 'INFECTIOUS', 'OTHER'] as const;
 export type LabFit = 'none' | 'vidas' | 'clia' | 'check' | 'unknown';
