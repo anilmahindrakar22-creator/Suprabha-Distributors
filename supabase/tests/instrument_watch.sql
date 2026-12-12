@@ -45,7 +45,8 @@ begin
  insert into private.stockflow_economic_source_vouchers(company_id,source_id,source_revision,business_date,customer_source_id,kind,cancelled,evidence)
  values('iw-co','iw-v-'||extensions.gen_random_uuid(),1,p_on,'iw-src-'||p_customer,'sale',false,'{}') returning id into v_voucher;
  insert into private.stockflow_economic_source_lines(voucher_id,line_key,product_id,quantity,unit,net_sales_paise,evidence)
- values(v_voucher,'1',p_item,p_qty,'pack',100,jsonb_build_object('label',p_item));
+ -- Catalog product id differs from the Tally label, so a join on the wrong key finds nothing.
+ values(v_voucher,'1','p-'||p_item,p_qty,'pack',100,jsonb_build_object('label',p_item));
 end$$;
 
 -- Fixtures: customers, assignments, products.
@@ -65,42 +66,63 @@ begin
   (pg_temp.iw_customer(2),'iw-sales2@test.local',v_t1,current_date,1,'fixture'),
   (pg_temp.iw_customer(3),'iw-sales2@test.local',v_t2,current_date,1,'fixture'),
   (pg_temp.iw_customer(15),'iw-sales@test.local',v_t1,current_date,1,'fixture');
- insert into private.stockflow_products(tally_item_key,name,item_group,base_unit) values
-  ('IW-HAEM','IW CBC Diluent','Sysmex','Nos'),
-  ('IW-MICRO','IW Chrome Plate','Tulip Microexpress','Nos'),
-  ('IW-UNMAPPED','IW Glove Box','Primary','Nos'),
-  ('IW-TSH','IW TSH kit','Primary','Nos'),
-  ('IW-PCR','IW RT-PCR mix','Primary','Nos'),
-  ('IW-AGAR','IW MacConkey agar','Primary','Nos'),
-  ('IW-AMBIG','IW TSH agar','Primary','Nos'),
-  ('IW-T300','IW T300 cap','Primary','Nos'),
-  ('IW-VIDAS','VIDAS Ferritin','BioMerieux','Nos'),
-  ('IW-VITEK','Vitek 2 GN card','BioMerieux','Nos'),
-  ('IW-BIOOTHER','IW Spare part','BioMerieux','Nos'),
-  ('IW-DIASYS','IW TSH CLIA','Diasys Diagnostic India Pvt Ltd','Nos'),
-  ('IW-NIHON','IW Lyse','Nihon Kohden (I) Pvt. Ltd.','Nos'),
-  ('IW-DENGUE','Dengue Day1 30 Test','Primary','Nos'),
-  ('IW-WARMER','Card Warmer CW 2400','Primary','Nos'),
-  ('IW-READER','CR-6800 Matrix Card Reader','Primary','Nos');
+ -- The company's item catalog (economics): product ids p-<label>, groups by name.
+ insert into private.stockflow_economic_item_catalogs(company_id,source_version,observed_at,content)
+ select 'iw-co','iw-fixture',now(),jsonb_build_object(
+  'groups',(select jsonb_agg(jsonb_build_object('id','g-'||x.grp,'name',x.grp)) from (values
+    ('Sysmex'),('Tulip Microexpress'),('Primary'),('BioMerieux'),('Diasys Diagnostic India Pvt Ltd'),('Nihon Kohden (I) Pvt. Ltd.'),
+    ('IW Hormone Group'),('IW None Group')) x(grp)),
+  'products',(select jsonb_agg(jsonb_build_object('id','p-'||x.k,'name',x.nm,'unit','Nos','groupId','g-'||x.grp)) from (values
+   ('IW-HAEM','IW CBC Diluent','Sysmex'),
+   ('IW-MICRO','IW Chrome Plate','Tulip Microexpress'),
+   ('IW-UNMAPPED','IW Glove Box','Primary'),
+   ('IW-TSH','IW TSH kit','Primary'),
+   ('IW-PCR','IW RT-PCR mix','Primary'),
+   ('IW-AGAR','IW MacConkey agar','Primary'),
+   ('IW-AMBIG','IW TSH agar','Primary'),
+   ('IW-T300','IW T300 cap','Primary'),
+   ('IW-VIDAS','VIDAS Ferritin','BioMerieux'),
+   ('IW-VITEK','Vitek 2 GN card','BioMerieux'),
+   ('IW-BIOOTHER','IW Spare part','BioMerieux'),
+   ('IW-BIOFIRE','BioFire BCID2 Panel','BioMerieux'),
+   ('IW-DIASYS','IW TSH CLIA','Diasys Diagnostic India Pvt Ltd'),
+   ('IW-NIHON','IW Lyse','Nihon Kohden (I) Pvt. Ltd.'),
+   ('IW-DENGUE','Dengue Day1 30 Test','Primary'),
+   ('IW-HIVELISA','HIV ELISA kit','Primary'),
+   ('IW-WARMER','Card Warmer CW 2400','Primary'),
+   ('IW-READER','CR-6800 Matrix Card Reader','Primary'),
+   ('IW-GRPHORM','IW Plain Vial','IW Hormone Group'),
+   ('IW-GRPNONE','IW TSH vial','IW None Group')) x(k,nm,grp)));
+ -- Group links (latest row per group name): one area, one explicit "no area".
+ insert into private.stockflow_group_area_links(item_group,area_code,recorded_by) values
+  ('IW Hormone Group','IMMUNO','fixture'),('IW None Group',null,'fixture');
 end$fixtures$;
 
--- A. Item areas: brand group first, then single-area name rules; everything else unmapped.
+-- A. One area list: MOLECULAR added; suggestions from group links, then brand groups, then single-area name rules.
 do $areas$
 declare v_actual jsonb; v_expected jsonb;
 begin
- perform private.stockflow_item_area_seed();
- select jsonb_object_agg(p.tally_item_key,coalesce(a.area,'-')||'/'||coalesce(a.source,'-')) into v_actual
- from private.stockflow_products p left join private.stockflow_item_areas a on a.tally_item_key=p.tally_item_key
- where p.tally_item_key like 'IW-%';
- v_expected:=jsonb_build_object('IW-HAEM','haematology/brand_group','IW-MICRO','microbiology/brand_group',
-  'IW-UNMAPPED','-/-','IW-TSH','immunoassay/name_rule','IW-PCR','molecular/name_rule','IW-AGAR','microbiology/name_rule',
-  'IW-AMBIG','-/-','IW-T300','-/-','IW-VIDAS','immunoassay/brand_group','IW-VITEK','microbiology/brand_group',
-  'IW-BIOOTHER','-/-','IW-DIASYS','biochemistry/brand_group','IW-NIHON','haematology/brand_group',
-  -- Rapid serology cards map to immunoassay; card equipment stays unmapped.
-  'IW-DENGUE','immunoassay/name_rule','IW-WARMER','-/-','IW-READER','-/-');
- if v_actual<>v_expected then raise exception 'IW-A seed mismatch: %',v_actual;end if;
- if private.stockflow_item_area_seed()<>0 then raise exception 'IW-A seed is not idempotent';end if;
- raise notice 'PASS IW-A: item area seed rules';
+ if not exists(select 1 from private.stockflow_lab_areas where code='MOLECULAR' and name='Molecular / PCR' and active) then
+  raise exception 'IW-A MOLECULAR lab area missing';end if;
+ select jsonb_object_agg(m.product_id,coalesce(m.area_code,'-')||'/'||coalesce(m.source,'-')) into v_actual
+ from private.stockflow_item_area_map('iw-co') m;
+ v_expected:=jsonb_build_object('p-IW-HAEM','HAEM/suggested','p-IW-MICRO','CULTURE/suggested',
+  'p-IW-UNMAPPED','-/-','p-IW-TSH','IMMUNO/suggested','p-IW-PCR','MOLECULAR/suggested','p-IW-AGAR','CULTURE/suggested',
+  'p-IW-AMBIG','-/-','p-IW-T300','-/-','p-IW-VIDAS','IMMUNO/suggested','p-IW-VITEK','CULTURE/suggested',
+  'p-IW-BIOOTHER','-/-','p-IW-BIOFIRE','MOLECULAR/suggested','p-IW-DIASYS','BIOCHEM/suggested','p-IW-NIHON','HAEM/suggested',
+  -- Rapid serology cards suggest RAPID; card equipment stays unmapped; hormone markers win (HIV ELISA).
+  'p-IW-DENGUE','RAPID/suggested','p-IW-HIVELISA','IMMUNO/suggested','p-IW-WARMER','-/-','p-IW-READER','-/-',
+  -- IA-2: a group link suggests its area; a group link with no area stops the name rule (TSH).
+  'p-IW-GRPHORM','IMMUNO/suggested','p-IW-GRPNONE','-/-');
+ if v_actual<>v_expected then raise exception 'IW-A map mismatch: %',v_actual;end if;
+ -- The single-item resolver agrees with the set-based map for every item.
+ if exists(select 1 from private.stockflow_item_area_map('iw-co') m
+   where (select row(r.area_code,r.source)::text from private.stockflow_item_area('iw-co',m.product_id) r)
+     is distinct from row(m.area_code,m.source)::text) then
+  raise exception 'IW-A resolver differs from map';end if;
+ if exists(select 1 from private.stockflow_item_area('iw-co','p-IW-NOPE')) then raise exception 'IW-A unknown item resolved';end if;
+ raise notice 'PASS IW-A: lab area master, suggestions and resolver';
+ raise notice 'PASS IA-2: group link suggestion; a group with no area stops name rules';
 end$areas$;
 
 -- B. Upgrade date precedence and step boundaries.
@@ -167,33 +189,33 @@ declare
  v_rows jsonb; v_ids text[]; v_version int; v_count int;
 begin
  -- Sales creates on its own customer (owner) and on a same-territory customer.
- v:=pg_temp.iw('iw-sales','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(1),'area','immunoassay',
+ v:=pg_temp.iw('iw-sales','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(1),'area','IMMUNO',
   'brand','Competitor A','model','X1','ownership','owned','source','seen','plannedOn',v_today+365));
  v_a:=(v->'instrument'->>'id')::uuid;
  if v->'instrument'->>'dueSource'<>'planned' or (v->'instrument'->>'daysLeft')::int<>365 or (v->'instrument'->>'version')::int<>1 then
   raise exception 'IW-C create %',v;end if;
- v:=pg_temp.iw('iw-sales','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(2),'area','haematology',
+ v:=pg_temp.iw('iw-sales','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(2),'area','HAEM',
   'brand','Competitor B','source','lab_said','contractEndsOn',v_today+366));
  v_b:=(v->'instrument'->>'id')::uuid;
- v:=pg_temp.iw('iw-sales','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(1),'area','microbiology',
+ v:=pg_temp.iw('iw-sales','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(1),'area','CULTURE',
   'brand','Competitor C','source','our_view','installedYear',extract(year from v_today)::int-6,'installedApprox',true));
  v_c:=(v->'instrument'->>'id')::uuid;
  if v->'instrument'->>'dueSource'<>'age' then raise exception 'IW-C age source %',v;end if;
- v:=pg_temp.iw('iw-sales','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(1),'area','molecular',
+ v:=pg_temp.iw('iw-sales','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(1),'area','MOLECULAR',
   'brand','Competitor D','source','seen','plannedOn',v_today+100));
  v_d:=(v->'instrument'->>'id')::uuid;
- v:=pg_temp.iw('iw-sales','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(1),'area','biochemistry',
+ v:=pg_temp.iw('iw-sales','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(1),'area','BIOCHEM',
   'brand','Competitor E','source','seen','plannedOn',v_today+50));
  v_e:=(v->'instrument'->>'id')::uuid;
- v:=pg_temp.iw('iw-sales','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(2),'area','biochemistry',
+ v:=pg_temp.iw('iw-sales','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(2),'area','BIOCHEM',
   'brand','Unknown Age','source','seen'));
  v_ask:=(v->'instrument'->>'id')::uuid;
  if v->'instrument'->>'dueSource'<>'ask' or (v->'instrument'->>'dueOn')::date<>v_today+30 then raise exception 'IW-C ask %',v;end if;
  -- Management creates on another territory and on an unassigned customer.
- v:=pg_temp.iw('iw-manager','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(3),'area','immunoassay',
+ v:=pg_temp.iw('iw-manager','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(3),'area','IMMUNO',
   'brand','Other Territory','source','seen','plannedOn',v_today+20));
  v_other:=(v->'instrument'->>'id')::uuid;
- v:=pg_temp.iw('iw-admin','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(4),'area','immunoassay',
+ v:=pg_temp.iw('iw-admin','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(4),'area','IMMUNO',
   'brand','Unassigned Lab','source','seen','plannedOn',v_today+20));
  v_unassigned:=(v->'instrument'->>'id')::uuid;
 
@@ -228,17 +250,17 @@ begin
  v:=pg_temp.iw('iw-sales','instrument_lab',jsonb_build_object('customerId',pg_temp.iw_customer(4)));
  if jsonb_array_length(v->'instruments')<>1 then raise exception 'IW-C sales lab unassigned %',v;end if;
  v:=pg_temp.iw('iw-sales','instrument_save',jsonb_build_object('id',v_other,'version',1,'customerId',pg_temp.iw_customer(3),
-  'area','immunoassay','brand','Other Territory','model','Y','source','seen','plannedOn',v_today+20));
+  'area','IMMUNO','brand','Other Territory','model','Y','source','seen','plannedOn',v_today+20));
  if (v->'instrument'->>'version')::int<>2 then raise exception 'IW-C sales edits other territory %',v;end if;
  v:=pg_temp.iw('iw-sales','instrument_set_step',jsonb_build_object('id',v_unassigned,'version',1,'step','met_decision_maker'));
  if (v->'instrument'->>'version')::int<>2 then raise exception 'IW-C sales steps unassigned lab %',v;end if;
- v:=pg_temp.iw('iw-sales','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(5),'area','molecular',
+ v:=pg_temp.iw('iw-sales','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(5),'area','MOLECULAR',
   'brand','No Assignment','source','seen'));
  if (v->'instrument'->>'customerId')::uuid<>pg_temp.iw_customer(5) then raise exception 'IW-C sales creates on unassigned lab %',v;end if;
  -- Old unprefixed action names are rejected (actions are unique across gateways).
  perform pg_temp.iw_err('iw-manager','windows','{"page":1}','22023');
  perform pg_temp.iw_err('iw-sales','instrument_item_areas','{"page":1}','42501');
- perform pg_temp.iw_err('iw-sales','instrument_set_item_area','{"tallyItemKey":"IW-UNMAPPED","area":"molecular"}','42501');
+ perform pg_temp.iw_err('iw-sales','instrument_set_item_area','{"tallyItemKey":"p-IW-UNMAPPED","area":"MOLECULAR","reason":"Sales try"}','42501'); -- IA-5
  foreach v_version in array array[1,2,3] loop
   perform pg_temp.iw_err((array['iw-operations','iw-billing','iw-warehouse'])[v_version],'instrument_windows','{"page":1}','42501');
   perform pg_temp.iw_err((array['iw-operations','iw-billing','iw-warehouse'])[v_version],'instrument_lab',jsonb_build_object('customerId',pg_temp.iw_customer(1)),'42501');
@@ -251,13 +273,13 @@ begin
 
  -- Version conflict and update.
  perform pg_temp.iw_err('iw-sales','instrument_save',jsonb_build_object('id',v_a,'version',9,'customerId',pg_temp.iw_customer(1),
-  'area','immunoassay','brand','Competitor A','source','seen'),'40001');
+  'area','IMMUNO','brand','Competitor A','source','seen'),'40001');
  perform pg_temp.iw_err('iw-sales','instrument_set_step',jsonb_build_object('id',v_d,'version',1,'step','lost'),'40001');
  v:=pg_temp.iw('iw-sales','instrument_save',jsonb_build_object('id',v_a,'version',1,'customerId',pg_temp.iw_customer(1),
-  'area','immunoassay','brand','Competitor A','model','X2','source','seen','plannedOn',v_today+365,'plannedNote','Planning to buy'));
+  'area','IMMUNO','brand','Competitor A','model','X2','source','seen','plannedOn',v_today+365,'plannedNote','Planning to buy'));
  if (v->'instrument'->>'version')::int<>2 or v->'instrument'->>'model'<>'X2' then raise exception 'IW-C update %',v;end if;
  perform pg_temp.iw_err('iw-sales','instrument_save',jsonb_build_object('id',v_a,'version',2,'customerId',pg_temp.iw_customer(2),
-  'area','immunoassay','brand','Competitor A','source','seen'),'22023');
+  'area','IMMUNO','brand','Competitor A','source','seen'),'22023');
  v:=pg_temp.iw('iw-sales','instrument_set_step',jsonb_build_object('id',v_a,'version',2,'step','met_decision_maker'));
  if (v->'instrument'->>'overdue')::boolean then raise exception 'IW-C step clears overdue %',v;end if;
 
@@ -293,19 +315,19 @@ begin
  perform pg_temp.iw_err('iw-manager','instrument_lab','{"customerId":"not-a-uuid"}','22023');
  perform pg_temp.iw_err('iw-manager','instrument_lab','{"customerId":"e7a10000-0000-4000-8000-999999999999"}','22023');
  perform pg_temp.iw_err('iw-manager','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(1),'area','cardiology','brand','X','source','seen'),'22023');
- perform pg_temp.iw_err('iw-manager','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(1),'area','molecular','brand',repeat('x',81),'source','seen'),'22023');
- perform pg_temp.iw_err('iw-manager','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(1),'area','molecular','brand','','source','seen'),'22023');
- perform pg_temp.iw_err('iw-manager','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(1),'area','molecular','brand','X','source','guess'),'22023');
- perform pg_temp.iw_err('iw-manager','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(1),'area','molecular','brand','X','source','seen','installedYear',1989),'22023');
- perform pg_temp.iw_err('iw-manager','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(1),'area','molecular','brand','X','source','seen','installedYear',extract(year from v_today)::int+2),'22023');
- perform pg_temp.iw_err('iw-manager','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(1),'area','molecular','brand','X','source','seen','plannedOn','2027-02-30'),'22023');
- perform pg_temp.iw_err('iw-manager','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(1),'area','molecular','brand','X','source','seen','plannedNote',repeat('x',301)),'22023');
- perform pg_temp.iw_err('iw-manager','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(1),'area','molecular','brand','X','source','seen','version',1),'22023');
- perform pg_temp.iw_err('iw-manager','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(1),'area','molecular','brand','X','source','seen','installedApprox','yes'),'22023');
+ perform pg_temp.iw_err('iw-manager','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(1),'area','MOLECULAR','brand',repeat('x',81),'source','seen'),'22023');
+ perform pg_temp.iw_err('iw-manager','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(1),'area','MOLECULAR','brand','','source','seen'),'22023');
+ perform pg_temp.iw_err('iw-manager','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(1),'area','MOLECULAR','brand','X','source','guess'),'22023');
+ perform pg_temp.iw_err('iw-manager','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(1),'area','MOLECULAR','brand','X','source','seen','installedYear',1989),'22023');
+ perform pg_temp.iw_err('iw-manager','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(1),'area','MOLECULAR','brand','X','source','seen','installedYear',extract(year from v_today)::int+2),'22023');
+ perform pg_temp.iw_err('iw-manager','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(1),'area','MOLECULAR','brand','X','source','seen','plannedOn','2027-02-30'),'22023');
+ perform pg_temp.iw_err('iw-manager','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(1),'area','MOLECULAR','brand','X','source','seen','plannedNote',repeat('x',301)),'22023');
+ perform pg_temp.iw_err('iw-manager','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(1),'area','MOLECULAR','brand','X','source','seen','version',1),'22023');
+ perform pg_temp.iw_err('iw-manager','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(1),'area','MOLECULAR','brand','X','source','seen','installedApprox','yes'),'22023');
  perform pg_temp.iw_err('iw-manager','instrument_set_step',jsonb_build_object('id',v_c,'version',1,'step','done'),'22023');
  perform pg_temp.iw_err('iw-manager','instrument_set_step',jsonb_build_object('id',v_c,'version',1,'step','demo_done','stepOn',v_today+1),'22023');
- perform pg_temp.iw_err('iw-manager','instrument_set_item_area','{"tallyItemKey":"IW-NOPE","area":"molecular"}','22023');
- perform pg_temp.iw_err('iw-manager','instrument_set_item_area','{"tallyItemKey":"IW-UNMAPPED"}','22023');
+ perform pg_temp.iw_err('iw-manager','instrument_set_item_area','{"tallyItemKey":"p-IW-NOPE","area":"MOLECULAR","reason":"Test reason"}','22023');
+ perform pg_temp.iw_err('iw-manager','instrument_set_item_area','{"tallyItemKey":"p-IW-UNMAPPED","reason":"Test reason"}','22023');
  raise notice 'PASS IW-C: instruments, windows order, versions, events, permissions and validation';
 end$instruments$;
 
@@ -369,12 +391,21 @@ begin
  v_scan:=private.stockflow_instrument_signal_scan();
  select string_agg(right(customer_id::text,2)||':'||kind||':'||coalesce(tally_item_key,area,''),',' order by right(customer_id::text,2),kind)
  into v_actual from private.stockflow_instrument_signals where customer_id::text like 'e7a10000-%' and status='open';
- v_expected:='10:new_lab:,12:jump:IW-HAEM,15:jump:IW-HAEM,16:drop:IW-VIDAS,19:drop:IW-VIDAS,20:new_category:microbiology,25:jump:IW-DENGUE';
+ v_expected:='10:new_lab:,12:jump:p-IW-HAEM,15:jump:p-IW-HAEM,16:drop:p-IW-VIDAS,19:drop:p-IW-VIDAS,20:new_category:CULTURE,25:jump:p-IW-DENGUE';
  if v_actual is distinct from v_expected then raise exception 'IW-D signals % (scan %)',v_actual,v_scan;end if;
  select * into v_signal from private.stockflow_instrument_signals where customer_id=pg_temp.iw_customer(12) and kind='jump';
  if v_signal.detail->'before'<>'[5,5,5,5,5,5]'::jsonb or v_signal.detail->'after'<>'[7,7]'::jsonb
-  or v_signal.detail->>'label'<>'IW CBC Diluent' or v_signal.area<>'haematology' then
+  or v_signal.detail->>'label'<>'IW CBC Diluent' or v_signal.area<>'HAEM' then
   raise exception 'IW-D jump detail %',v_signal.detail;end if;
+ if v_signal.detail ? 'reason' then raise exception 'IW-D non-rapid jump has a reason %',v_signal.detail;end if;
+ -- IA-3 (owner, 12 Dec 2026): a RAPID item's jump stays a RAPID signal with its reason; no IMMUNO signal, no instrument.
+ select * into v_signal from private.stockflow_instrument_signals where customer_id=pg_temp.iw_customer(25) and kind='jump';
+ if v_signal.area<>'RAPID' or v_signal.detail->>'reason' is distinct from 'Rapid test volume up'
+  or v_signal.detail->>'label'<>'Dengue Day1 30 Test' or v_signal.instrument_id is not null then
+  raise exception 'IA-3 rapid jump %/%',v_signal.area,v_signal.detail;end if;
+ if exists(select 1 from private.stockflow_instrument_signals where customer_id=pg_temp.iw_customer(25) and area='IMMUNO') then
+  raise exception 'IA-3 rapid jump raised an IMMUNO signal';end if;
+ raise notice 'PASS IA-3: rapid jump raises a RAPID signal, not IMMUNO';
 
  -- Idempotent: a second scan adds nothing.
  select count(*) into v_open from private.stockflow_instrument_signals where status='open';
@@ -384,7 +415,7 @@ begin
   raise exception 'IW-D scan not idempotent %',v_scan2;end if;
  begin
   insert into private.stockflow_instrument_signals(customer_id,kind,area,tally_item_key,detected_on)
-  values(pg_temp.iw_customer(12),'jump','haematology','IW-HAEM',v_today);
+  values(pg_temp.iw_customer(12),'jump','HAEM','p-IW-HAEM',v_today);
   raise exception 'IW-D duplicate open signal allowed';
  exception when unique_violation then null;
  end;
@@ -421,7 +452,7 @@ begin
   raise exception 'IW-D dismissed signal not reopened after 90 days';end if;
 
  -- Sales converts the signal of customer 15 into an instrument of that lab.
- v:=pg_temp.iw('iw-sales','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(15),'area','haematology',
+ v:=pg_temp.iw('iw-sales','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(15),'area','HAEM',
   'brand','Workload Analyser','source','lab_said'));
  v_instrument:=(v->'instrument'->>'id')::uuid;
  select * into v_signal from private.stockflow_instrument_signals where customer_id=pg_temp.iw_customer(15) and status='open';
@@ -442,18 +473,66 @@ end$signals$;
 do $item_areas$
 declare v jsonb;
 begin
- v:=pg_temp.iw('iw-manager','instrument_item_areas','{"page":1,"unmappedOnly":true}');
- if exists(select 1 from jsonb_array_elements(v->'rows') r where r->>'area' is not null) then raise exception 'IW-E unmapped filter %',v;end if;
- if not exists(select 1 from jsonb_array_elements(v->'rows') r where r->>'tallyItemKey'='IW-AMBIG')
-  and (v->>'total')::int<=50 then raise exception 'IW-E unmapped item missing %',v;end if;
- v:=pg_temp.iw('iw-admin','instrument_set_item_area','{"tallyItemKey":"IW-UNMAPPED","area":"molecular"}');
- if (select area||'/'||source||'/'||updated_by from private.stockflow_item_areas where tally_item_key='IW-UNMAPPED')
-  <>'molecular/manual/iw-admin@test.local' then raise exception 'IW-E set area';end if;
- v:=pg_temp.iw('iw-manager','instrument_set_item_area','{"tallyItemKey":"IW-HAEM","area":null}');
- if (select area is null and source='manual' from private.stockflow_item_areas where tally_item_key='IW-HAEM') is not true then
-  raise exception 'IW-E clear area';end if;
- perform pg_temp.iw_err('iw-manager','instrument_set_item_area','{"tallyItemKey":"IW-HAEM","area":"cardiology"}','22023');
- perform pg_temp.iw_err('iw-manager','instrument_item_areas','{"page":1,"unmappedOnly":"yes"}','22023');
+ -- List: keys match lib/instrument-watch.ts parseItemAreas; filters all|suggested|none|<code>; search name or group.
+ v:=pg_temp.iw('iw-manager','instrument_item_areas','{"page":1,"filter":"all","search":null}');
+ if (select array_agg(k order by k) from jsonb_object_keys(v) k)<>array['labAreas','page','pageSize','rows','total']
+  or (v->>'total')::int<>20 or (v->>'pageSize')::int<>50
+  or v->'labAreas'<>(select jsonb_agg(jsonb_build_object('code',code,'name',name) order by sort_order,code) from private.stockflow_lab_areas where active)
+  or exists(select 1 from jsonb_array_elements(v->'rows') r
+   where (select array_agg(k order by k) from jsonb_object_keys(r) k)<>array['area','changedBy','changedOn','itemGroup','name','source','tallyItemKey']
+    or r->>'changedBy' is not null or r->>'changedOn' is not null) then raise exception 'IW-E list shape %',v;end if;
+ v:=pg_temp.iw('iw-manager','instrument_item_areas','{"page":1,"filter":"none"}');
+ if exists(select 1 from jsonb_array_elements(v->'rows') r where r->>'area' is not null)
+  or not exists(select 1 from jsonb_array_elements(v->'rows') r where r->>'tallyItemKey'='p-IW-AMBIG') then raise exception 'IW-E none filter %',v;end if;
+ v:=pg_temp.iw('iw-manager','instrument_item_areas','{"page":1,"filter":"RAPID"}');
+ if (select string_agg(r->>'tallyItemKey',',') from jsonb_array_elements(v->'rows') r) is distinct from 'p-IW-DENGUE' then raise exception 'IW-E code filter %',v;end if;
+ v:=pg_temp.iw('iw-manager','instrument_item_areas','{"page":1,"filter":"suggested","search":"biomer"}');
+ if (v->>'total')::int<>3 then raise exception 'IW-E group search %',v;end if;
+ v:=pg_temp.iw('iw-manager','instrument_item_areas','{"page":1,"search":"plain vial"}');
+ if (v->>'total')::int<>1 or v->'rows'->0->>'area'<>'IMMUNO' or v->'rows'->0->>'itemGroup'<>'IW Hormone Group' then raise exception 'IW-E name search %',v;end if;
+ perform pg_temp.iw_err('iw-manager','instrument_item_areas','{"page":1,"filter":"NOPE"}','22023');
+ perform pg_temp.iw_err('iw-manager','instrument_item_areas','{"page":1,"unmappedOnly":true}','22023');
+
+ -- IA-1: a confirmed link beats the suggestion (including a confirmed "no area").
+ v:=pg_temp.iw('iw-admin','instrument_set_item_area','{"tallyItemKey":"p-IW-UNMAPPED","area":"MOLECULAR","reason":"Used on PCR bench"}');
+ if (select array_agg(k order by k) from jsonb_object_keys(v) k)<>array['area','changedBy','changedOn','source','tallyItemKey']
+  or v->>'area'<>'MOLECULAR' or v->>'source'<>'confirmed' or v->>'changedBy'<>'iw-admin@test.local'
+  or (v->>'changedOn')::date<>(now() at time zone 'Asia/Kolkata')::date then raise exception 'IA-1 set result %',v;end if;
+ if (select reason||'/'||recorded_by||'/'||area_code from private.stockflow_economic_item_area_links where company_id='iw-co' and product_id='p-IW-UNMAPPED')
+  <>'Used on PCR bench/iw-admin@test.local/MOLECULAR' then raise exception 'IA-1 link row';end if;
+ v:=pg_temp.iw('iw-manager','instrument_set_item_area','{"tallyItemKey":"p-IW-HAEM","areaCode":"BIOCHEM","reason":"Lab uses it on chemistry"}');
+ if (select row(area_code,source)::text from private.stockflow_item_area('iw-co','p-IW-HAEM'))<>row('BIOCHEM','confirmed')::text then
+  raise exception 'IA-1 confirmed beats brand group';end if;
+ v:=pg_temp.iw('iw-manager','instrument_set_item_area','{"tallyItemKey":"p-IW-TSH","area":null,"reason":"Not a lab reagent"}');
+ if (select row(area_code,source)::text from private.stockflow_item_area('iw-co','p-IW-TSH'))<>row(null::text,'confirmed')::text then
+  raise exception 'IA-1 confirmed no area beats name rule';end if;
+ v:=pg_temp.iw('iw-manager','instrument_item_areas','{"page":1,"search":"IW TSH kit"}');
+ if v->'rows'->0->>'source'<>'confirmed' or v->'rows'->0->>'area' is not null or v->'rows'->0->>'changedBy'<>'iw-manager@test.local' then
+  raise exception 'IA-1 list confirmed row %',v;end if;
+ -- Expected link: a stale one is a conflict.
+ perform pg_temp.iw_err('iw-manager','instrument_set_item_area',jsonb_build_object('tallyItemKey','p-IW-TSH','area','IMMUNO','reason','Retry',
+  'expectedLinkId','00000000-0000-4000-8000-000000000000'),'40001');
+ raise notice 'PASS IA-1: confirmed link beats suggestion';
+
+ -- IA-4: unknown or inactive area code, bad reason, unknown item.
+ perform pg_temp.iw_err('iw-manager','instrument_set_item_area','{"tallyItemKey":"p-IW-HAEM","area":"cardiology","reason":"Test reason"}','22023');
+ perform pg_temp.iw_err('iw-manager','instrument_set_item_area','{"tallyItemKey":"p-IW-HAEM","area":"HAEM","reason":"no"}','22023');
+ perform pg_temp.iw_err('iw-manager','instrument_set_item_area','{"tallyItemKey":"p-IW-HAEM","area":"HAEM"}','22023');
+ perform pg_temp.iw_err('iw-manager','instrument_set_item_area','{"tallyItemKey":"p-IW-HAEM","area":"HAEM","areaCode":"HAEM","reason":"Test reason"}','22023');
+ perform pg_temp.iw_err('iw-manager','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(1),'area','haematology','brand','X','source','seen'),'22023');
+ update private.stockflow_lab_areas set active=false where code='COAG';
+ perform pg_temp.iw_err('iw-manager','instrument_set_item_area','{"tallyItemKey":"p-IW-HAEM","area":"COAG","reason":"Test reason"}','22023');
+ perform pg_temp.iw_err('iw-manager','instrument_save',jsonb_build_object('customerId',pg_temp.iw_customer(1),'area','COAG','brand','X','source','seen'),'22023');
+ update private.stockflow_lab_areas set active=true where code='COAG';
+ raise notice 'PASS IA-4: unknown area code is 22023';
+
+ -- IA-5: only management and administrators write item areas.
+ foreach v in array array['"iw-sales"','"iw-operations"','"iw-billing"','"iw-warehouse"']::jsonb[] loop
+  perform pg_temp.iw_err(v#>>'{}','instrument_set_item_area','{"tallyItemKey":"p-IW-HAEM","area":"HAEM","reason":"Test reason"}','42501');
+ end loop;
+ if exists(select 1 from private.stockflow_economic_item_area_links where company_id='iw-co' and recorded_by not in ('iw-admin@test.local','iw-manager@test.local')) then
+  raise exception 'IA-5 non-management write recorded';end if;
+ raise notice 'PASS IA-5: non-management write is 42501';
  raise notice 'PASS IW-E: management item area map';
 end$item_areas$;
 

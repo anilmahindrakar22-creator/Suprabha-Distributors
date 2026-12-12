@@ -1,8 +1,9 @@
 // Instrument upgrade watch: response types, strict parsers and plain-word labels.
 // Gateway: public.stockflow_instrument_watch_gateway. No money appears in any of these shapes.
 
-export const instrumentAreas = ['immunoassay', 'microbiology', 'molecular', 'haematology', 'biochemistry'] as const;
-export type InstrumentArea = typeof instrumentAreas[number];
+/** A lab area code from stockflow_lab_areas (for example HAEM, COAG); names come from the labAreas list the server returns. */
+export type InstrumentArea = string;
+export type LabArea = { code: string; name: string };
 export const instrumentSteps = ['none', 'met_decision_maker', 'demo_done', 'quote_sent', 'registered', 'won', 'lost'] as const;
 export type InstrumentStep = typeof instrumentSteps[number];
 export const instrumentOwnerships = ['owned', 'rented', 'reagent_rental', 'unknown'] as const;
@@ -18,7 +19,7 @@ export type InstrumentWindowRow = {
   brand: string; model: string | null; dueOn: string; daysLeft: number; dueSource: InstrumentDueSource;
   step: InstrumentStep; expectedStep: InstrumentExpectedStep | null; overdue: boolean;
 };
-export type InstrumentWindows = { rows: InstrumentWindowRow[]; total: number; openSignals: number; page: number; pageSize: 20 };
+export type InstrumentWindows = { rows: InstrumentWindowRow[]; total: number; openSignals: number; page: number; pageSize: 20; labAreas: LabArea[] };
 
 export type LabInstrument = {
   id: string; customerId: string; area: InstrumentArea; brand: string; model: string | null; ownership: InstrumentOwnership;
@@ -39,16 +40,17 @@ export type InstrumentSignal = {
 };
 export type InstrumentSignalRow = InstrumentSignal & { customerId: string; customerName: string; town: string | null };
 export type InstrumentLabDetail = {
-  customer: { id: string; name: string; town: string | null }; instruments: LabInstrument[]; signals: InstrumentSignal[];
+  customer: { id: string; name: string; town: string | null }; instruments: LabInstrument[]; signals: InstrumentSignal[]; labAreas: LabArea[];
 };
-export type InstrumentSignals = { rows: InstrumentSignalRow[]; total: number; page: number; pageSize: 20 };
-export type ItemAreaRow = { tallyItemKey: string; name: string; itemGroup: string | null; area: InstrumentArea | null; source: 'brand_group' | 'name_rule' | 'manual' | null };
-export type ItemAreas = { rows: ItemAreaRow[]; total: number; page: number; pageSize: 50 };
+export type InstrumentSignals = { rows: InstrumentSignalRow[]; total: number; page: number; pageSize: 20; labAreas?: LabArea[] };
+/** One item and its test type. `source` says whether the area is confirmed by a person or only suggested; changedBy/changedOn describe the last confirmed change. */
+export type ItemAreaRow = { tallyItemKey: string; name: string; itemGroup: string | null; area: InstrumentArea | null; source: 'confirmed' | 'suggested' | null; changedBy: string | null; changedOn: string | null };
+export type ItemAreas = { rows: ItemAreaRow[]; total: number; page: number; pageSize: 50; labAreas: LabArea[] };
 export type ResolvedSignal = {
   id: string; customerId: string; kind: SignalKind; area: InstrumentArea | null; tallyItemKey: string | null;
   status: 'converted' | 'dismissed'; note: string | null; instrumentId: string | null; version: number;
 };
-export type SetItemAreaResult = { tallyItemKey: string; area: InstrumentArea | null; source: 'manual' };
+export type SetItemAreaResult = { tallyItemKey: string; area: InstrumentArea | null; source: 'confirmed'; changedBy: string | null; changedOn: string | null };
 
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const text = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
@@ -63,6 +65,9 @@ const nullableOneOf = (value: unknown, values: readonly string[]) => value === n
 const quantities = (value: unknown, length: number) => Array.isArray(value) && value.length === length && value.every(item => typeof item === 'number' && Number.isFinite(item) && item >= 0);
 // Exactly these keys: an unexpected key (for example a money field) is a contract breach.
 const exact = (value: Record<string, unknown>, keys: readonly string[]) => Object.keys(value).length === keys.length && keys.every(key => key in value);
+const areaCode = (value: unknown) => typeof value === 'string' && /^[A-Z0-9_]{1,20}$/.test(value);
+const nullableAreaCode = (value: unknown) => value === null || areaCode(value);
+const validLabAreas = (value: unknown) => Array.isArray(value) && value.length <= 40 && value.every(item => object(item) && exact(item, ['code', 'name']) && areaCode(item.code) && text(item.name));
 const dueSources = ['planned', 'contract', 'age', 'ask'] as const;
 const expectedSteps = ['none', 'met_decision_maker', 'demo_done', 'quote_sent', 'registered'] as const;
 const signalKinds = ['new_lab', 'jump', 'drop', 'new_category'] as const;
@@ -73,11 +78,11 @@ const signalKeys = ['id', 'kind', 'area', 'tallyItemKey', 'detail', 'detectedOn'
 
 function validWindowRow(row: unknown): boolean {
   return object(row) && exact(row, windowKeys) && uuid(row.instrumentId) && uuid(row.customerId) && text(row.customerName) && nullableText(row.town)
-    && oneOf(row.area, instrumentAreas) && text(row.brand) && nullableText(row.model) && date(row.dueOn) && integer(row.daysLeft)
+    && areaCode(row.area) && text(row.brand) && nullableText(row.model) && date(row.dueOn) && integer(row.daysLeft)
     && oneOf(row.dueSource, dueSources) && oneOf(row.step, instrumentSteps) && nullableOneOf(row.expectedStep, expectedSteps) && typeof row.overdue === 'boolean';
 }
 function validInstrument(row: unknown): boolean {
-  return object(row) && exact(row, instrumentKeys) && uuid(row.id) && uuid(row.customerId) && oneOf(row.area, instrumentAreas) && text(row.brand)
+  return object(row) && exact(row, instrumentKeys) && uuid(row.id) && uuid(row.customerId) && areaCode(row.area) && text(row.brand)
     && nullableText(row.model) && oneOf(row.ownership, instrumentOwnerships)
     && (row.installedYear === null || (Number.isSafeInteger(row.installedYear) && Number(row.installedYear) >= 1990 && Number(row.installedYear) <= 2200))
     && typeof row.installedApprox === 'boolean' && nullableDate(row.contractEndsOn) && nullableText(row.supplier) && oneOf(row.source, instrumentSources)
@@ -89,7 +94,7 @@ function validInstrument(row: unknown): boolean {
 function validDetail(kind: unknown, detail: unknown): boolean {
   if (!object(detail)) return false;
   if (kind === 'new_lab') return exact(detail, ['firstSaleOn']) && date(detail.firstSaleOn);
-  if (kind === 'jump') return exact(detail, ['before', 'after', 'label']) && quantities(detail.before, 6) && quantities(detail.after, 2) && text(detail.label);
+  if (kind === 'jump') return (exact(detail, ['before', 'after', 'label']) || (exact(detail, ['before', 'after', 'label', 'reason']) && text(detail.reason) && detail.reason.length <= 120)) && quantities(detail.before, 6) && quantities(detail.after, 2) && text(detail.label);
   if (kind === 'drop') return exact(detail, ['before', 'lastSaleOn', 'label']) && quantities(detail.before, 6) && date(detail.lastSaleOn) && text(detail.label);
   if (kind === 'new_category') return exact(detail, ['items', 'labels']) && Array.isArray(detail.items) && detail.items.every(text) && Array.isArray(detail.labels) && detail.labels.every(text);
   return false;
@@ -97,15 +102,15 @@ function validDetail(kind: unknown, detail: unknown): boolean {
 function validSignalShape(row: Record<string, unknown>): boolean {
   const { kind } = row;
   const areaOk = kind === 'new_lab' ? row.area === null && row.tallyItemKey === null
-    : kind === 'new_category' ? oneOf(row.area, instrumentAreas) && row.tallyItemKey === null
-      : oneOf(row.area, instrumentAreas) && text(row.tallyItemKey);
+    : kind === 'new_category' ? areaCode(row.area) && row.tallyItemKey === null
+      : areaCode(row.area) && text(row.tallyItemKey);
   return oneOf(kind, signalKinds) && areaOk && validDetail(kind, row.detail) && date(row.detectedOn) && Number.isSafeInteger(row.version) && Number(row.version) >= 1 && uuid(row.id);
 }
 const validSignal = (row: unknown) => object(row) && exact(row, signalKeys) && validSignalShape(row);
 const pageOk = (value: unknown) => Number.isInteger(value) && Number(value) >= 1 && Number(value) <= 4000;
 
 export function parseInstrumentWindows(value: unknown): InstrumentWindows {
-  if (!object(value) || !exact(value, ['rows', 'total', 'openSignals', 'page', 'pageSize']) || !Array.isArray(value.rows) || !count(value.total) || !count(value.openSignals)
+  if (!object(value) || !exact(value, ['rows', 'total', 'openSignals', 'page', 'pageSize', 'labAreas']) || !validLabAreas(value.labAreas) || !Array.isArray(value.rows) || !count(value.total) || !count(value.openSignals)
     || !pageOk(value.page) || value.pageSize !== 20 || value.rows.length > 20 || value.rows.length > Number(value.total) || !value.rows.every(validWindowRow)) {
     throw new Error('Invalid instrument windows response');
   }
@@ -113,7 +118,7 @@ export function parseInstrumentWindows(value: unknown): InstrumentWindows {
 }
 
 export function parseInstrumentLab(value: unknown): InstrumentLabDetail {
-  if (!object(value) || !exact(value, ['customer', 'instruments', 'signals']) || !object(value.customer) || !exact(value.customer, ['id', 'name', 'town'])
+  if (!object(value) || !exact(value, ['customer', 'instruments', 'signals', 'labAreas']) || !validLabAreas(value.labAreas) || !object(value.customer) || !exact(value.customer, ['id', 'name', 'town'])
     || !uuid(value.customer.id) || !text(value.customer.name) || !nullableText(value.customer.town)
     || !Array.isArray(value.instruments) || !value.instruments.every(validInstrument) || !Array.isArray(value.signals) || !value.signals.every(validSignal)) {
     throw new Error('Invalid instrument lab response');
@@ -122,7 +127,7 @@ export function parseInstrumentLab(value: unknown): InstrumentLabDetail {
 }
 
 export function parseInstrumentSignals(value: unknown): InstrumentSignals {
-  if (!object(value) || !exact(value, ['rows', 'total', 'page', 'pageSize']) || !Array.isArray(value.rows) || !count(value.total) || !pageOk(value.page)
+  if (!object(value) || !(exact(value, ['rows', 'total', 'page', 'pageSize']) || (exact(value, ['rows', 'total', 'page', 'pageSize', 'labAreas']) && validLabAreas(value.labAreas))) || !Array.isArray(value.rows) || !count(value.total) || !pageOk(value.page)
     || value.pageSize !== 20 || value.rows.length > 20 || value.rows.length > Number(value.total)
     || !value.rows.every(row => object(row) && exact(row, [...signalKeys, 'customerId', 'customerName', 'town']) && uuid(row.customerId) && text(row.customerName) && nullableText(row.town) && validSignalShape(row))) {
     throw new Error('Invalid instrument signals response');
@@ -131,10 +136,10 @@ export function parseInstrumentSignals(value: unknown): InstrumentSignals {
 }
 
 export function parseItemAreas(value: unknown): ItemAreas {
-  if (!object(value) || !exact(value, ['rows', 'total', 'page', 'pageSize']) || !Array.isArray(value.rows) || !count(value.total) || !pageOk(value.page)
+  if (!object(value) || !exact(value, ['rows', 'total', 'page', 'pageSize', 'labAreas']) || !validLabAreas(value.labAreas) || !Array.isArray(value.rows) || !count(value.total) || !pageOk(value.page)
     || value.pageSize !== 50 || value.rows.length > 50 || value.rows.length > Number(value.total)
-    || !value.rows.every(row => object(row) && exact(row, ['tallyItemKey', 'name', 'itemGroup', 'area', 'source']) && text(row.tallyItemKey) && text(row.name) && nullableText(row.itemGroup)
-      && nullableOneOf(row.area, instrumentAreas) && nullableOneOf(row.source, ['brand_group', 'name_rule', 'manual']))) {
+    || !value.rows.every(row => object(row) && exact(row, ['tallyItemKey', 'name', 'itemGroup', 'area', 'source', 'changedBy', 'changedOn']) && text(row.tallyItemKey) && text(row.name) && nullableText(row.itemGroup)
+      && nullableAreaCode(row.area) && nullableOneOf(row.source, ['confirmed', 'suggested']) && nullableText(row.changedBy) && nullableDate(row.changedOn))) {
     throw new Error('Invalid item areas response');
   }
   return value as ItemAreas;
@@ -149,7 +154,7 @@ export function parseResolvedSignal(value: unknown): ResolvedSignal {
   if (!object(value) || !exact(value, ['signal']) || !object(value.signal)) throw new Error('Invalid signal response');
   const row = value.signal;
   if (!exact(row, ['id', 'customerId', 'kind', 'area', 'tallyItemKey', 'status', 'note', 'instrumentId', 'version']) || !uuid(row.id) || !uuid(row.customerId)
-    || !oneOf(row.kind, signalKinds) || !nullableOneOf(row.area, instrumentAreas) || !nullableText(row.tallyItemKey) || !oneOf(row.status, ['converted', 'dismissed'])
+    || !oneOf(row.kind, signalKinds) || !nullableAreaCode(row.area) || !nullableText(row.tallyItemKey) || !oneOf(row.status, ['converted', 'dismissed'])
     || !nullableText(row.note) || !(row.instrumentId === null || uuid(row.instrumentId)) || !Number.isSafeInteger(row.version) || Number(row.version) < 1) {
     throw new Error('Invalid signal response');
   }
@@ -157,7 +162,7 @@ export function parseResolvedSignal(value: unknown): ResolvedSignal {
 }
 
 export function parseSetItemArea(value: unknown): SetItemAreaResult {
-  if (!object(value) || !exact(value, ['tallyItemKey', 'area', 'source']) || !text(value.tallyItemKey) || !nullableOneOf(value.area, instrumentAreas) || value.source !== 'manual') {
+  if (!object(value) || !exact(value, ['tallyItemKey', 'area', 'source', 'changedBy', 'changedOn']) || !text(value.tallyItemKey) || !nullableAreaCode(value.area) || value.source !== 'confirmed' || !nullableText(value.changedBy) || !nullableDate(value.changedOn)) {
     throw new Error('Invalid item area response');
   }
   return value as SetItemAreaResult;
@@ -187,25 +192,24 @@ const nextSteps: Record<InstrumentExpectedStep, string> = {
 /** The step to take next, in the words used on Today. */
 export const nextStepLabel = (expected: InstrumentExpectedStep) => nextSteps[expected];
 
-export const areaLabels: Record<InstrumentArea, string> = {
-  immunoassay: 'Immunoassay', microbiology: 'Microbiology', molecular: 'Molecular', haematology: 'Haematology', biochemistry: 'Biochemistry',
-};
-export const areaLabel = (area: InstrumentArea) => areaLabels[area];
+/** The name of an area code from the server's labAreas list; an unknown code is shown as itself. */
+export const areaName = (area: InstrumentArea, labAreas: readonly LabArea[] = []) => labAreas.find(item => item.code === area)?.name ?? area;
 export const ownershipLabels: Record<InstrumentOwnership, string> = { owned: 'Owned', rented: 'Rented', reagent_rental: 'Reagent rental', unknown: 'Not known' };
 export const sourceLabels: Record<InstrumentSource, string> = { seen: 'Seen by us', lab_said: 'Lab said', our_view: 'Our view' };
 
 const average = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
 /** One plain line saying why a signal exists. Quantities are kits, never money. */
-export function signalReason(signal: Pick<InstrumentSignal, 'kind' | 'area' | 'detail'>): string {
+export function signalReason(signal: Pick<InstrumentSignal, 'kind' | 'area' | 'detail'>, labAreas: readonly LabArea[] = []): string {
   const detail = signal.detail;
   if (signal.kind === 'new_lab') return 'New lab: record instruments';
   if (signal.kind === 'jump' && Array.isArray(detail.before) && Array.isArray(detail.after) && typeof detail.label === 'string') {
-    return `Workload up: ${detail.label} ${Math.round(average(detail.before as number[]))} → ${Math.round(average(detail.after as number[]))} a month`;
+    const lead = typeof detail.reason === 'string' && detail.reason ? detail.reason : `Workload up: ${detail.label}`;
+    return `${lead}${typeof detail.reason === 'string' && detail.reason ? ':' : ''} ${Math.round(average(detail.before as number[]))} → ${Math.round(average(detail.after as number[]))} a month`;
   }
   if (signal.kind === 'drop' && typeof detail.label === 'string') return `Stopped buying ${detail.label}: did they change instrument?`;
   if (signal.kind === 'new_category' && Array.isArray(detail.labels)) {
     const names = (detail.labels as string[]).slice(0, 2).join(', ');
-    return `New ${signal.area ? areaLabel(signal.area) : ''} tests: ${names}`.replace('  ', ' ');
+    return `New ${signal.area ? areaName(signal.area, labAreas) : ''} tests: ${names}`.replace('  ', ' ');
   }
   return 'Check instrument plan';
 }

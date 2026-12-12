@@ -484,10 +484,10 @@ describe('instrument economics presentation', () => {
   });
   it('retains over-recovery as a visible surplus rather than losing it at zero outstanding', () => {
     const html = renderToStaticMarkup(<EconomicTargetCard target={{ ...target, capitalPaise: '55000000', recoveryPaise: '57000025', outstandingPaise: '0', missingCostLines: 0 }} />);
-    expect(html).toContain('Recorded surplus');
+    expect(html).toContain('Surplus above investment');
     expect(html).toContain('₹20,000.25');
-    expect(html).toContain('not cash receipts');
-    expect(renderToStaticMarkup(<EconomicTargetCard target={target} />)).not.toContain('Recorded surplus');
+    expect(html).toContain('Recovered ₹5,70,000.25 against ₹5,50,000.00');
+    expect(renderToStaticMarkup(<EconomicTargetCard target={target} />)).not.toContain('Surplus above investment');
   });
   it('leads with period and lifetime reagent GP before investment recovery', () => {
     const html = renderToStaticMarkup(<EconomicTargetCard target={{ ...target, salesFrom: '2026-07-23' }} period="September 2026" lifetime={{ salesPaise: '15000', knownGpPaise: '12000', lines: 3, missingCostLines: 0 }} />);

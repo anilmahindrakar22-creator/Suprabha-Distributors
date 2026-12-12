@@ -1,7 +1,6 @@
 'use client';
 
-import { PageHeader, pageActionClass } from './page-header';
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type SubmitEvent } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode, type SubmitEvent } from 'react';
 import Link from 'next/link';
 import { LeakageEconomicsVariance } from '@/components/leakage-economics-variance';
 import { EconomicDocumentExclusions } from '@/components/economic-document-exclusions';
@@ -9,7 +8,7 @@ import { LeakageCaseHistory } from '@/components/leakage-case-history';
 import { LeakageCaseStatus } from '@/components/leakage-case-status';
 import { LeakageClassificationFields } from '@/components/leakage-classification-fields';
 import { buildLeakageClassification, leakageReasonLabels } from '@/lib/leakage-classification';
-import { Activity, AlertTriangle, CheckCircle2, CircleDollarSign, CircleAlert, CircleCheck, Info, TriangleAlert, RefreshCw, ShieldAlert } from 'lucide-react';
+import { Activity, AlertTriangle, CheckCircle2, ChevronDown, CircleDollarSign, CircleAlert, CircleCheck, Info, TriangleAlert, RefreshCw, ShieldAlert } from 'lucide-react';
 import type { EconomicAction, EconomicException, EconomicTarget, EconomicsWorkspaceData as BaseEconomicsWorkspaceData, LeakageCase } from '@/lib/instrument-economics-types';
 import { mergeDetail } from '@/lib/instrument-economics-detail-merge';
 import { buildAllocationShares, buildPurchaseAllocations, costVerificationSaleLines, purchaseMatchKind } from '@/lib/instrument-economics-forms';
@@ -27,6 +26,7 @@ import { SalesCoverageCard } from '@/components/sales-coverage-card';
 import { InstrumentAdd, type InstrumentAddCommand } from '@/components/instrument-add';
 import { niceTicks } from '@/lib/chart-ticks';
 import { labTotals } from '@/lib/economics-lab-totals';
+import { hiddenItemsNote, recoverySurplusPaise, splitItemsByClass, type ItemClass } from '@/lib/instrument-economics';
 import { EconomicsLabTotal } from '@/components/economics-lab-total';
 
 type EconomicsWorkspaceData = BaseEconomicsWorkspaceData & { canAdministrator?: boolean };
@@ -71,15 +71,6 @@ function economicTimestamp(value: string | null | undefined): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? 'Unavailable' : economicTimestampFormat.format(date);
 }
-function recoverySurplusPaise(target: EconomicTarget): string | null {
-  if (!/^-?\d+$/.test(target.capitalPaise) || !/^-?\d+$/.test(target.recoveryPaise)) return null;
-  const surplus = BigInt(target.recoveryPaise) - BigInt(target.capitalPaise);
-  return surplus > BigInt(0) ? surplus.toString() : null;
-}
-function RecoverySurplus({ target }: { target: EconomicTarget }) {
-  const surplus = recoverySurplusPaise(target);
-  return surplus !== null ? <Metric label="Recorded surplus" value={money(surplus)} hint="Economic recovery above capital; not cash receipts" /> : null;
-}
 function rupeesToPaise(value: string): string {
   const normalized = value.trim();
   if (!/^-?(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(normalized)) throw new Error('Enter an amount with up to two decimal places.');
@@ -91,7 +82,7 @@ function forecastLabel(target: EconomicTarget): string {
   if (target.approval === 'proposed') return 'Pending approval';
   if (target.capitalEvidenceCurrent === false || target.instrumentBillingCurrent === false) return 'Evidence review required';
   if (/^0+$/.test(target.capitalPaise)) return 'Not applicable';
-  if (/^0+$/.test(target.outstandingPaise) && target.approval === 'approved' && target.missingCostLines === 0 && target.health !== 'data_incomplete') return 'Recorded recovery complete';
+  if (/^0+$/.test(target.outstandingPaise) && target.approval === 'approved' && target.missingCostLines === 0 && target.health !== 'data_incomplete') return !target.pooledIn && recoverySurplusPaise(target.capitalPaise, target.recoveryPaise) ? `Recovered in full · ${money(recoverySurplusPaise(target.capitalPaise, target.recoveryPaise)!)} surplus` : 'Recorded recovery complete';
   return target.forecastMonths == null ? 'Unavailable' : `${target.forecastMonths} months`;
 }
 export function EconomicHealthBadge({ health }: { health: Health }) {
@@ -285,6 +276,7 @@ function InvestmentRecovery({ target, policyWindowMonths, businessDate }: { targ
   const recovered = recoveredInvestmentPaise(target);
   const investment = target.netInvestmentPaise ?? target.capitalPaise;
   const pending = target.approval === 'proposed';
+  const surplus = pending ? null : recoverySurplusPaise(target.capitalPaise, target.recoveryPaise);
   const percent = pending ? null : recoveryPercent(recovered, investment);
   return <section aria-label="Investment and recovery" className="mt-4 rounded-xl border border-sf-line-soft p-3">
     {pending ? <p className="text-sm text-sf-muted">Investment {money(investment)} · recovery starts after approval</p> : <p className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"><span><span className="text-base font-extrabold text-sf-strong">{money(recovered)}</span> <span className="text-sm text-sf-muted">recovered of {money(investment)}</span></span><span className="text-sm text-sf-muted">Balance <strong className="text-sf-strong">{money(target.outstandingPaise)}</strong></span></p>}
@@ -294,10 +286,9 @@ function InvestmentRecovery({ target, policyWindowMonths, businessDate }: { targ
     <dl className="mt-3 grid gap-2 sm:grid-cols-3">
       <Metric label="Investment" value={money(investment)} hint="Instrument cost less net instrument billing" />
       <Metric label="Capital recovered" value={pending ? 'Pending approval' : money(recovered)} hint={pending ? 'Reagent GP has not been calculated yet' : target.missingCostLines ? 'Verified GP and contributions only; costs still need review' : 'Cumulative reagent GP and eligible contributions'} />
-      <Metric label="Balance to recover" value={money(target.outstandingPaise)} hint={pending ? 'Before reagent GP review' : target.missingCostLines ? 'Provisional while costs need review' : 'After recorded recovery'} />
+      {surplus ? <Metric label="Surplus above investment" value={money(surplus)} hint={`Recovered ${money(target.recoveryPaise)} against ${money(target.capitalPaise)}`} /> : <Metric label="Balance to recover" value={money(target.outstandingPaise)} hint={pending ? 'Before reagent GP review' : target.missingCostLines ? 'Provisional while costs need review' : 'After recorded recovery'} />}
     </dl>
     <p className="mt-3 text-xs text-sf-muted">Instrument cost {money(target.capitalPaise)} · Instrument billed {money(billing)}. Recovery is economic recovery, not cash collected.</p>
-    <dl className="mt-2"><RecoverySurplus target={target} /></dl>
     </details>
   </section>;
 }
@@ -324,6 +315,7 @@ export function EconomicTargetCard({ target, selected, pooledInName, expanded, o
 export function CumulativeFinancialBreakdown({ target, lifetime = target.reagentLifetime }: { target: EconomicTarget; lifetime?: ReagentLifetime }) {
   const saleDate = target.salesFrom === null ? null : target.salesFrom ?? target.effectiveFrom;
   const gpUnavailable = !lifetime || (lifetime.lines > 0 && lifetime.missingCostLines === lifetime.lines);
+  const cumulativeSurplus = target.approval === 'proposed' ? null : recoverySurplusPaise(target.capitalPaise, target.recoveryPaise);
   const sales = saleDate && lifetime ? reagentAmount(target, lifetime.salesPaise) : 'Unavailable';
   const gp = saleDate && lifetime && !gpUnavailable ? reagentAmount(target, lifetime.knownGpPaise) : 'Unavailable';
   return <section aria-label="Cumulative financial breakdown">
@@ -337,8 +329,7 @@ export function CumulativeFinancialBreakdown({ target, lifetime = target.reagent
         </> : null}
         <Metric label="Recovered investment" value={target.approval === 'proposed' ? 'Pending approval' : money(recoveredInvestmentPaise(target))} hint="Cumulative reagent GP and eligible contributions; excludes instrument billing" />
         <Metric label="Total including instrument billing" value={money(target.recoveryPaise)} hint="Instrument billing plus recovered investment; not cash receipts" />
-        <RecoverySurplus target={target} />
-        <Metric label="Balance to recover" value={money(target.outstandingPaise)} />
+        {cumulativeSurplus ? <Metric label="Surplus above investment" value={money(cumulativeSurplus)} hint={`Recovered ${money(target.recoveryPaise)} against ${money(target.capitalPaise)}`} /> : <Metric label="Balance to recover" value={money(target.outstandingPaise)} />}
       </> : null}
       <Metric label="Reagent sales since sale" value={sales} hint={lifetime ? `${lifetime.lines} attributed invoice lines` : 'Lifetime evidence unavailable'} />
       <Metric label="Reagent GP since sale" value={gp} hint={lifetime?.missingCostLines ? `${gpUnavailable ? '' : 'Partial · '}${lifetime.missingCostLines} ${lifetime.missingCostLines === 1 ? 'line' : 'lines'} without purchase cost` : 'Actual net reagent sales less attributable Tally purchase cost'} />
@@ -572,7 +563,7 @@ function ItemCommand({ action, fields, label, tone = 'plain', disabled, onSubmit
 }
 // Add or remove reagent items for one instrument. Removing stops counting from today and keeps earlier sales.
 // Ticks are collected locally and saved together, so one save rebuilds economics once.
-type ChecklistMember = { id: string; name: string };
+type ChecklistMember = { id: string; name: string; itemClass?: ItemClass };
 type LabArea = { code: string; name: string };
 type ItemCatalog = NonNullable<EconomicsWorkspaceData['itemGroupCatalogs']>[number];
 
@@ -586,23 +577,29 @@ function catalogGroupMembers(catalog: ItemCatalog | undefined, groupId: string):
       visited.add(current); current = groups.get(current)?.parentId;
     }
     return false;
-  }).map(({ id, name }) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+  }).map(({ id, name, itemClass }) => ({ id, name, ...(itemClass ? { itemClass } : {}) })).sort((a, b) => a.name.localeCompare(b.name));
 }
+
+/** Set when the workspace can send the user to Growth > Data health > Item areas, the one place to edit test types. */
+const OpenItemAreasContext = createContext<((search: string) => void) | undefined>(undefined);
 
 function itemAreaLookup(data: EconomicsWorkspaceData, companyId: string) {
   // Workspace rows already contain only the latest link, including null clears.
   const links = new Map((data.itemAreas ?? []).filter(row => row.companyId === companyId).map(row => [row.productId, row]));
   const areas = new Map<string, LabArea>((data.labAreas ?? []).map(area => [area.code, area]));
-  return { links, areaOf: (id: string) => areas.get(links.get(id)?.areaCode ?? '') ?? null };
+  return { links, areaOf: (id: string): (LabArea & { suggested?: boolean }) | null => { const link = links.get(id); const area = areas.get(link?.areaCode ?? ''); return area ? { ...area, ...(link?.source === 'suggested' ? { suggested: true } : {}) } : null; } };
 }
 
-function ItemChecklist({ members, isCounted, setMany, toggle, locked, canEdit, groupLabel, groupId, areaOf, rowNote, labAreas, tools }: {
+function ItemChecklist({ members: allMembers, isCounted, setMany, toggle, locked, canEdit, groupLabel, groupId, areaOf, rowNote, labAreas, tools }: {
   members: ChecklistMember[]; isCounted: (id: string) => boolean; setMany: (ids: string[], desired: boolean) => void; toggle: (id: string, desired: boolean) => void;
-  locked: boolean; canEdit: boolean; groupLabel: string; groupId: string; areaOf: (id: string) => LabArea | null; rowNote: (id: string) => string | null;
+  locked: boolean; canEdit: boolean; groupLabel: string; groupId: string; areaOf: (id: string) => (LabArea & { suggested?: boolean }) | null; rowNote: (id: string) => string | null;
   labAreas: readonly LabArea[]; tools?: (shown: ChecklistMember[]) => ReactNode;
 }) {
+  const openItemAreas = useContext(OpenItemAreasContext);
   const [query, setQuery] = useState('');
   const [chip, setChip] = useState('ALL');
+  const { reagents: members, instruments: hiddenInstruments, parts: hiddenParts } = splitItemsByClass(allMembers);
+  const hiddenNote = hiddenItemsNote(hiddenInstruments.length, hiddenParts.length);
   const counts = new Map<string, number>();
   for (const item of members) { const code = areaOf(item.id)?.code ?? 'NONE'; counts.set(code, (counts.get(code) ?? 0) + 1); }
   const chips = [{ code: 'ALL', name: 'All', count: members.length }, ...labAreas.filter(area => counts.has(area.code)).map(area => ({ ...area, count: counts.get(area.code)! })), { code: 'NONE', name: 'No area', count: counts.get('NONE') ?? 0 }];
@@ -617,27 +614,25 @@ function ItemChecklist({ members, isCounted, setMany, toggle, locked, canEdit, g
       {members.length > 8 ? <><label className="sr-only" htmlFor={`find-group-item-${groupId}`}>Find an item in {groupLabel}</label><input id={`find-group-item-${groupId}`} type="search" value={query} onChange={event => setQuery(event.currentTarget.value)} placeholder="Find an item" className="min-h-11 w-full rounded-lg border border-sf-line px-3 text-sm sm:w-64" /></> : null}
       {canEdit ? <><button type="button" disabled={locked || everyShownCounted} onClick={() => setMany(shownMembers.map(item => item.id), true)} className="min-h-11 rounded-lg border border-sf-line px-3 text-sm font-bold text-sf-brand disabled:opacity-50">{activeQuery ? 'Tick all shown' : 'Tick all'}</button><button type="button" disabled={locked || noneShownCounted} onClick={() => setMany(shownMembers.map(item => item.id), false)} className="min-h-11 rounded-lg border border-sf-line px-3 text-sm font-bold text-sf-brand disabled:opacity-50">{activeQuery ? 'Untick all shown' : 'Untick all'}</button></> : null}
     </div>
+    {hiddenNote ? <p className="mt-1 text-xs text-sf-muted">{hiddenNote}</p> : null}
     {tools?.(shownMembers)}
+    {openItemAreas ? <button type="button" onClick={() => openItemAreas(groupLabel)} className="mt-1 min-h-11 text-left text-sm font-semibold text-sf-brand underline">Change test types in Item areas</button> : null}
     {activeQuery ? <output className="mt-1 block w-full text-xs text-sf-muted">{shownMembers.length || !query.trim() ? `Showing ${shownMembers.length} of ${members.length} items` : `No items match “${query.trim()}”.`}</output> : null}
     <ul aria-label={`Items in ${groupLabel}`} className="mt-2 max-h-80 divide-y divide-sf-line-soft overflow-y-auto">{shownMembers.map(item => {
       const counted = isCounted(item.id); const note = rowNote(item.id); const area = areaOf(item.id);
       return <li key={item.id} className="flex min-h-11 items-start gap-3 py-2"><input type="checkbox" aria-label={`Count ${item.name} for this instrument`} checked={counted} disabled={locked} onChange={event => toggle(item.id, event.currentTarget.checked)} className="mt-0.5 size-5 shrink-0" />
-        <span className="min-w-0"><span className={`block break-words text-sm ${counted ? '' : 'text-sf-muted line-through'}`}>{item.name}</span>{note ? <span className="block text-xs text-sf-muted">{note}</span> : area ? <span className="block text-xs text-sf-muted">{area.name}</span> : null}</span></li>;
+        <span className="min-w-0"><span className={`block break-words text-sm ${counted ? '' : 'text-sf-muted line-through'}`}>{item.name}</span>{note ? <span className="block text-xs text-sf-muted">{note}</span> : area ? <span className="block text-xs text-sf-muted">{area.name}{area.suggested ? ' (suggested)' : ''}</span> : null}</span></li>;
     })}</ul>
     {noneCounted ? <p className="mt-2 text-xs text-sf-warning">Nothing in {groupLabel} will count for this instrument. To stop counting the whole group, remove the group instead.</p> : null}
   </>;
 }
 
 function GroupItemsList({ groupId, groupLabel, members, startFrom, today, canEdit, disabled, targetName, scope, runCommand, countedItem, itemState, addFrom, data }: {
-  groupId: string; groupLabel: string; members: { id: string; name: string }[]; startFrom: string; today: string; canEdit: boolean; disabled: boolean; targetName: string;
+  groupId: string; groupLabel: string; members: ChecklistMember[]; startFrom: string; today: string; canEdit: boolean; disabled: boolean; targetName: string;
   scope: { companyId: string; modelId: string; targetId: string }; runCommand: InstrumentAddCommand; countedItem: (productId: string) => boolean; itemState: Map<string, string>; addFrom: (productId: string) => string;
   data: EconomicsWorkspaceData;
 }) {
-  const areaSelectId = useId();
   const [pending, setPending] = useState<Map<string, boolean>>(() => new Map());
-  const [areaCode, setAreaCode] = useState('');
-  const [areaPanelOpen, setAreaPanelOpen] = useState(false);
-  const [areaSelection, setAreaSelection] = useState<Set<string>>(() => new Set());
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const batchKey = useRef<string | null>(null);
@@ -650,7 +645,7 @@ function GroupItemsList({ groupId, groupLabel, members, startFrom, today, canEdi
     batchKey.current = null;
     setPending(current => { const next = new Map(current); for (const productId of ids) { if (desired === countedItem(productId)) next.delete(productId); else next.set(productId, desired); } return next; });
   };
-  const { links, areaOf } = itemAreaLookup(data, scope.companyId);
+  const { areaOf } = itemAreaLookup(data, scope.companyId);
   const fromFor = (productId: string, desired: boolean) => desired ? addFrom(productId) : itemState.has(productId) ? today : startFrom;
   const save = async () => {
     if (savingRef.current || !pending.size) return;
@@ -662,38 +657,8 @@ function GroupItemsList({ groupId, groupLabel, members, startFrom, today, canEdi
       if (result) { batchKey.current = null; setPending(new Map()); }
     } finally { savingRef.current = false; setSaving(false); }
   };
-  const applyArea = async (shown: ChecklistMember[]) => {
-    if (savingRef.current || locked || !shown.length || shown.length > 200) return;
-    savingRef.current = true; setSaving(true);
-    try {
-      const result = await runCommand('set_item_areas', { companyId: scope.companyId, reason: `Area set in ${groupLabel} for ${targetName}`, areaCode: areaCode || null, items: shown.map(item => ({ productId: item.id, expectedLinkId: links.get(item.id)?.linkId ?? null })) }, crypto.randomUUID());
-      if (result) { setAreaPanelOpen(false); setAreaSelection(new Set()); }
-    } finally { savingRef.current = false; setSaving(false); }
-  };
   return <>
-    <ItemChecklist members={members} isCounted={id => pending.get(id) ?? countedItem(id)} setMany={setMany} toggle={toggle} locked={locked} canEdit={canEdit} groupLabel={groupLabel} groupId={groupId} areaOf={areaOf} labAreas={data.labAreas ?? []} rowNote={id => pending.has(id) ? `${pending.get(id) ? 'Will count from' : 'Will stop counting from'} ${displayDate(fromFor(id, pending.get(id)!))}` : null} tools={canEdit ? shown => {
-      const selected = shown.filter(item => areaSelection.has(item.id));
-      return <div className="mt-2 min-w-0">
-        <button type="button" disabled={locked} onClick={() => { setAreaSelection(new Set()); setAreaPanelOpen(true); }} className="min-h-11 rounded-lg border border-sf-line px-3 text-sm font-bold disabled:opacity-50">Set area…</button>
-        {areaPanelOpen ? <section aria-label="Set item areas" className="mt-2 grid min-w-0 gap-3 rounded-xl border border-sf-line p-3">
-          <div className="flex flex-wrap gap-2">
-            <button type="button" disabled={locked} onClick={() => setAreaSelection(new Set(shown.map(item => item.id)))} className="min-h-11 rounded-lg border border-sf-line px-3 text-sm font-bold disabled:opacity-50">Select all shown</button>
-            <button type="button" disabled={locked} onClick={() => setAreaSelection(new Set())} className="min-h-11 rounded-lg border border-sf-line px-3 text-sm font-bold disabled:opacity-50">Clear</button>
-          </div>
-          <div className="max-h-72 min-w-0 overflow-y-auto">{shown.map(item => <label key={item.id} className="flex h-11 min-w-0 items-center gap-3">
-            <input type="checkbox" aria-label={item.name} checked={areaSelection.has(item.id)} disabled={locked} onChange={event => { const checked = event.currentTarget.checked; setAreaSelection(current => { const next = new Set(current); if (checked) next.add(item.id); else next.delete(item.id); return next; }); }} className="size-5 shrink-0" />
-            <span className="min-w-0"><span className="block truncate text-sm">{item.name}</span><span className="block truncate text-xs text-sf-muted">{areaOf(item.id)?.name ?? 'No area'}</span></span>
-          </label>)}</div>
-          <div className="grid min-w-0 gap-1 text-sm"><label htmlFor={areaSelectId}>Area</label><select id={areaSelectId} value={areaCode} onChange={event => setAreaCode(event.currentTarget.value)} disabled={locked} className="min-h-11 w-full min-w-0 rounded-lg border border-sf-line bg-white px-2"><option value="">No area</option>{(data.labAreas ?? []).map(area => <option key={area.code} value={area.code}>{area.name}</option>)}</select></div>
-          <p className="text-sm">Set {(data.labAreas ?? []).find(area => area.code === areaCode)?.name ?? 'No area'} on {selected.length} selected items. Areas are shared by all instruments.</p>
-          {selected.length > 200 ? <p className="text-xs text-sf-warning">Select 200 items or fewer.</p> : null}
-          <div className="flex flex-wrap gap-2">
-            <button type="button" disabled={locked || !selected.length || selected.length > 200} onClick={() => void applyArea(selected)} className="min-h-11 rounded-lg bg-sf-brand px-3 text-sm font-bold text-white disabled:opacity-50">Confirm</button>
-            <button type="button" disabled={locked} onClick={() => { setAreaPanelOpen(false); setAreaSelection(new Set()); }} className="min-h-11 rounded-lg border border-sf-line px-3 text-sm font-bold disabled:opacity-50">Cancel</button>
-          </div>
-        </section> : null}
-      </div>;
-    } : undefined} />
+    <ItemChecklist members={members} isCounted={id => pending.get(id) ?? countedItem(id)} setMany={setMany} toggle={toggle} locked={locked} canEdit={canEdit} groupLabel={groupLabel} groupId={groupId} areaOf={areaOf} labAreas={data.labAreas ?? []} rowNote={id => pending.has(id) ? `${pending.get(id) ? 'Will count from' : 'Will stop counting from'} ${displayDate(fromFor(id, pending.get(id)!))}` : null} />
     {pending.size ? <div className="mt-3 flex flex-wrap items-center gap-2" data-group-save={groupId}><span className="text-xs text-sf-muted">{pending.size} {pending.size === 1 ? 'change' : 'changes'} not saved</span>
       <button type="button" disabled={locked || pending.size > 200} onClick={() => void save()} className="min-h-11 rounded-lg bg-sf-brand px-3 text-sm font-bold text-white disabled:opacity-50">Save changes</button>{pending.size > 200 ? <span className="text-xs text-sf-warning">Save up to 200 changes at a time.</span> : null}
       <button type="button" disabled={locked} onClick={() => { batchKey.current = null; setPending(new Map()); }} className="min-h-11 rounded-lg border border-sf-line px-3 text-sm font-bold text-sf-brand disabled:opacity-50">Cancel</button></div> : null}
@@ -766,10 +731,10 @@ function InstrumentItems({ target, data, disabled, onSubmit, runCommand }: { tar
     <h2 className="text-lg font-extrabold">{target.name} · items counted</h2>
     <p className="mt-1 text-sm text-sf-muted">These groups and items count toward this instrument&apos;s sales and GP.</p>
     <ul className="mt-3 divide-y divide-sf-soft">
-      {groups.map(({ groupId, rule }) => { const members = groupMembers(groupId); const counted = members.filter(item => countedItem(item.id)).length; return <li key={groupId} className="py-2"><div className="flex flex-wrap items-center justify-between gap-2"><span className="text-sm"><strong>{groupName(groupId)}</strong> · Tally item group{groupSize(groupId) != null ? ` · ${groupSize(groupId)} items` : ''}</span>{canEdit && catalog ? <ItemCommand action="set_item_group_mapping" label="Remove group" disabled={disabled} onSubmit={onSubmit} fields={{ ...scope, groupId, expectedCatalogId: catalog.id, effect: 'exclude', effectiveFrom: today, effectiveTo: '', reason: `Removed group from ${target.name}` }} /> : null}{rule.effectiveFrom > today ? <span className="text-xs text-sf-muted">from {displayDate(rule.effectiveFrom)}</span> : null}</div>
-        {members.length ? <details className="mt-2 rounded-xl bg-sf-soft p-3" data-group-items={groupId}><summary className="-m-3 list-item cursor-pointer p-3 text-sm font-bold">Items in this group · {counted} of {members.length} counted</summary>
+      {groups.map(({ groupId, rule }) => { const allMembers = groupMembers(groupId); const members = splitItemsByClass(allMembers).reagents; const counted = members.filter(item => countedItem(item.id)).length; return <li key={groupId} className="py-2"><div className="flex flex-wrap items-center justify-between gap-2"><span className="text-sm"><strong>{groupName(groupId)}</strong> · Tally item group{groupSize(groupId) != null ? ` · ${groupSize(groupId)} items` : ''}</span>{canEdit && catalog ? <ItemCommand action="set_item_group_mapping" label="Remove group" disabled={disabled} onSubmit={onSubmit} fields={{ ...scope, groupId, expectedCatalogId: catalog.id, effect: 'exclude', effectiveFrom: today, effectiveTo: '', reason: `Removed group from ${target.name}` }} /> : null}{rule.effectiveFrom > today ? <span className="text-xs text-sf-muted">from {displayDate(rule.effectiveFrom)}</span> : null}</div>
+        {allMembers.length ? <details className="mt-2 rounded-xl bg-sf-soft p-3" data-group-items={groupId}><summary className="-m-3 list-item cursor-pointer p-3 text-sm font-bold">Items in this group · {counted} of {members.length} counted</summary>
           <p className="mt-1 text-xs text-sf-muted">Untick an item that belongs to another machine. Unticking removes it from {displayDate(rule.effectiveFrom)}, when this group started counting; ticking it back counts it from today. Tick or untick items, then Save changes.</p>
-          <GroupItemsList data={data} groupId={groupId} groupLabel={groupName(groupId)} members={members} startFrom={rule.effectiveFrom} today={today} canEdit={!!canEdit} disabled={disabled} targetName={target.name} scope={scope} runCommand={runCommand} countedItem={countedItem} itemState={itemState} addFrom={productId => addFields(productId).effectiveFrom} />
+          <GroupItemsList data={data} groupId={groupId} groupLabel={groupName(groupId)} members={allMembers} startFrom={rule.effectiveFrom} today={today} canEdit={!!canEdit} disabled={disabled} targetName={target.name} scope={scope} runCommand={runCommand} countedItem={countedItem} itemState={itemState} addFrom={productId => addFields(productId).effectiveFrom} />
         </details> : null}</li>; })}
       {included.map(item => <li key={item.productId} className="flex flex-wrap items-center justify-between gap-2 py-2"><span className="text-sm"><strong>{item.name}</strong> · single item</span>{canEdit ? <ItemCommand action="set_mapping" label="Remove" disabled={disabled} onSubmit={onSubmit} fields={{ ...scope, productId: item.productId, effect: 'exclude', effectiveFrom: today, effectiveTo: '', reason: `Removed from ${target.name} from the instrument items list` }} /> : null}</li>)}
       {!groups.length && !included.length ? <li className="py-2 text-sm text-sf-muted">No items are counted yet.</li> : null}
@@ -847,7 +812,7 @@ export function AccountsDocumentReview({ data }: { data: EconomicsWorkspaceData 
 
 
 function SetupStep({ number, title, body, children }: { number: number; title: string; body: string; children: ReactNode }) {
-  return <section aria-label={`Step ${number}: ${title}`} className="rounded-2xl border border-sf-line-soft bg-white p-4 sm:p-6"><h2 className="text-lg font-extrabold"><span className="mr-2 inline-flex size-7 items-center justify-center rounded-full bg-sf-brand text-sm text-white">{number}</span>{title}</h2><p className="mt-1 text-sm text-sf-muted">{body}</p>{children}</section>;
+  return <section aria-label={`Step ${number}: ${title}`} className="rounded-2xl border border-sf-line-soft bg-white p-4"><h2 className="text-base font-extrabold"><span className="mr-2 inline-flex size-7 items-center justify-center rounded-full bg-sf-brand text-sm text-white">{number}</span>{title}</h2><p className="mt-1 text-sm text-sf-muted">{body}</p>{children}</section>;
 }
 function AddGroupWithItems({ target, data, disabled, runCommand, onSuccess }: { target: EconomicTarget; data: EconomicsWorkspaceData; disabled: boolean; runCommand: InstrumentAddCommand; onSuccess: () => void }) {
   const formId = useId();
@@ -860,11 +825,12 @@ function AddGroupWithItems({ target, data, disabled, runCommand, onSuccess }: { 
   const savingRef = useRef(false);
   const batchKey = useRef<string | null>(null);
   const group = catalog?.groups.find(row => row.id === groupId);
-  const members = catalogGroupMembers(catalog, groupId);
+  const allMembers = catalogGroupMembers(catalog, groupId);
+  const { reagents: members, instruments: hiddenInstruments, parts: hiddenParts } = splitItemsByClass(allMembers);
   const { areaOf } = itemAreaLookup(data, target.companyId);
   const isCounted = (id: string) => ticks.get(id) ?? (!testArea || areaOf(id)?.code === testArea);
-  const unticked = members.filter(item => !isCounted(item.id)).map(item => item.id).sort();
-  const counted = members.length - unticked.length;
+  const unticked = [...members.filter(item => !isCounted(item.id)), ...hiddenInstruments, ...hiddenParts].map(item => item.id).sort();
+  const counted = members.filter(item => isCounted(item.id)).length;
   const locked = disabled || saving;
   const setMany = (ids: string[], desired: boolean) => {
     batchKey.current = null;
@@ -889,10 +855,73 @@ function AddGroupWithItems({ target, data, disabled, runCommand, onSuccess }: { 
     <div className="grid min-w-0 gap-1"><label htmlFor={`${formId}-group`} className="text-sm font-bold">Tally item group</label><select id={`${formId}-group`} required value={groupId} disabled={locked || !catalog} onChange={event => { setGroupId(event.currentTarget.value); setTicks(new Map()); batchKey.current = null; }} className={inputStyle}><option value="">{catalog ? 'Select an item group…' : 'No current item group catalog'}</option>{[...(catalog?.groups ?? [])].sort((a, b) => a.name.localeCompare(b.name)).map(row => <option key={row.id} value={row.id}>{row.name} · {row.itemCount} items</option>)}</select></div>
     <div className="grid min-w-0 gap-1"><label htmlFor={`${formId}-date`} className="text-sm font-bold">Counts from</label><input id={`${formId}-date`} type="date" required value={effectiveFrom} disabled={locked} onChange={event => { setEffectiveFrom(event.currentTarget.value); batchKey.current = null; }} className={inputStyle} /></div>
     <div className="grid min-w-0 gap-1"><label htmlFor={`${formId}-area`} className="text-sm font-bold">This instrument tests</label><select id={`${formId}-area`} value={testArea} disabled={locked} onChange={event => { setTestArea(event.currentTarget.value); setTicks(new Map()); batchKey.current = null; }} className={inputStyle}><option value="">Not set</option>{(data.labAreas ?? []).map(area => <option key={area.code} value={area.code}>{area.name}</option>)}</select></div>
-    {group ? <ItemChecklist key={groupId} members={members} isCounted={isCounted} setMany={setMany} toggle={(id, desired) => setMany([id], desired)} locked={locked} canEdit={data.canManage} groupLabel={group.name} groupId={`add-${target.id}-${groupId}`} areaOf={areaOf} labAreas={data.labAreas ?? []} rowNote={id => testArea && !areaOf(id) && !isCounted(id) ? 'No area set' : testArea && areaOf(id) && areaOf(id)?.code !== testArea ? `Other area: ${areaOf(id)!.name}` : null} /> : null}
+    {group ? <ItemChecklist key={groupId} members={allMembers} isCounted={isCounted} setMany={setMany} toggle={(id, desired) => setMany([id], desired)} locked={locked} canEdit={data.canManage} groupLabel={group.name} groupId={`add-${target.id}-${groupId}`} areaOf={areaOf} labAreas={data.labAreas ?? []} rowNote={id => testArea && !areaOf(id) && !isCounted(id) ? 'No area set' : testArea && areaOf(id) && areaOf(id)?.code !== testArea ? `Other area: ${areaOf(id)!.name}` : null} /> : null}
     {group && !counted ? <p className="text-xs text-sf-warning">Tick at least one item, or don&apos;t add this group.</p> : null}
     {unticked.length > 200 ? <p className="text-xs text-sf-warning">Save up to 200 exclusions at a time.</p> : null}
     <button disabled={!group || locked || !counted || unticked.length > 200} className="min-h-11 w-full rounded-lg bg-sf-brand px-3 text-sm font-bold text-white disabled:opacity-50 sm:w-auto sm:justify-self-start">Add group · {counted} of {members.length} items</button>
+  </form>;
+}
+
+
+function SetupAddGroup({ data, disabled, runCommand, onSuccess }: { data: EconomicsWorkspaceData; disabled: boolean; runCommand: InstrumentAddCommand; onSuccess: () => void }) {
+  const formId = useId();
+  const placements = data.targets.filter(row => row.kind === 'placement').sort((a, b) => a.name.localeCompare(b.name) || a.customerName.localeCompare(b.customerName));
+  const [targetId, setTargetId] = useState('');
+  const target = placements.find(row => row.id === targetId);
+  const catalog = target ? (data.itemGroupCatalogs ?? []).filter(row => row.companyId === target.companyId && row.current).sort((a, b) => b.observedAt.localeCompare(a.observedAt))[0] : undefined;
+  const [groupId, setGroupId] = useState('');
+  const [testArea, setTestArea] = useState('');
+  const [effectiveFrom, setEffectiveFrom] = useState('');
+  const [ticks, setTicks] = useState<Map<string, boolean>>(() => new Map());
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const batchKey = useRef<string | null>(null);
+  const group = catalog?.groups.find(row => row.id === groupId);
+  const allMembers = catalogGroupMembers(catalog, groupId);
+  const { reagents: members, instruments: hiddenInstruments, parts: hiddenParts } = splitItemsByClass(allMembers);
+  const { areaOf } = itemAreaLookup(data, target?.companyId ?? '');
+  // With an area chosen, items set to another area are left out; items with no area stay in.
+  const isCounted = (id: string) => ticks.get(id) ?? (!testArea || !areaOf(id) || areaOf(id)?.code === testArea);
+  const unticked = [...members.filter(item => !isCounted(item.id)), ...hiddenInstruments, ...hiddenParts].map(item => item.id).sort();
+  const counted = members.filter(item => isCounted(item.id)).length;
+  const otherArea = members.filter(item => !isCounted(item.id) && !!areaOf(item.id)).length;
+  const hiddenCount = hiddenInstruments.length + hiddenParts.length;
+  const areaName = (data.labAreas ?? []).find(area => area.code === testArea)?.name;
+  const locked = disabled || saving;
+  const reset = () => { setTicks(new Map()); batchKey.current = null; };
+  const setMany = (ids: string[], desired: boolean) => {
+    batchKey.current = null;
+    setTicks(current => { const next = new Map(current); for (const id of ids) next.set(id, desired); return next; });
+  };
+  const submit = async (event: SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (locked || savingRef.current || !target || !group || !catalog || !counted || unticked.length > 200) return;
+    savingRef.current = true; setSaving(true);
+    try {
+      batchKey.current ??= crypto.randomUUID();
+      const result = await runCommand('set_mappings', {
+        companyId: target.companyId, modelId: target.modelId, targetId: target.id, reason: `Added ${group.name} to ${target.name}`,
+        group: { groupId, expectedCatalogId: catalog.id, effectiveFrom, effectiveTo: '' },
+        items: unticked.map(productId => ({ productId, effect: 'exclude', effectiveFrom, effectiveTo: '' })),
+      }, batchKey.current);
+      if (result) { batchKey.current = null; onSuccess(); }
+    } finally { savingRef.current = false; setSaving(false); }
+  };
+  const inputStyle = 'min-h-11 w-full min-w-0 rounded-lg border border-sf-line bg-white px-3 text-sm font-normal';
+  return <form aria-label="Add group for an instrument" onSubmit={event => void submit(event)} className="mt-3 grid min-w-0 gap-3">
+    <div className="grid min-w-0 gap-1"><label htmlFor={`${formId}-placement`} className="text-sm font-bold">Instrument placement</label><select id={`${formId}-placement`} required value={targetId} disabled={locked} onChange={event => { const next = placements.find(row => row.id === event.currentTarget.value); setTargetId(event.currentTarget.value); setGroupId(''); setEffectiveFrom(next ? next.salesFrom ?? next.effectiveFrom : ''); reset(); }} className={inputStyle}><option value="">Select an instrument…</option>{placements.map(row => <option key={row.id} value={row.id}>{row.name} · {row.customerName}</option>)}</select></div>
+    <div className="grid min-w-0 gap-1"><label htmlFor={`${formId}-area`} className="text-sm font-bold">This instrument tests</label><select id={`${formId}-area`} value={testArea} disabled={locked} onChange={event => { setTestArea(event.currentTarget.value); reset(); }} className={inputStyle}><option value="">All areas</option>{(data.labAreas ?? []).map(area => <option key={area.code} value={area.code}>{area.name}</option>)}</select></div>
+    <div className="grid min-w-0 gap-1"><label htmlFor={`${formId}-group`} className="text-sm font-bold">Tally item group</label><select id={`${formId}-group`} required value={groupId} disabled={locked || !catalog} onChange={event => { setGroupId(event.currentTarget.value); reset(); }} className={inputStyle}><option value="">{!target ? 'Select an instrument first' : catalog ? 'Select an item group…' : 'No current item group catalog'}</option>{[...(catalog?.groups ?? [])].sort((a, b) => a.name.localeCompare(b.name)).map(row => <option key={row.id} value={row.id}>{row.name} · {row.itemCount} items</option>)}</select></div>
+    <div className="grid min-w-0 gap-1"><label htmlFor={`${formId}-date`} className="text-sm font-bold">Counts from</label><input id={`${formId}-date`} type="date" required value={effectiveFrom} disabled={locked} onChange={event => { setEffectiveFrom(event.currentTarget.value); batchKey.current = null; }} className={inputStyle} /></div>
+    {group ? <details className="rounded-xl bg-sf-soft p-3"><summary className="-m-3 list-item cursor-pointer p-3 text-sm font-bold">Check items ({members.length})</summary>
+      <ItemChecklist key={`${targetId}:${groupId}`} members={allMembers} isCounted={isCounted} setMany={setMany} toggle={(id, desired) => setMany([id], desired)} locked={locked} canEdit={data.canManage} groupLabel={group.name} groupId={`setup-${targetId}-${groupId}`} areaOf={areaOf} labAreas={data.labAreas ?? []} rowNote={id => testArea && areaOf(id) && areaOf(id)?.code !== testArea ? `Other area: ${areaOf(id)!.name}` : null} />
+    </details> : null}
+    {group ? <p className="text-sm text-sf-body">{testArea
+      ? `Counts ${counted} of ${allMembers.length} items: ${areaName ?? 'Selected area'} reagents and items with no area. Leaves out ${otherArea} other-area ${otherArea === 1 ? 'item' : 'items'} and ${hiddenCount} instruments and parts.`
+      : `Counts ${counted} of ${allMembers.length} items: all reagents. Leaves out ${hiddenCount} instruments and parts.`}</p> : null}
+    {group && !counted ? <p className="text-xs text-sf-warning">Tick at least one item, or don&apos;t add this group.</p> : null}
+    {unticked.length > 200 ? <p className="text-xs text-sf-warning">Save up to 200 exclusions at a time.</p> : null}
+    <button disabled={!target || !group || locked || !counted || unticked.length > 200} className="min-h-11 w-full rounded-lg bg-sf-brand px-3 text-sm font-bold text-white disabled:opacity-50 sm:w-auto sm:justify-self-start">{group ? `Add ${counted} items from ${group.name}` : 'Add items from a group'}</button>
   </form>;
 }
 
@@ -927,28 +956,51 @@ function PlacementReagents({ target, data, disabled, onSubmit, onOpen, runComman
 
 function SetupSteps({ data, disabled, busy, onSubmit, runCommand, onRefresh }: { data: EconomicsWorkspaceData; disabled: boolean; busy: boolean; onSubmit: SubmitCommand; runCommand: InstrumentAddCommand; onRefresh: () => Promise<unknown> }) {
   const proposed = data.targets.filter(row => row.approval === 'proposed');
+  const placements = data.targets.filter(row => row.kind === 'placement' && row.approval !== 'proposed');
+  const withoutItems = placements.filter(row => !(data.itemGroupMappings ?? []).some(rule => rule.effect === 'include' && (rule.targetId === row.id || (rule.targetId === null && rule.modelId === row.modelId)))).length;
+  const firstIncomplete = data.targets.length === 0 ? 1 : proposed.length ? 2 : withoutItems ? 3 : 1;
+  const [openStep, setOpenStep] = useState<number>(firstIncomplete);
+  const accordionId = useId();
+  useEffect(() => {
+    const showApprovals = () => { setOpenStep(2); requestAnimationFrame(() => document.getElementById('economics-approvals')?.scrollIntoView({ block: 'start', behavior: 'smooth' })); };
+    window.addEventListener('economics-show-approvals', showApprovals);
+    return () => window.removeEventListener('economics-show-approvals', showApprovals);
+  }, []);
   if (!data.canManage) return <Empty title="Administrator access required" body="Your role can view instrument economics but cannot set up instruments." />;
-  return <div className="space-y-4">
-    {proposed.length ? <section id="economics-approvals" aria-labelledby="economics-approvals-title" className="scroll-mt-4 rounded-2xl border border-sf-brand bg-white p-4 sm:p-6"><h2 id="economics-approvals-title" className="text-lg font-extrabold">Waiting for approval ({proposed.length})</h2><p className="mt-1 text-sm text-sf-muted">Check the machine, lab, serial and investment, then approve or reject with a reason.</p>{proposed.map(row => <ProposedTargetReview key={`${row.id}:${data.generation}`} target={row} data={data} disabled={disabled} onSubmit={event => void onSubmit(event, 'approve_target')} />)}</section> : null}
-    <InstrumentAdd data={data} disabled={disabled} runCommand={runCommand} onRefresh={onRefresh} />
-    <details className="rounded-xl border border-sf-line-soft p-4"><summary className="min-h-11 cursor-pointer font-bold">Advanced (corrections)</summary>
+  const steps: { number: number; title: string; status: string; content: ReactNode }[] = [
+    { number: 1, title: 'Add an instrument', status: placements.length || proposed.length ? `${placements.length + proposed.length} instruments tracked` : 'No instruments yet', content: <InstrumentAdd data={data} disabled={disabled} runCommand={runCommand} onRefresh={onRefresh} /> },
+    { number: 2, title: 'Waiting for approval', status: proposed.length ? `${proposed.length} waiting for approval` : 'Nothing waiting for approval', content: proposed.length ? <section id="economics-approvals" aria-labelledby="economics-approvals-title" className="scroll-mt-4 rounded-2xl border border-sf-brand bg-white p-4"><h2 id="economics-approvals-title" className="text-base font-extrabold">Waiting for approval ({proposed.length})</h2><p className="mt-1 text-sm text-sf-muted">Check the machine, lab, serial and investment, then approve or reject with a reason.</p>{proposed.map(row => <ProposedTargetReview key={`${row.id}:${data.generation}`} target={row} data={data} disabled={disabled} onSubmit={event => void onSubmit(event, 'approve_target')} />)}</section> : <p className="text-sm text-sf-muted">No instruments are waiting for approval.</p> },
+    { number: 3, title: 'Choose reagent items', status: withoutItems ? `${withoutItems} ${withoutItems === 1 ? 'instrument has' : 'instruments have'} no items yet` : 'Every instrument has items', content: <SetupAdvancedCorrections data={data} disabled={disabled} busy={busy} onSubmit={onSubmit} runCommand={runCommand} proposedCount={proposed.length} /> },
+  ];
+  return <div className="space-y-2">
+    {steps.map(step => { const open = openStep === step.number; return <section key={step.number} className="rounded-2xl border border-sf-line-soft bg-white">
+      <button type="button" id={`${accordionId}-${step.number}-header`} aria-expanded={open} aria-controls={`${accordionId}-${step.number}-panel`} onClick={() => setOpenStep(step.number)} className="flex min-h-11 w-full min-w-0 items-center gap-3 px-4 py-2 text-left">
+        <span aria-hidden="true" className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-sf-brand text-xs font-bold text-white">{step.number}</span>
+        <span className="min-w-0 flex-1"><span className="block truncate text-sm font-bold">{step.title}</span><span className="block truncate text-xs text-sf-muted">{step.status}</span></span>
+        <ChevronDown aria-hidden="true" size={16} className={`shrink-0 ${open ? 'rotate-180' : ''}`} />
+      </button>
+      <div id={`${accordionId}-${step.number}-panel`} role="region" aria-labelledby={`${accordionId}-${step.number}-header`} hidden={!open} className="px-4 pb-4">{step.content}</div>
+    </section>; })}
+  </div>;
+}
+function SetupAdvancedCorrections({ data, disabled, busy, onSubmit, runCommand, proposedCount }: { data: EconomicsWorkspaceData; disabled: boolean; busy: boolean; onSubmit: SubmitCommand; runCommand: InstrumentAddCommand; proposedCount: number }) {
+  return <details className="rounded-xl border border-sf-line-soft p-4"><summary className="min-h-11 cursor-pointer font-bold">Advanced (corrections)</summary>
     <SetupStep number={1} title="Choose the instrument" body="Instruments delivered through Orders are already listed; go to step 2. For an instrument installed earlier, register it from its Tally invoice.">
       <details className="mt-3 rounded-xl bg-sf-soft p-3"><summary className="-m-3 list-item cursor-pointer p-3 text-sm font-bold">Register an existing instrument</summary><CommandForm action="register_historical_instrument" data={data} disabled={disabled} busy={busy} onSubmit={onSubmit} /></details>
     </SetupStep>
     <SetupStep number={2} title="Investment and approval" body="Record the instrument purchase, link the customer billing, then approve. Investment = purchase cost − instrument billing.">
       <details className="mt-3 rounded-xl bg-sf-soft p-3"><summary className="-m-3 list-item cursor-pointer p-3 text-sm font-bold">a. Record the instrument purchase</summary><CommandForm action="create_target" data={data} disabled={disabled} busy={busy} onSubmit={onSubmit} label="Save purchase" /></details>
       <details className="mt-3 rounded-xl bg-sf-soft p-3"><summary className="-m-3 list-item cursor-pointer p-3 text-sm font-bold">b. Link the customer billing</summary><CommandForm action="link_instrument_billing" data={data} disabled={disabled} busy={busy} onSubmit={onSubmit} label="Link billing" /></details>
-      <div className="mt-3 rounded-xl bg-sf-soft p-3"><h3 className="text-sm font-bold">c. Approve</h3><p className="mt-2 text-sm text-sf-muted">{proposed.length ? `${proposed.length} waiting: approve them in "Waiting for approval" at the top of Set up.` : 'No instruments are waiting for approval.'}</p></div>
+      <div className="mt-3 rounded-xl bg-sf-soft p-3"><h3 className="text-sm font-bold">c. Approve</h3><p className="mt-2 text-sm text-sf-muted">{proposedCount ? `${proposedCount} waiting: approve them in "Waiting for approval" at the top of Set up.` : 'No instruments are waiting for approval.'}</p></div>
     </SetupStep>
     <SetupStep number={3} title="Choose reagent items" body="Pick a Tally item group and/or single items. New items in the group are included automatically after a Tally sync. Each item counts once.">
-      <details className="mt-3 rounded-xl bg-sf-soft p-3"><summary className="-m-3 list-item cursor-pointer p-3 text-sm font-bold">Add a Tally item group</summary><CommandForm action="set_item_group_mapping" data={data} disabled={disabled} busy={busy} onSubmit={onSubmit} label="Add item group" /></details>
+      <details className="mt-3 rounded-xl bg-sf-soft p-3"><summary className="-m-3 list-item cursor-pointer p-3 text-sm font-bold">Add a Tally item group</summary><SetupAddGroup data={data} disabled={disabled} runCommand={runCommand} onSuccess={() => undefined} /></details>
       <details className="mt-3 rounded-xl bg-sf-soft p-3"><summary className="-m-3 list-item cursor-pointer p-3 text-sm font-bold">Add a single item</summary><CommandForm action="set_mapping" data={data} disabled={disabled} busy={busy} onSubmit={onSubmit} label="Add item" simpleMapping /></details>
     </SetupStep>
-    </details>
-  </div>;
+  </details>;
 }
 
-export function InstrumentEconomicsWorkspace({ embedded = false }: { embedded?: boolean } = {}) {
+export function InstrumentEconomicsWorkspace({ embedded = false, onOpenItemAreas }: { embedded?: boolean; onOpenItemAreas?: (search: string) => void } = {}) {
   const [data, setData] = useState<EconomicsWorkspaceData | null>(null); const [error, setError] = useState(''); const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<Tab>('Instruments'); const [advancedTab, setAdvancedTab] = useState<AdvancedTab>('Reports'); const [selectedId, setSelectedId] = useState(''); const [expandedId, setExpandedId] = useState(''); const [command, setCommand] = useState<EconomicAction>('create_target');
   const [costReviewWanted, setCostReviewWanted] = useState(false);
@@ -1226,16 +1278,17 @@ export function InstrumentEconomicsWorkspace({ embedded = false }: { embedded?: 
 
   const leakageProductIds = [...new Set((data?.leakage ?? []).map(row => row.productId))].slice(0, 200);
   const leakageProducts = useEconomicProducts({ productIds: leakageProductIds }, { enabled: !!data && tab === 'Advanced' && advancedTab === 'Reagent leakage' && leakageProductIds.length > 0 });
-  return <CostReviewContext.Provider value={{ ...costReview, activate: activateCostReview }}><main ref={measurementElement} data-economics-workspace="" className={`${embedded ? 'h-full min-h-0' : 'h-dvh'} overflow-y-auto bg-sf-page text-sf-strong`}><div className="mx-auto max-w-7xl space-y-5 p-4 sm:p-8">
-    <PageHeader
-      back={embedded ? undefined : <Link href="/" className="inline-flex min-h-10 items-center px-1 text-sm font-bold text-sf-accent">← Back to workspace</Link>}
-      title="Instrument economics"
-      description="Investment, capital recovered and balance to recover for each instrument."
-      actions={<button type="button" disabled={loading || busy || (unresolved && canRetrySavedCommand)} onClick={() => void load()} className={pageActionClass}><RefreshCw size={16} className={loading ? 'animate-spin' : ''} aria-hidden="true" />Refresh</button>}
-    />
+  return <OpenItemAreasContext.Provider value={onOpenItemAreas}><CostReviewContext.Provider value={{ ...costReview, activate: activateCostReview }}><main ref={measurementElement} data-economics-workspace="" className={`${embedded ? 'h-full min-h-0' : 'h-dvh'} overflow-y-auto bg-sf-page text-sf-strong`}><div className="mx-auto max-w-7xl space-y-5 p-4 sm:p-8">
+    <header className="flex items-start justify-between gap-3">
+      <div className="min-w-0">
+        {embedded ? null : <div className="-ml-1 mb-0.5"><Link href="/" className="inline-flex min-h-10 items-center px-1 text-sm font-bold text-sf-accent">← Back to workspace</Link></div>}
+        <h1 className="text-xl font-black tracking-tight text-sf-ink">Instrument economics</h1>
+        <p className="mt-0.5 text-xs text-sf-muted"><span>Investment, capital recovered and balance to recover for each instrument.</span>{data ? <> · <span>Business date {data.businessDate ? displayDate(data.businessDate) : 'unavailable'}</span> · <span>Tally data from {economicTimestamp(data.sourceImportedAt)}</span></> : null}</p>
+      </div>
+      <div className="flex shrink-0 items-center gap-2"><button type="button" disabled={loading || busy || (unresolved && canRetrySavedCommand)} onClick={() => void load()} className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-sf-line bg-white px-3 text-sm font-bold text-sf-body hover:bg-sf-soft disabled:opacity-50"><RefreshCw size={16} className={loading ? 'animate-spin' : ''} aria-hidden="true" />Refresh</button></div>
+    </header>
     {error || unresolved ? <div role="alert" className="rounded-xl border border-sf-danger-line bg-sf-danger-soft p-4 text-sm text-sf-danger"><CircleAlert size={14} aria-hidden="true" className="shrink-0" />{error || 'A saved command is waiting for confirmation. Retry it with the original request key before making another change.'}{unresolved && canRetrySavedCommand ? <button type="button" disabled={busy} onClick={() => { const pending = pendingCommand.current; if (pending) void sendCommand(pending); }} className="ml-3 min-h-11 rounded-lg bg-sf-danger px-3 font-bold text-white disabled:opacity-50">{busy ? 'Retrying…' : 'Retry saved command'}</button> : null}{unresolved && savedCommandActor && savedCommandActor === data?.actorEmail ? <span className="mt-3 flex flex-wrap gap-2"><button type="button" disabled={busy} onClick={() => void recoverCommand(false)} className="min-h-10 rounded-lg border border-sf-danger-line px-3 font-bold disabled:opacity-50">Check saved command</button>{data?.canManage ? <button type="button" disabled={busy} onClick={() => void recoverCommand(true)} className="min-h-10 rounded-lg bg-sf-danger px-3 font-bold text-white disabled:opacity-50">Close unresolved request</button> : null}<span className="basis-full text-xs">Closing checks the receipt first. A completed save is retained; otherwise any late delivery of this request is blocked.</span></span> : null}</div> : null}{notice ? <output className="rounded-xl border border-sf-success-line bg-sf-success-soft p-3 text-sm text-sf-success inline-flex items-center gap-1"><CircleCheck size={14} aria-hidden="true" className="shrink-0" />{notice}</output> : null}
-    {data ? <p className="-mt-2 text-xs text-sf-muted">Business date {data.businessDate ? displayDate(data.businessDate) : 'unavailable'} · Tally data from {economicTimestamp(data.sourceImportedAt)}</p> : null}
-    <nav aria-label="Economics sections" className="flex gap-1 overflow-x-auto rounded-2xl border border-sf-line-soft bg-white p-1.5 [scrollbar-width:none]">{visibleTabs.map(name => <button key={name} type="button" onClick={() => void openTab(name)} disabled={loading || waitingTab !== null} aria-busy={waitingTab === name} aria-current={tab === name || (tab === 'Accounts review' && name === 'To do') ? 'page' : undefined} className={`min-h-11 flex-1 shrink-0 whitespace-nowrap rounded-xl px-2.5 py-2 text-sm font-bold ${tab === name || (tab === 'Accounts review' && name === 'To do') ? 'bg-sf-brand text-white' : 'text-sf-body hover:bg-sf-soft'}`}>{name}{name === 'To do' && todoCount ? ` (${todoCount})` : ''}{waitingTab === name ? <span className="ml-2 text-xs">Loading…</span> : null}</button>)}</nav>
+    <nav aria-label="Economics sections" className="inline-flex max-w-full gap-1 overflow-x-auto rounded-xl border border-sf-line-soft bg-white p-1 [scrollbar-width:none]">{visibleTabs.map(name => <button key={name} type="button" onClick={() => void openTab(name)} disabled={loading || waitingTab !== null} aria-busy={waitingTab === name} aria-current={tab === name || (tab === 'Accounts review' && name === 'To do') ? 'page' : undefined} className={`min-h-10 shrink-0 whitespace-nowrap rounded-lg px-3 text-sm font-bold ${tab === name || (tab === 'Accounts review' && name === 'To do') ? 'bg-sf-brand text-white' : 'text-sf-body hover:bg-sf-soft'}`}>{name}{name === 'To do' && todoCount ? ` (${todoCount})` : ''}{waitingTab === name ? <span className="ml-2 text-xs">Loading…</span> : null}</button>)}</nav>
     {/* The successful workspace GET is restricted by the shared role helper to
         administrator/management/accounts. canManage separates managers from accounts. */}
     {data && tab === 'Instruments' ? <SalesCoverageCard key={data.actorEmail} roles={data.canAdministrator ? ['administrator'] : data.canManage ? ['management'] : ['accounts']} /> : null}
@@ -1251,7 +1304,7 @@ export function InstrumentEconomicsWorkspace({ embedded = false }: { embedded?: 
     {data && tab === 'Advanced' && data.canManage && advancedTab === 'Reagent leakage' ? <div className="space-y-5"><section className="rounded-2xl border border-sf-line-soft bg-white p-4 sm:p-6"><h2 className="text-lg font-extrabold">Reagent leakage opportunities</h2><p className="mt-1 text-sm text-sf-muted">Potential values are estimates labeled by their evidence tier; they are not realized sales or GP.</p>{data.leakage.length ? <div className="mt-4 grid gap-3 lg:grid-cols-2">{data.leakage.map((row, i) => <article key={`${row.targetId}-${row.productId}-${row.windowFrom}-${row.windowTo}-${i}`} className="rounded-xl border border-sf-line-soft p-4"><div className="flex flex-wrap justify-between gap-2"><strong>{data.targets.find(t => t.id === row.targetId)?.name ?? row.targetId}</strong><span className="rounded-full bg-sf-info-soft px-2.5 py-1 text-xs font-bold text-sf-info inline-flex items-center gap-1"><Info size={12} aria-hidden="true" className="shrink-0" />Estimate · {economicCodeLabel(row.evidenceTier)}</span></div><p className="mt-2 text-xs text-sf-muted" title={row.productId}>{leakageProducts.rows.find(product => product.productId === row.productId)?.productName ?? 'Reagent'} · {reportingPeriodLabel(row.windowFrom, row.windowTo)}</p><dl className="mt-3 grid grid-cols-2 gap-2"><Metric label="Expected units" value={row.expectedUnits} /><Metric label="Actual units" value={row.actualUnits} /><Metric label="Shortfall" value={row.shortfallUnits} /><Metric label="Potential revenue" value={money(row.potentialRevenuePaise)} /><Metric label="Potential GP" value={money(row.potentialGpPaise)} /><Metric label="Evaluation" value={economicCodeLabel(row.status)} />{row.actualConsumptionUnits != null ? <Metric label="Observed consumption" value={row.actualConsumptionUnits} /> : null}{row.externalSupplyUnits != null ? <Metric label="External supply (separate)" value={row.externalSupplyUnits} /> : null}</dl>{row.financialVarianceStatus ? <LeakageEconomicsVariance {...row} /> : null}{row.attributionComplete === false ? <p role="alert" className="mt-3 rounded-lg border border-sf-warning-line bg-sf-warning-soft p-3 text-xs leading-5 text-sf-warning inline-flex items-center gap-1"><TriangleAlert size={14} aria-hidden="true" className="shrink-0" />Unattributed sales exist for this customer and product in the period. Resolve mappings before valuing the supply gap.</p> : null}{row.observationId || row.evidenceReference ? <p className="mt-2 text-xs text-sf-muted">Observation evidence{row.observationId ? ` · ${row.observationId}` : ''}{row.evidenceReference ? ` · ${row.evidenceReference}` : ''}</p> : null}{data.canAct ? <form onSubmit={event => void submit(event, 'create_case', undefined, row)} className="mt-3 grid gap-2"><fieldset disabled={unresolved || busy} className="grid gap-2"><LeakageClassificationFields /><label className="grid gap-1 text-xs font-semibold">Case title<input name="title" required className="min-h-10 rounded-lg border px-3 text-sm" /></label><label className="grid gap-1 text-xs font-semibold">Reason<input name="reason" required className="min-h-10 rounded-lg border px-3 text-sm" /></label><label className="grid gap-1 text-xs font-semibold">Owner<input name="owner" required className="min-h-10 rounded-lg border px-3 text-sm" /></label><label className="grid gap-1 text-xs font-semibold">Due date<input name="dueDate" type="date" className="min-h-10 rounded-lg border px-3 text-sm" /></label><label className="grid gap-1 text-xs font-semibold">Follow-up action<input name="action" required className="min-h-10 rounded-lg border px-3 text-sm" /></label><button disabled={unresolved || busy} className="min-h-10 rounded-lg bg-sf-brand px-3 text-sm font-bold text-white disabled:opacity-50">Create case</button></fieldset></form> : null}</article>)}</div> : <Empty title="No leakage opportunities" body="No current reagent consumption or supply proxy evaluations are available." />}</section>
       <section className="rounded-2xl border border-sf-line-soft bg-white p-4 sm:p-6"><h2 className="text-lg font-extrabold">Leakage cases</h2>{data.cases.length ? <div className="mt-3 grid gap-3 lg:grid-cols-2">{data.cases.map(row => <div key={row.id} className="space-y-2"><CaseCard row={row} canAct={data.canAct} busy={busy} unresolved={unresolved} submit={submit} /><LeakageCaseHistory caseId={row.id} history={data.caseHistory ?? []} truncated={data.caseHistoryTruncated} /></div>)}</div> : <p className="mt-3 text-sm text-sf-muted">No cases have been opened.</p>}</section></div> : null}
     {data && tab === 'Advanced' && data.canManage && advancedTab === 'Reports' ? <div className="space-y-5"><section aria-label="Economics data coverage" className="grid grid-cols-2 gap-3 lg:grid-cols-4"><Metric label="Instruments tracked" value={data ? String(data.targets.length) : '—'} /><Metric label="Tally lines imported" value={data ? String(data.sourceLineCount) : '—'} /><Metric label="Sales not linked to an instrument" value={data ? money(data.unattributedPaise) : '—'} /><Metric label="Last Tally import" value={economicTimestamp(data?.sourceImportedAt)} hint={data?.lastRebuiltAt ? `Figures recalculated ${economicTimestamp(data.lastRebuiltAt)}` : 'Figures not yet calculated'} /></section>{data ? <EconomicDocumentExclusions documents={data.sourceDocumentExclusions ?? []} total={data.sourceDocumentExclusionCount ?? 0} /> : null}{data?.reportingSummary ? <details className="rounded-xl border border-sf-line-soft bg-white p-4"><summary className="min-h-10 cursor-pointer py-2 text-sm font-bold">Monthly sales reconciliation<span className="ml-2 font-normal text-sf-muted">· Net {money(data.reportingSummary.netSalesPaise)}{Number(data.reportingSummary.missingCostLines ?? 0) > 0 ? ` · ${data.reportingSummary.missingCostLines} missing cost` : ''}</span></summary><dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4"><Metric label="Net Tally sales" value={money(data.reportingSummary.netSalesPaise)} /><Metric label="Attributed sales" value={money(data.reportingSummary.attributedSalesPaise)} /><Metric label="Unattributed sales" value={money(data.reportingSummary.unattributedSalesPaise)} /><Metric label="Excluded sales" value={money(data.reportingSummary.excludedSalesPaise)} /><Metric label="Instrument billing" value={money(data.reportingSummary.instrumentBillingSalesPaise ?? '0')} /><Metric label="Verified reagent cost" value={money(data.reportingSummary.verifiedCostPaise)} /><Metric label="Known reagent GP" value={money(data.reportingSummary.knownGpPaise)} hint="Verified-cost lines only; may be partial" /><Metric label="Lines missing cost" value={data.reportingSummary.missingCostLines == null ? 'Unavailable' : String(data.reportingSummary.missingCostLines)} /></dl><p className="mt-3 text-xs text-sf-muted">Reagent-attributed, unattributed, excluded and instrument billing sales reconcile to net Tally sales. Instrument billing reduces placement investment and is excluded from reagent GP. {money(data.reportingSummary.missingCostSalesPaise)} of attributed sales still needs verified purchase costs. Zero-revenue FOC lines can also lack cost; use the missing-line count, not the sales amount, to assess completeness.</p></details> : null}{data.targets.length ? <label className="grid max-w-md gap-1 text-xs font-semibold">Instrument<select aria-label="Report instrument" value={selected?.id ?? ''} onChange={event => setSelectedId(event.target.value)} className="min-h-10 rounded-lg border border-sf-line bg-white px-3 text-sm">{visibleTargets.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label> : null}{selected ? <><section aria-label="Selected target details" className="rounded-2xl border border-sf-line-soft bg-white p-5"><h2 className="text-lg font-extrabold">{selected.name} · coverage and recovery</h2><p className="mt-1 text-sm text-sf-muted">{selected.customerName} · {selected.attributedLines} attributed lines · {selected.missingCostLines} lines without verified cost.</p><p className="mt-3 text-sm text-sf-muted">Capital source: {selected.capitalSource === 'tally_purchase' ? 'Verified Tally purchase' : selected.capitalSource === 'pooled_capital' ? 'Pooled member capital' : 'Manual value with evidence'}.</p>{selected.kind === 'placement' ? <ItemGroupMappingSummary target={selected} data={data} /> : null}{selected.instrumentBillingCurrent === false ? <p role="alert" className="mt-3 rounded-xl bg-sf-warning-soft p-3 text-sm text-sf-warning inline-flex items-center gap-1"><TriangleAlert size={14} aria-hidden="true" className="shrink-0" />Instrument selling invoice evidence is missing or incompatible. Upfront recovery and investment need review.</p> : null}{selected.capitalEvidenceCurrent === false ? <p role="alert" className="mt-3 rounded-xl bg-sf-warning-soft p-3 text-sm text-sf-warning inline-flex items-center gap-1"><TriangleAlert size={14} aria-hidden="true" className="shrink-0" />Tally acquisition evidence has changed. Historical capital is retained; approval and payback forecast require review.</p> : null}{selected.pooledIn ? <p className="mt-3 rounded-xl bg-sf-info-soft p-3 text-sm text-sf-info inline-flex items-center gap-1"><Info size={14} aria-hidden="true" className="shrink-0" />This placement is pooled into {data.targets.find(row => row.id === selected.pooledIn)?.name ?? 'an approved group'}. Capital recovery and payback are reported on the group summary.</p> : null}<details className="mt-3 rounded-xl border border-sf-line-soft p-3"><summary className="-m-3 list-item cursor-pointer p-3 text-sm font-bold">Full financial breakdown</summary><CumulativeFinancialBreakdown target={selected} lifetime={selected.reagentLifetime ?? (data.attributionLines ? reagentLifetime(selected.id, data.attributionLines) : undefined)} /></details></section><section className="rounded-2xl border border-sf-line-soft bg-white p-4 sm:p-6"><h2 className="text-lg font-extrabold">Planning and payback</h2><EconomicTargetAdvancedDetails target={selected} /></section><ItemGpBreakdown target={selected} reportingFrom={data.reportingFrom} reportingTo={data.reportingTo} /><AttributionDrilldown targetId={selected.id} lines={data.attributionLines ?? []} /></> : null}<EvidenceHistory data={data} /></div> : null}
-  </div></main></CostReviewContext.Provider>;
+  </div></main></CostReviewContext.Provider></OpenItemAreasContext.Provider>;
 }
 function CaseEstimateEvidence({ row }: { row: LeakageCase }) {
   const evidence = row.evaluation;

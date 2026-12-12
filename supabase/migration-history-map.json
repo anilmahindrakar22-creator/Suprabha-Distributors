@@ -1945,7 +1945,7 @@
 },
 {
     "localFile": "20270223090000_instrument_watch.sql",
-    "localSha256": "4e0eedbaabfa2b00ed197bd1623f65eac7a747fbf7e4fa89f752e82b574634cc",
+    "localSha256": "f7f0700e6fc8d3beedc4369b6a6d72455a86178a45cb3b2e2c120adc1c2532a4",
     "remoteVersion": null,
     "remoteSha256": null,
     "status": "not_deployed"
@@ -1953,6 +1953,20 @@
 {
     "localFile": "20270223100000_week_visits.sql",
     "localSha256": "27b160ea3ca62da76b0f8f6d1e864e3adf4df7140b65b73bf96ac941ab44bb20",
+    "remoteVersion": null,
+    "remoteSha256": null,
+    "status": "not_deployed"
+},
+{
+    "localFile": "20270224090000_economic_coverage_period.sql",
+    "localSha256": "6dfcd73a3df1c7af0c628d77596bd32a495b121117e1e0cdea0f1ef2c0db54e8",
+    "remoteVersion": null,
+    "remoteSha256": null,
+    "status": "not_deployed"
+},
+{
+    "localFile": "20270224100000_economic_item_class.sql",
+    "localSha256": "b4dc3796aca14487251acfabd38315eab9864055ee6466b026329b9cfdd2f680",
     "remoteVersion": null,
     "remoteSha256": null,
     "status": "not_deployed"

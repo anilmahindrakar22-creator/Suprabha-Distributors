@@ -1,10 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
-  areaLabel, areaLabels, dueLabel, instrumentAreas, instrumentSources, instrumentOwnerships, instrumentSteps, nextStepLabel, ownershipLabels,
+  areaName, dueLabel, instrumentSources, instrumentOwnerships, instrumentSteps, nextStepLabel, ownershipLabels,
   parseInstrumentLab, parseInstrumentSignals, parseItemAreas, parseResolvedSignal, parseSavedInstrument, parseSetItemArea, signalReason,
-  sourceLabels, stepLabel, type InstrumentArea, type InstrumentLabDetail, type InstrumentSignal, type InstrumentSignals, type InstrumentSignalRow,
+  sourceLabels, stepLabel, type InstrumentArea, type InstrumentLabDetail, type ItemAreaRow, type LabArea, type InstrumentSignal, type InstrumentSignals, type InstrumentSignalRow,
   type InstrumentStep, type ItemAreas, type LabInstrument,
 } from '@/lib/instrument-watch';
 
@@ -13,6 +13,8 @@ const buttonClass = 'min-h-11 rounded-xl border border-sf-line px-3 text-sm font
 const primaryClass = 'min-h-11 rounded-xl bg-sf-ink-hover px-4 text-sm font-bold text-sf-soft disabled:opacity-50';
 const alertClass = 'rounded-lg border border-sf-danger-line bg-sf-danger-soft px-3 py-2 text-sm text-sf-danger';
 const endpoint = '/api/instrument-watch';
+/** Area names come from the labAreas list the server returns with each response. */
+const LabAreasContext = createContext<readonly LabArea[]>([]);
 
 class RequestFailure extends Error { constructor(message: string, readonly status: number) { super(message); } }
 async function failureOf(response: Response) {
@@ -40,7 +42,8 @@ function InstrumentForm({ customerId, instrument, onSaved, onCancel }: {
 }) {
   const prefix = useId();
   const requestId = useRef(crypto.randomUUID());
-  const [area, setArea] = useState<InstrumentArea>(instrument?.area ?? 'immunoassay');
+  const labAreas = useContext(LabAreasContext);
+  const [area, setArea] = useState<InstrumentArea>(instrument?.area ?? labAreas[0]?.code ?? '');
   const [brand, setBrand] = useState(instrument?.brand ?? '');
   const [model, setModel] = useState(instrument?.model ?? '');
   const [ownership, setOwnership] = useState(instrument?.ownership ?? 'unknown');
@@ -72,7 +75,7 @@ function InstrumentForm({ customerId, instrument, onSaved, onCancel }: {
   }
   return <form aria-label={instrument ? 'Edit instrument' : 'Add instrument'} onSubmit={event => void submit(event)} className="min-w-0 space-y-3 rounded-xl border border-sf-line-soft bg-white p-3">
     <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-      <div><label htmlFor={`${prefix}-area`} className="text-xs text-sf-muted">Area</label><select id={`${prefix}-area`} value={area} disabled={busy} onChange={event => setArea(event.target.value as InstrumentArea)} className={inputClass}>{instrumentAreas.map(value => <option key={value} value={value}>{areaLabels[value]}</option>)}</select></div>
+      <div><label htmlFor={`${prefix}-area`} className="text-xs text-sf-muted">Area</label><select id={`${prefix}-area`} value={area} disabled={busy} onChange={event => setArea(event.target.value as InstrumentArea)} className={inputClass}>{instrument && !labAreas.some(item => item.code === instrument.area) ? <option value={instrument.area}>{instrument.area}</option> : null}{labAreas.map(item => <option key={item.code} value={item.code}>{item.name}</option>)}</select></div>
       <div><label htmlFor={`${prefix}-brand`} className="text-xs text-sf-muted">Brand</label><input id={`${prefix}-brand`} value={brand} maxLength={80} disabled={busy} onChange={event => setBrand(event.target.value)} className={inputClass} /></div>
       <div><label htmlFor={`${prefix}-model`} className="text-xs text-sf-muted">Model</label><input id={`${prefix}-model`} value={model} maxLength={80} disabled={busy} onChange={event => setModel(event.target.value)} className={inputClass} /></div>
       <div><label htmlFor={`${prefix}-ownership`} className="text-xs text-sf-muted">Ownership</label><select id={`${prefix}-ownership`} value={ownership} disabled={busy} onChange={event => setOwnership(event.target.value as typeof ownership)} className={inputClass}>{instrumentOwnerships.map(value => <option key={value} value={value}>{ownershipLabels[value]}</option>)}</select></div>
@@ -116,6 +119,7 @@ function ConvertPanel({ customerId, signal, instruments, onDone, onCancel }: {
   customerId: string; signal: InstrumentSignal; instruments?: LabInstrument[]; onDone: () => void | Promise<void>; onCancel: () => void;
 }) {
   const id = useId();
+  const labAreas = useContext(LabAreasContext);
   const [loaded, setLoaded] = useState<LabInstrument[] | null>(instruments ?? null);
   const [choice, setChoice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -136,7 +140,7 @@ function ConvertPanel({ customerId, signal, instruments, onDone, onCancel }: {
   return <div aria-label="Convert signal" className="space-y-2 rounded-xl border border-sf-line-soft bg-white p-3">
     <label htmlFor={id} className="text-xs text-sf-muted">Which instrument is this about?</label>
     <select id={id} value={choice} disabled={busy || (!instruments && !loaded)} onChange={event => setChoice(event.target.value)} className={inputClass}>
-      <option value="">Choose…</option>{active.map(item => <option key={item.id} value={item.id}>{areaLabel(item.area)} · {item.brand}{item.model ? ` ${item.model}` : ''}</option>)}<option value={NEW_INSTRUMENT}>Add a new instrument</option>
+      <option value="">Choose…</option>{active.map(item => <option key={item.id} value={item.id}>{areaName(item.area, labAreas)} · {item.brand}{item.model ? ` ${item.model}` : ''}</option>)}<option value={NEW_INSTRUMENT}>Add a new instrument</option>
     </select>
     {error ? <p role="alert" className={alertClass}>{error}</p> : null}
     <div className="flex flex-wrap gap-2"><button type="button" disabled={busy || !choice} className={primaryClass} onClick={() => void resolve(choice)}>{busy ? 'Saving…' : 'Convert'}</button><button type="button" disabled={busy} className={buttonClass} onClick={onCancel}>Cancel</button></div>
@@ -147,10 +151,11 @@ function SignalLine({ signal, customerId, label, instruments, onResolved, footer
   signal: InstrumentSignal; customerId: string; label?: string; instruments?: LabInstrument[]; onResolved: () => void | Promise<void>; footer?: ReactNode;
 }) {
   const [mode, setMode] = useState<'convert' | 'dismiss' | null>(null);
+  const labAreas = useContext(LabAreasContext);
   const done = async () => { setMode(null); await onResolved(); };
   return <li className="min-w-0 space-y-2 rounded-xl border border-sf-line-soft bg-white p-3">
-    <p className="break-words text-sm text-sf-body">{label ? <span className="font-semibold text-sf-strong">{label} · </span> : null}{signalReason(signal)}</p>
-    {mode === null ? <div className="flex flex-wrap gap-2"><button type="button" className={buttonClass} aria-label={`Convert: ${signalReason(signal)}`} onClick={() => setMode('convert')}>Convert</button><button type="button" className={buttonClass} aria-label={`Dismiss: ${signalReason(signal)}`} onClick={() => setMode('dismiss')}>Dismiss</button></div> : null}
+    <p className="break-words text-sm text-sf-body">{label ? <span className="font-semibold text-sf-strong">{label} · </span> : null}{signalReason(signal, labAreas)}</p>
+    {mode === null ? <div className="flex flex-wrap gap-2"><button type="button" className={buttonClass} aria-label={`Convert: ${signalReason(signal, labAreas)}`} onClick={() => setMode('convert')}>Convert</button><button type="button" className={buttonClass} aria-label={`Dismiss: ${signalReason(signal, labAreas)}`} onClick={() => setMode('dismiss')}>Dismiss</button></div> : null}
     {mode === 'convert' ? <ConvertPanel customerId={customerId} signal={signal} instruments={instruments} onDone={done} onCancel={() => setMode(null)} /> : null}
     {mode === 'dismiss' ? <DismissPanel signal={signal} onDone={done} onCancel={() => setMode(null)} /> : null}
     {footer}
@@ -159,11 +164,12 @@ function SignalLine({ signal, customerId, label, instruments, onResolved, footer
 
 function InstrumentCard({ item, busy, onEdit, onStep }: { item: LabInstrument; busy: boolean; onEdit: () => void; onStep: (step: InstrumentStep) => void }) {
   const id = useId();
+  const labAreas = useContext(LabAreasContext);
   const inactive = item.status !== 'active';
   const facts = [installedLabel(item), ownershipLabels[item.ownership], item.supplier ? `Supplier ${item.supplier}` : null].filter(Boolean).join(' · ');
   return <li className="min-w-0 space-y-2 rounded-xl border border-sf-line-soft bg-white p-3">
     <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-      <p className="min-w-0 break-words text-sm font-semibold text-sf-strong">{areaLabel(item.area)} · {item.brand}{item.model ? ` ${item.model}` : ''}{inactive ? <span className="font-normal text-sf-muted"> · {item.status === 'replaced' ? 'Replaced' : 'Removed'}</span> : null}</p>
+      <p className="min-w-0 break-words text-sm font-semibold text-sf-strong">{areaName(item.area, labAreas)} · {item.brand}{item.model ? ` ${item.model}` : ''}{inactive ? <span className="font-normal text-sf-muted"> · {item.status === 'replaced' ? 'Replaced' : 'Removed'}</span> : null}</p>
       <button type="button" disabled={busy} className={buttonClass} aria-label={`Edit ${item.brand} ${item.model ?? ''}`.trim()} onClick={onEdit}>Edit</button>
     </div>
     <p className="break-words text-xs text-sf-muted">{facts}</p>
@@ -196,7 +202,7 @@ export function InstrumentLab({ customerId, onBack, onClose }: { customerId: str
     {back ? <button type="button" className={buttonClass} onClick={back}>{onBack ? 'Back' : 'Close'}</button> : null}
   </div>;
   if (!data) return <section aria-label="Instruments" className="min-w-0 space-y-3">{header}{error ? <div role="alert" className={alertClass}><p>{error}</p><button type="button" aria-label="Try instruments again" className={`${buttonClass} mt-2`} onClick={() => { setError(''); void load(); }}>Retry</button></div> : <p className="text-sm text-sf-muted">Loading instruments…</p>}</section>;
-  return <section aria-label="Instruments" className="min-w-0 space-y-3 text-sm text-sf-body">
+  return <LabAreasContext.Provider value={data.labAreas}><section aria-label="Instruments" className="min-w-0 space-y-3 text-sm text-sf-body">
     {header}
     {error ? <p role="alert" className={alertClass}>{error}</p> : null}
     {notice ? <output className="block text-sm text-sf-success">{notice}</output> : null}
@@ -206,7 +212,7 @@ export function InstrumentLab({ customerId, onBack, onClose }: { customerId: str
       : <InstrumentCard key={item.id} item={item} busy={busy} onEdit={() => { setEditing(item); setNotice(''); }} onStep={step => void setStep(item, step)} />)}</ul>}
     {editing === 'new' ? <InstrumentForm customerId={customerId} onCancel={() => setEditing(null)} onSaved={async () => { setEditing(null); setNotice('Saved.'); await load(); }} />
       : <button type="button" disabled={busy} className={buttonClass} onClick={() => { setEditing('new'); setNotice(''); }}>Add instrument</button>}
-  </section>;
+  </section></LabAreasContext.Provider>;
 }
 
 export function InstrumentSignalsList({ onBack, onOpenLab }: { onBack: () => void; onOpenLab: (customerId: string) => void }) {
@@ -219,7 +225,7 @@ export function InstrumentSignalsList({ onBack, onOpenLab }: { onBack: () => voi
     catch (cause) { if (!signal?.aborted) setError(cause instanceof RequestFailure && cause.status < 500 ? cause.message : 'Signals could not be loaded.'); }
   }, [page]);
   useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort(); }, [load]);
-  return <section aria-label="Instrument signals" className="min-w-0 space-y-3 text-sm text-sf-body">
+  return <LabAreasContext.Provider value={data?.labAreas ?? []}><section aria-label="Instrument signals" className="min-w-0 space-y-3 text-sm text-sf-body">
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-bold text-sf-strong">New signals{data ? ` · ${data.total}` : ''}</h3><button type="button" className={buttonClass} onClick={onBack}>Back</button></div>
     {error ? <div role="alert" className={alertClass}><p>{error}</p><button type="button" aria-label="Try signals again" className={`${buttonClass} mt-2`} onClick={() => void load()}>Retry</button></div> : null}
     {notice ? <output className="block text-sm text-sf-success">{notice}</output> : null}
@@ -228,43 +234,71 @@ export function InstrumentSignalsList({ onBack, onOpenLab }: { onBack: () => voi
     {data ? <ul aria-label="Signals" className="space-y-2">{data.rows.map((row: InstrumentSignalRow) => <SignalLine key={row.id} signal={row} customerId={row.customerId} label={row.customerName} onResolved={async () => { setNotice('Signal updated.'); await load(); }}
       footer={<button type="button" className="min-h-11 px-1 text-xs text-sf-ink underline" onClick={() => onOpenLab(row.customerId)}>Open {row.customerName} instruments</button>} />)}</ul> : null}
     {data && (page > 1 || page * data.pageSize < data.total) ? <div className="flex flex-wrap gap-2">{page > 1 ? <button type="button" className={buttonClass} onClick={() => setPage(page - 1)}>Previous</button> : null}{page * data.pageSize < data.total ? <button type="button" className={buttonClass} onClick={() => setPage(page + 1)}>Next</button> : null}</div> : null}
-  </section>;
+  </section></LabAreasContext.Provider>;
 }
 
-export function ItemAreasPanel({ onBack }: { onBack: () => void }) {
-  const [unmapped, setUnmapped] = useState(true);
+const areaFilters = { all: 'All', suggested: 'Suggested', none: 'No area' } as const;
+const shortDate = (value: string | null) => value ? new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${value}T00:00:00Z`)) : null;
+
+/** The one place to edit test types: search, filter, confirm a suggestion or change an area with a short reason. */
+export function ItemAreasPanel({ onBack, initialSearch = '' }: { onBack: () => void; initialSearch?: string }) {
+  const [filter, setFilter] = useState('all');
+  const [search, setSearch] = useState(initialSearch);
+  const [query, setQuery] = useState(initialSearch.trim());
   const [page, setPage] = useState(1);
   const [data, setData] = useState<ItemAreas | null>(null);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState<string | null>(null);
   const [savedKeys, setSavedKeys] = useState<Record<string, true>>({});
+  const [edit, setEdit] = useState<{ key: string; area: string; reason: string; invalid: boolean } | null>(null);
   const prefix = useId();
+  useEffect(() => { const timer = setTimeout(() => { setQuery(search.trim()); setPage(1); }, 300); return () => clearTimeout(timer); }, [search]);
   const load = useCallback(async (signal?: AbortSignal) => {
-    try { const result = await read(`view=areas&page=${page}${unmapped ? '&unmapped=1' : ''}`, parseItemAreas, signal); if (!signal?.aborted) { setData(result); setError(''); setSavedKeys({}); } }
-    catch (cause) { if (!signal?.aborted) setError(cause instanceof RequestFailure && cause.status < 500 ? cause.message : 'Item areas could not be loaded.'); }
-  }, [page, unmapped]);
-  useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort(); }, [load]);
-  async function choose(tallyItemKey: string, value: string) {
-    if (saving) return;
-    setSaving(tallyItemKey); setError('');
     try {
-      const result = await write({ action: 'set_item_area', tallyItemKey, area: value === '' ? null : value }, parseSetItemArea);
-      setData(current => current && { ...current, rows: current.rows.map(row => row.tallyItemKey === tallyItemKey ? { ...row, area: result.area, source: 'manual' } : row) });
-      setSavedKeys(current => ({ ...current, [tallyItemKey]: true }));
+      const result = await read(`view=areas&page=${page}&filter=${encodeURIComponent(filter)}${query ? `&search=${encodeURIComponent(query)}` : ''}`, parseItemAreas, signal);
+      if (!signal?.aborted) { setData(result); setError(''); setSavedKeys({}); setEdit(null); }
+    } catch (cause) { if (!signal?.aborted) setError(cause instanceof RequestFailure && cause.status < 500 ? cause.message : 'Item areas could not be loaded.'); }
+  }, [page, filter, query]);
+  useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort(); }, [load]);
+  const labAreas = data?.labAreas ?? [];
+  async function save(row: ItemAreaRow, area: string, reason: string) {
+    if (saving) return;
+    setSaving(row.tallyItemKey); setError('');
+    try {
+      const result = await write({ action: 'set_item_area', tallyItemKey: row.tallyItemKey, area: area === '' ? null : area, reason }, parseSetItemArea);
+      setData(current => current && { ...current, rows: current.rows.map(item => item.tallyItemKey === row.tallyItemKey ? { ...item, area: result.area, source: result.source, changedBy: result.changedBy, changedOn: result.changedOn } : item) });
+      setSavedKeys(current => ({ ...current, [row.tallyItemKey]: true })); setEdit(null);
     } catch (cause) { setError(messageOf(cause)); } finally { setSaving(null); }
   }
+  const chips: { value: string; label: string }[] = [...Object.entries(areaFilters).map(([value, label]) => ({ value, label })), ...labAreas.map(area => ({ value: area.code, label: area.name }))];
   return <section aria-label="Item areas" className="min-w-0 space-y-3 text-sm text-sf-body">
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-bold text-sf-strong">Item areas{data ? ` · ${data.total}` : ''}</h3><button type="button" className={buttonClass} onClick={onBack}>Back</button></div>
-    <p className="text-xs text-sf-muted">Each item belongs to one area. Items with no area never create signals.</p>
-    <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={unmapped} onChange={event => { setUnmapped(event.target.checked); setPage(1); }} />Unmapped only</label>
+    <p className="text-xs text-sf-muted">Each item belongs to one test type. This is the one place to change it. Items with no area never create signals.</p>
+    <div><label htmlFor={`${prefix}-search`} className="sr-only">Search items</label><input id={`${prefix}-search`} type="search" maxLength={120} placeholder="Search by item or group" value={search} onChange={event => setSearch(event.target.value)} className={inputClass} /></div>
+    <div role="group" aria-label="Filter items" className="flex flex-wrap gap-2">{chips.map(chip => <button key={chip.value} type="button" aria-pressed={filter === chip.value} onClick={() => { setFilter(chip.value); setPage(1); }} className={`min-h-9 rounded-full border px-3 text-xs font-bold ${filter === chip.value ? 'border-sf-brand bg-sf-brand text-white' : 'border-sf-line text-sf-muted'}`}>{chip.label}</button>)}</div>
     {error ? <div role="alert" className={alertClass}><p>{error}</p><button type="button" aria-label="Try item areas again" className={`${buttonClass} mt-2`} onClick={() => void load()}>Retry</button></div> : null}
     {!data && !error ? <p className="text-sm text-sf-muted">Loading items…</p> : null}
-    {data && data.rows.length === 0 ? <p className="text-sm text-sf-muted">{unmapped ? 'Every item has an area.' : 'No items.'}</p> : null}
-    {data ? <ul aria-label="Items" className="space-y-2">{data.rows.map((row, index) => <li key={row.tallyItemKey} className="min-w-0 rounded-xl border border-sf-line-soft bg-white p-3">
-      <label htmlFor={`${prefix}-${index}`} className="block break-words text-sm font-semibold text-sf-strong">{row.name}</label>
-      <p className="break-words text-xs text-sf-muted">{row.itemGroup ?? 'No group'}{row.source ? ` · ${row.source === 'manual' ? 'set by hand' : row.source === 'name_rule' ? 'from the name' : 'from the brand'}` : ''}{savedKeys[row.tallyItemKey] ? ' · Saved' : ''}</p>
-      <select id={`${prefix}-${index}`} value={row.area ?? ''} disabled={saving !== null} onChange={event => void choose(row.tallyItemKey, event.target.value)} className={`${inputClass} mt-1`}><option value="">No area</option>{instrumentAreas.map(value => <option key={value} value={value}>{areaLabels[value]}</option>)}</select>
-    </li>)}</ul> : null}
+    {data && data.rows.length === 0 ? <p className="text-sm text-sf-muted">{query || filter !== 'all' ? 'No items match.' : 'No items.'}</p> : null}
+    {data ? <ul aria-label="Items" className="space-y-2">{data.rows.map((row, index) => {
+      const editing = edit?.key === row.tallyItemKey ? edit : null;
+      const shown = editing ? editing.area : row.area ?? '';
+      const last = row.changedBy || row.changedOn ? `by ${row.changedBy ?? 'unknown'}${row.changedOn ? `, ${shortDate(row.changedOn)}` : ''}` : null;
+      return <li key={row.tallyItemKey} className="min-w-0 space-y-1 rounded-xl border border-sf-line-soft bg-white p-3">
+        <div className="flex min-w-0 items-start justify-between gap-2"><label htmlFor={`${prefix}-${index}`} className="block min-w-0 break-words text-sm font-semibold text-sf-strong">{row.name}</label>
+          {row.source === 'suggested' ? <span className="shrink-0 rounded-full bg-sf-warning-soft px-2 py-0.5 text-xs font-semibold text-sf-warning">Suggested</span> : row.area !== null ? <span className="shrink-0 rounded-full bg-sf-soft-2 px-2 py-0.5 text-xs font-semibold text-sf-label">Confirmed</span> : null}</div>
+        <p className="break-words text-xs text-sf-muted">{row.itemGroup ?? 'No group'}{last ? ` · Last change ${last}` : ''}{savedKeys[row.tallyItemKey] ? ' · Saved' : ''}</p>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <select id={`${prefix}-${index}`} value={shown} disabled={saving !== null} onChange={event => { const area = event.target.value; setEdit(area === (row.area ?? '') ? null : { key: row.tallyItemKey, area, reason: '', invalid: false }); }} className={`${inputClass} sm:w-56`}><option value="">No area</option>{labAreas.map(area => <option key={area.code} value={area.code}>{area.name}</option>)}{row.area && !labAreas.some(area => area.code === row.area) ? <option value={row.area}>{row.area}</option> : null}</select>
+          {row.source === 'suggested' && row.area && !editing ? <button type="button" disabled={saving !== null} aria-label={`Confirm ${areaName(row.area, labAreas)} for ${row.name}`} onClick={() => void save(row, row.area!, 'Confirmed the suggested area')} className={buttonClass}>Confirm {areaName(row.area, labAreas)}</button> : null}
+        </div>
+        {editing ? <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <input type="text" maxLength={300} aria-label={`Reason for changing ${row.name}`} placeholder="Reason (3 to 300 characters)" aria-invalid={editing.invalid || undefined} value={editing.reason} onChange={event => setEdit({ ...editing, reason: event.target.value, invalid: false })} className={`${inputClass} sm:w-72`} />
+          <button type="button" disabled={saving !== null} aria-label={`Save area for ${row.name}`} onClick={() => { const reason = editing.reason.trim(); if (reason.length < 3 || reason.length > 300) setEdit({ ...editing, invalid: true }); else void save(row, editing.area, reason); }} className={primaryClass}>Save</button>
+          <button type="button" disabled={saving !== null} aria-label={`Cancel change for ${row.name}`} onClick={() => setEdit(null)} className={buttonClass}>Cancel</button>
+          {editing.invalid ? <p role="alert" className="w-full text-xs text-sf-danger">Give a reason of 3 to 300 characters.</p> : null}
+        </div> : null}
+      </li>;
+    })}</ul> : null}
     {data && (page > 1 || page * data.pageSize < data.total) ? <div className="flex flex-wrap gap-2">{page > 1 ? <button type="button" className={buttonClass} onClick={() => setPage(page - 1)}>Previous</button> : null}{page * data.pageSize < data.total ? <button type="button" className={buttonClass} onClick={() => setPage(page + 1)}>Next</button> : null}</div> : null}
   </section>;
 }

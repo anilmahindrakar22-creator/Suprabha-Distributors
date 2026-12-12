@@ -10,7 +10,7 @@ const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')
 const today = '2026-12-11';
 const visits = { today, rows: [{ customerId: id(1), customerName: 'Care Lab', town: 'Pune', nextVisitOn: '2026-12-08', lastVisitOn: null, visitedBy: 'sales@example.test' }], total: 1 };
 const actions = { page: 1, pageSize: 50, total: 1, overdueCount: 0, rows: [{ actionId: id(11), customerId: id(2), customerName: 'Beta Lab', city: 'Pune', actionType: 'visit', detail: 'send quote', dueOn: '2026-12-12', overdue: false, constraintCategory: null, routeToDecider: null }] };
-const windows = { rows: [], total: 0, openSignals: 0, page: 1, pageSize: 20 };
+const windows = { rows: [], total: 0, openSignals: 0, page: 1, pageSize: 20, labAreas: [] };
 const signals = { rows: [], total: 0, page: 1, pageSize: 20 };
 const bySource: Record<string, unknown> = { get_week_visits: visits, get_my_actions: actions, instrument_windows: windows, instrument_signals: signals };
 const get = () => GET();

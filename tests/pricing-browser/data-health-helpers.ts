@@ -26,10 +26,15 @@ export async function expandDataHealth(page: Page) {
   return health;
 }
 
-export async function openDataHealth(page: Page, options: { growthStatus?: number } = {}) {
+/** Mocks the Growth page reads for a management user, without navigating. */
+export async function mockGrowth(page: Page, options: { growthStatus?: number } = {}) {
   await page.route('**/api/me', route => route.fulfill({ json: { roles: ['management'] } }));
   await page.route('**/api/growth', route => route.fulfill(options.growthStatus && options.growthStatus !== 200 ? { status: options.growthStatus, json: { error: 'Restricted' } } : { json: growthSample() }));
   await page.route('**/api/growth/inbox**', route => route.fulfill({ json: { runMonth: '2026-11', salesTo: '2026-10-31', confirmed: true, confirmedReason: null, counts: { all: 0, R1: 0, R2: 0, R3: 0, R4: 0, R5: 0, toReview: 0, inProgress: 0, done: 0 }, stakeToReviewPaise: 0, filter: 'all', page: 1, pageSize: 10, total: 0, viewerEmail: 'manager@example.test', owners: [], rows: [] } }));
+}
+
+export async function openDataHealth(page: Page, options: { growthStatus?: number } = {}) {
+  await mockGrowth(page, options);
   await page.goto('/?view=growth');
   if (options.growthStatus && options.growthStatus !== 200) return null;
   await openGrowthArea(page, 'health');

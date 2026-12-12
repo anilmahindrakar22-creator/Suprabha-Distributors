@@ -16,12 +16,13 @@ const accounts = (flags: Partial<AccountsResponse>): AccountsResponse => ({
   canAssign: false, canEraseContacts: false, canSeePowerMap: false, actorEmail: 'sales@example.test', today: '2026-12-11',
   classPolicy: { aMinPaise: '20000000', bMinPaise: '7500000' }, ...flags,
 });
+const labAreas = [{ code: 'IMMUNO', name: 'Immunoassay' }, { code: 'HAEM', name: 'Haematology' }, { code: 'CULTURE', name: 'Culture' }];
 const instrument = (over: Record<string, unknown> = {}) => ({
-  id: instrumentId, customerId, area: 'immunoassay', brand: 'Mindray', model: 'CL-900', ownership: 'rented', installedYear: 2021, installedApprox: true,
+  id: instrumentId, customerId, area: 'IMMUNO', brand: 'Mindray', model: 'CL-900', ownership: 'rented', installedYear: 2021, installedApprox: true,
   contractEndsOn: null, supplier: 'Hubli Dealer', source: 'seen', plannedOn: null, plannedNote: null, step: 'none', stepOn: null, status: 'active', version: 1,
   dueOn: '2027-07-01', dueSource: 'age', daysLeft: 202, windowOpen: true, expectedStep: 'demo_done', overdue: false, ...over,
 });
-const jump = { id: signalA, kind: 'jump', area: 'immunoassay', tallyItemKey: 'Dengue NS1 card', detail: { before: [12, 12, 12, 12, 12, 12], after: [21, 21], label: 'Dengue NS1 card' }, detectedOn: '2026-12-10', version: 1 };
+const jump = { id: signalA, kind: 'jump', area: 'IMMUNO', tallyItemKey: 'Dengue NS1 card', detail: { before: [12, 12, 12, 12, 12, 12], after: [21, 21], label: 'Dengue NS1 card' }, detectedOn: '2026-12-10', version: 1 };
 const newLab = { id: signalB, kind: 'new_lab', area: null, tallyItemKey: null, detail: { firstSaleOn: '2026-12-01' }, detectedOn: '2026-12-09', version: 1 };
 
 type Watch = { instruments: ReturnType<typeof instrument>[]; signals: typeof jump[] | Array<typeof jump | typeof newLab> };
@@ -37,8 +38,8 @@ async function mockWatch(page: Page, state: Watch) {
       return route.fulfill({ json: { signal: { id: body.id, customerId, kind: signal?.kind ?? 'jump', area: signal?.area ?? null, tallyItemKey: signal?.tallyItemKey ?? null, status: body.status, note: body.note ?? null, instrumentId: body.instrumentId ?? null, version: 2 } } });
     }
     const view = new URL(request.url()).searchParams.get('view');
-    if (view === 'lab') return route.fulfill({ json: { customer: { id: customerId, name: 'Care Lab', town: 'Kalaburagi' }, instruments: state.instruments, signals: state.signals } });
-    if (view === 'windows') return route.fulfill({ json: { rows: state.instruments.map(item => ({ instrumentId: item.id, customerId, customerName: 'Care Lab', town: 'Kalaburagi', area: item.area, brand: item.brand, model: item.model, dueOn: item.dueOn, daysLeft: item.daysLeft, dueSource: item.dueSource, step: item.step, expectedStep: item.expectedStep, overdue: item.overdue })), total: state.instruments.length, openSignals: state.signals.length, page: 1, pageSize: 20 } });
+    if (view === 'lab') return route.fulfill({ json: { customer: { id: customerId, name: 'Care Lab', town: 'Kalaburagi' }, instruments: state.instruments, signals: state.signals, labAreas } });
+    if (view === 'windows') return route.fulfill({ json: { rows: state.instruments.map(item => ({ instrumentId: item.id, customerId, customerName: 'Care Lab', town: 'Kalaburagi', area: item.area, brand: item.brand, model: item.model, dueOn: item.dueOn, daysLeft: item.daysLeft, dueSource: item.dueSource, step: item.step, expectedStep: item.expectedStep, overdue: item.overdue })), total: state.instruments.length, openSignals: state.signals.length, page: 1, pageSize: 20, labAreas } });
     if (view === 'signals') return route.fulfill({ json: { rows: (state.signals as Array<typeof jump>).map(item => ({ ...item, customerId, customerName: 'Care Lab', town: 'Kalaburagi' })), total: state.signals.length, page: 1, pageSize: 20 } });
     return route.fulfill({ status: 400, json: { error: 'Invalid instruments request' } });
   });
@@ -60,7 +61,7 @@ test.describe('Instrument upgrade watch', () => {
     await page.getByRole('tab', { name: 'Instruments', exact: true }).click();
     await expect(page.getByText('No instruments recorded for this lab yet.')).toBeVisible();
     await page.getByRole('button', { name: 'Add instrument', exact: true }).click();
-    await page.getByLabel('Area').selectOption('immunoassay');
+    await page.getByLabel('Area').selectOption('IMMUNO');
     await page.getByLabel('Brand').fill('Mindray');
     await page.getByLabel('Model').fill('CL-900');
     await page.getByLabel('Installed year').fill('2021');
@@ -70,7 +71,7 @@ test.describe('Instrument upgrade watch', () => {
     await expect(page.getByText('Installed 2021 (about)')).toBeVisible();
     await expect(page.getByText('Upgrade due Jul 2027 · 202 days')).toBeVisible();
     expect(posts).toHaveLength(1);
-    expect(posts[0]).toMatchObject({ action: 'save', customerId, area: 'immunoassay', brand: 'Mindray', model: 'CL-900', installedYear: 2021, installedApprox: true, source: 'seen' });
+    expect(posts[0]).toMatchObject({ action: 'save', customerId, area: 'IMMUNO', brand: 'Mindray', model: 'CL-900', installedYear: 2021, installedApprox: true, source: 'seen' });
     expect(JSON.stringify(posts[0])).not.toMatch(/paise|price|rate|amount|gp/i);
   });
 

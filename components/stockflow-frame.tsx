@@ -80,6 +80,11 @@ export function StockFlowFrame({ actorEmail, actorRole, actorRoles, staffAuth = 
     if (!hasAnyStockFlowRole(roles, ['administrator', 'management', 'accounts'])) return;
     setPriceReview(review); setSurface('pricing');
   }
+  const [itemAreasRequest, setItemAreasRequest] = useState<{ search: string; nonce: number } | undefined>(undefined);
+  const itemAreasNonce = useRef(0);
+  // A request from Economics is for one visit to Growth; leaving Growth clears it so a later visit starts as usual.
+  // oxlint-disable-next-line react/react-compiler -- Clears the one-shot request when the surface changes.
+  useEffect(() => { if (surface !== 'growth') setItemAreasRequest(undefined); }, [surface]);
   const [accountsOpen, setAccountsOpen] = useState<{ view?: 'my-actions' | 'wallet' | 'map' | 'links' | 'prospects' | 'instruments' | 'instrument-signals'; customerId?: string; walletView?: 'actions_due'; nonce: number }>({ nonce: 0 });
   const [newOrderData, setNewOrderData] = useState<import('@/lib/order-types').OrderBootstrap | null>(null);
   const [newOrderCustomerId, setNewOrderCustomerId] = useState<string | undefined>();
@@ -411,9 +416,9 @@ export function StockFlowFrame({ actorEmail, actorRole, actorRoles, staffAuth = 
         ) : item === 'pricing' ? (
           <PriceReviewContext.Provider value={priceReviewHandoff}><Suspense fallback={<SectionLoading />}><PricingWorkspace actorEmail={actorEmail} actorRole={actorRole} actorRoles={roles} /></Suspense></PriceReviewContext.Provider>
         ) : item === 'economics' ? (
-          <Suspense fallback={<SectionLoading />}><InstrumentEconomicsWorkspace embedded /></Suspense>
+          <Suspense fallback={<SectionLoading />}><InstrumentEconomicsWorkspace embedded onOpenItemAreas={hasAnyStockFlowRole(roles, ['administrator', 'management']) ? search => { setItemAreasRequest({ search, nonce: ++itemAreasNonce.current }); setSurface('growth'); } : undefined} /></Suspense>
         ) : item === 'growth' ? (
-          hasAnyStockFlowRole(roles, ['administrator', 'management']) ? <Suspense fallback={<SectionLoading />}><GrowthPage onOpenPriceReview={hasAnyStockFlowRole(roles, ['administrator', 'management', 'accounts']) ? onOpenPriceReview : undefined} key={`${actorEmail}:${rolesKey}`} onOpenCustomer={customerId => { setAccountsOpen(current => ({ view: 'map', customerId, nonce: current.nonce + 1 })); setSurface('accounts'); }} onPlanVisit={customerId => { setAccountsOpen(current => ({ view: 'wallet', customerId, nonce: current.nonce + 1 })); setSurface('accounts'); }} onLinkLedger={() => { setAccountsOpen(current => ({ view: 'links', nonce: current.nonce + 1 })); setSurface('accounts'); }} onOpenEconomics={() => setSurface('economics')} onOpenBrandSetup={() => { setAccountsOpen(current => ({ view: 'prospects', nonce: current.nonce + 1 })); setSurface('accounts'); }} onOpenMyActions={() => { setAccountsOpen(current => ({ view: 'my-actions', nonce: current.nonce + 1 })); setSurface('accounts'); }} /></Suspense> : <p>Growth is for management only.</p>
+          hasAnyStockFlowRole(roles, ['administrator', 'management']) ? <Suspense fallback={<SectionLoading />}><GrowthPage itemAreasRequest={itemAreasRequest} onOpenPriceReview={hasAnyStockFlowRole(roles, ['administrator', 'management', 'accounts']) ? onOpenPriceReview : undefined} key={`${actorEmail}:${rolesKey}`} onOpenCustomer={customerId => { setAccountsOpen(current => ({ view: 'map', customerId, nonce: current.nonce + 1 })); setSurface('accounts'); }} onPlanVisit={customerId => { setAccountsOpen(current => ({ view: 'wallet', customerId, nonce: current.nonce + 1 })); setSurface('accounts'); }} onLinkLedger={() => { setAccountsOpen(current => ({ view: 'links', nonce: current.nonce + 1 })); setSurface('accounts'); }} onOpenEconomics={() => setSurface('economics')} onOpenBrandSetup={() => { setAccountsOpen(current => ({ view: 'prospects', nonce: current.nonce + 1 })); setSurface('accounts'); }} onOpenMyActions={() => { setAccountsOpen(current => ({ view: 'my-actions', nonce: current.nonce + 1 })); setSurface('accounts'); }} /></Suspense> : <p>Growth is for management only.</p>
         ) : item === 'service' ? (
           <Suspense fallback={<SectionLoading />}><ServiceWorkspace /></Suspense>
         ) : item === 'users' ? <Suspense fallback={<SectionLoading />}><UserManagement staffAuth={staffAuth} emailActionsEnabled={staffEmailActionsEnabled} /></Suspense> : null

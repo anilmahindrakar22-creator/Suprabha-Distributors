@@ -8,7 +8,7 @@ it('accepts sales coverage only as a known economics GET read', () => {
   expect(validateEconomicReadAction('rebuild')).toBeNull();
   expect(validateEconomicReadAction('')).toBeNull();
 });
-import { actualReagentEconomics, allocateEconomicMoney, isEffectiveOn, reagentLeakageOpportunity, recoveryPosition, resolveEconomicTarget } from '@/lib/instrument-economics';
+import { actualReagentEconomics, allocateEconomicMoney, isEffectiveOn, reagentLeakageOpportunity, recoveryPosition, recoverySurplusPaise, resolveEconomicTarget, splitItemsByClass, hiddenItemsNote } from '@/lib/instrument-economics';
 const verifiedCost = (amountPaise: string) => ({ status: 'verified' as const, amountPaise, sourceRevisionId: 'purchase-rev-1', policyVersion: 'batch-v1' });
 
 describe('actual instrument economics', () => {
@@ -74,5 +74,36 @@ describe('recovery and leakage estimates', () => {
   });
   it('closes supply gaps for FOC units without inventing value when assumptions are missing', () => {
     expect(reagentLeakageOpportunity({ expectedUnits: 1000, comparableActualUnits: 1000, expectedUnitPricePaise: null, expectedUnitCostPaise: null, evidenceTier: 'supply_proxy' })).toMatchObject({ unitShortfall: 0, potentialRevenuePaise: null, potentialGpPaise: null });
+  });
+});
+
+describe('recovery surplus', () => {
+  it('returns the excess of recovery over a positive capital', () => {
+    expect(recoverySurplusPaise('102500000', '113972400')).toBe('11472400');
+    expect(recoverySurplusPaise('62500000', '69853706')).toBe('7353706');
+  });
+  it('returns null at or below capital, with no capital, or for invalid money', () => {
+    expect(recoverySurplusPaise('100', '100')).toBeNull();
+    expect(recoverySurplusPaise('100', '99')).toBeNull();
+    expect(recoverySurplusPaise('0', '500')).toBeNull();
+    expect(recoverySurplusPaise('-100', '500')).toBeNull();
+    expect(recoverySurplusPaise('1.5', '500')).toBeNull();
+  });
+});
+
+describe('instrument item class filter', () => {
+  const items = [{ id: 'a', itemClass: 'reagent' as const }, { id: 'b' }, { id: 'c', itemClass: 'instrument' as const }, { id: 'd', itemClass: 'part' as const }, { id: 'e', itemClass: 'part' as const }];
+  it('keeps reagents, treats a missing class as reagent, and counts the rest', () => {
+    const split = splitItemsByClass(items);
+    expect(split.reagents.map(item => item.id)).toEqual(['a', 'b']);
+    expect(split.instruments.map(item => item.id)).toEqual(['c']);
+    expect(split.parts.map(item => item.id)).toEqual(['d', 'e']);
+  });
+  it('words the hidden-items note with proper plurals and omits it when nothing is hidden', () => {
+    expect(hiddenItemsNote(0, 0)).toBeNull();
+    expect(hiddenItemsNote(1, 0)).toBe('Not shown: 1 instrument');
+    expect(hiddenItemsNote(2, 0)).toBe('Not shown: 2 instruments');
+    expect(hiddenItemsNote(0, 1)).toBe('Not shown: 1 part or accessory');
+    expect(hiddenItemsNote(1, 3)).toBe('Not shown: 1 instrument, 3 parts and accessories');
   });
 });

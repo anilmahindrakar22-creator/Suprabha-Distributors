@@ -38,7 +38,7 @@ test('Add an instrument registers a sold machine from readable invoices and open
     return route.fulfill({ json: { ok: true } });
   });
   await goToSetup(page);
-  const add = page.getByRole('region', { name: 'Add an instrument' });
+  const add = page.getByRole('region', { name: 'Add an instrument', exact: true });
   await expect(add.getByLabel('Search machines')).toBeVisible();
   await expect(add.getByRole('button', { name: /Sys 240 Biochemistry Analyzer.*bought 23 Jul 2026.*₹4,20,000.*Analyzer Supplies/ })).toBeVisible();
   await expect(add.getByRole('button', { name: 'Show cheaper items', exact: true })).toBeVisible();
@@ -79,11 +79,12 @@ test('Add an instrument registers a sold machine from readable invoices and open
   await expect(add).toContainText('Added:');
   await expect(add).toContainText('Serial SYS240-009 · installed 2026-07-23');
   const firstRegisterKey = posts[0].payload.idempotencyKey;
-  // The approval sits at the top of Set up, outside Advanced, with the instrument's details.
-  const approvals = page.getByRole('region', { name: /^Waiting for approval/ });
-  await expect(approvals.getByRole('region', { name: 'Placement approval preview' })).toBeVisible();
+  // The approval is step 2 of Set up, outside Advanced. Steps are an accordion, so Review and approve opens it.
+  const approvals = page.getByRole('region', { name: /^Waiting for approval/ }).first();
   await add.getByRole('button', { name: 'Review and approve', exact: true }).click();
+  await expect(approvals.getByRole('region', { name: 'Placement approval preview' })).toBeVisible();
   await expect(approvals).toBeInViewport();
+  await page.getByRole('button', { name: /^Add an instrument/ }).click();
   await add.getByRole('button', { name: 'Add another instrument', exact: true }).click();
   await expect(add.getByLabel('Search machines')).toHaveValue('');
   await expect(add.getByLabel('Serial number')).toHaveCount(0);
@@ -116,7 +117,7 @@ test('rental uses the purchase, bounded linked-lab search, and retries step two 
     return route.fulfill({ json: { ok: true, entityId: 'target-rental' } });
   });
   await goToSetup(page);
-  const add = page.getByRole('region', { name: 'Add an instrument' });
+  const add = page.getByRole('region', { name: 'Add an instrument', exact: true });
   await add.getByRole('button', { name: /Sys 240 Biochemistry Analyzer.*bought/ }).click();
   await add.getByRole('button', { name: 'Rental', exact: true }).click();
   const labs = add.getByLabel('Search labs');
@@ -142,7 +143,8 @@ test('rental uses the purchase, bounded linked-lab search, and retries step two 
   expect(posts[0].payload).not.toHaveProperty('customerSourceId');
   expect(posts[1]).toMatchObject({ payload: { acquisitionPurchaseLineId: 'purchase-uuid-1', installationId: 'installation-rental' } });
   await expect(add).toContainText('Added:');
-  await expect(page.getByRole('region', { name: /^Waiting for approval/ }).getByRole('region', { name: 'Placement approval preview' })).toBeVisible();
+  await add.getByRole('button', { name: 'Review and approve', exact: true }).click();
+  await expect(page.getByRole('region', { name: /^Waiting for approval/ }).first().getByRole('region', { name: 'Placement approval preview' })).toBeVisible();
 });
 
 test('old registration and correction forms stay inside Advanced', async ({ page }) => {
@@ -150,6 +152,8 @@ test('old registration and correction forms stay inside Advanced', async ({ page
   await goToSetup(page);
   await expect(page.getByRole('heading', { name: 'Add an instrument' })).toBeVisible();
   await expect(page.getByLabel('Action', { exact: true })).toHaveCount(0);
+  // Advanced sits in step 3 of the accordion.
+  await page.getByRole('button', { name: /^Choose reagent items/ }).click();
   await expect(page.getByText('Advanced (corrections)', { exact: true })).toBeVisible();
   await page.getByText('Advanced (corrections)', { exact: true }).click();
   await page.getByText('Register an existing instrument', { exact: true }).click();
@@ -161,7 +165,7 @@ test('Add an instrument has no horizontal overflow on a 375 pixel phone', async 
   await page.setViewportSize({ width: 375, height: 700 });
   await mockWorkspace(page, route => route.fulfill({ json: workspace() }));
   await goToSetup(page);
-  const add = page.getByRole('region', { name: 'Add an instrument' });
+  const add = page.getByRole('region', { name: 'Add an instrument', exact: true });
   await expect(add.getByLabel('Search machines')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });

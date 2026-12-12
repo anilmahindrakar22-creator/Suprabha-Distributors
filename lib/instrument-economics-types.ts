@@ -2,7 +2,7 @@ import type { LeakageClassification } from './leakage-classification';
 import { brandAreaCodes, type BrandAreaCode } from './brand-mapping';
 
 export type EconomicLabArea = { code: BrandAreaCode; name: string };
-export type EconomicItemArea = { companyId: string; productId: string; areaCode: BrandAreaCode | null; linkId: string };
+export type EconomicItemArea = { companyId: string; productId: string; areaCode: BrandAreaCode | null; linkId: string; source?: 'confirmed' | 'suggested' };
 export type EconomicAreaMetadata = { labAreas: EconomicLabArea[]; itemAreas: EconomicItemArea[] };
 export type EconomicItemAreasPayload = {
   companyId: string; reason: string; areaCode: BrandAreaCode | null;
@@ -41,7 +41,7 @@ export function normalizeEconomicAreaMetadata(raw: unknown): EconomicAreaMetadat
     const key = JSON.stringify([row.companyId, row.productId]);
     if (items.has(key)) return null;
     items.add(key);
-    itemAreas.push({ companyId: row.companyId, productId: row.productId, areaCode: row.areaCode, linkId: row.linkId });
+    itemAreas.push({ companyId: row.companyId, productId: row.productId, areaCode: row.areaCode, linkId: row.linkId, ...(row.source === 'confirmed' || row.source === 'suggested' ? { source: row.source } : {}) });
   }
   return { labAreas, itemAreas };
 }
@@ -84,7 +84,7 @@ export type EconomicsWorkspaceData = {
   actorEmail: string;
   labAreas?: EconomicLabArea[];
   itemAreas?: EconomicItemArea[];
-  itemGroupCatalogs?: { id: string; companyId: string; sourceVersion: string; observedAt: string; current: boolean; groups: { id: string; name: string; parentId: string | null; itemCount: number }[]; products: { id: string; name: string; groupId: string | null; unit: string }[] }[];
+  itemGroupCatalogs?: { id: string; companyId: string; sourceVersion: string; observedAt: string; current: boolean; groups: { id: string; name: string; parentId: string | null; itemCount: number }[]; products: { id: string; name: string; groupId: string | null; unit: string; itemClass?: 'reagent' | 'instrument' | 'part' }[] }[];
   itemGroupMappings?: { id: string; companyId: string; modelId: string; groupId: string; targetId: string | null; effect: 'include' | 'exclude'; effectiveFrom: string; effectiveTo: string | null; catalogId: string; reason: string }[];
 
   businessDate?: string; businessTimezone?: string;

@@ -35,7 +35,7 @@ async function open(page: Page, weekBody: unknown, flags: Partial<AccountsRespon
   await page.route('**/api/my-actions**', route => route.fulfill({ json: { page: 1, pageSize: 50, total: 0, overdueCount: 0, rows: [] } }));
   await page.route('**/api/instrument-watch**', route => {
     const view = new URL(route.request().url()).searchParams.get('view');
-    return route.fulfill({ json: view === 'lab' ? { customer: { id: rows[0].id, name: 'Lab', town: 'Pune' }, instruments: [], signals: [] } : { rows: [], total: 0, page: 1, pageSize: 20, openSignals: 0 } });
+    return route.fulfill({ json: view === 'lab' ? { customer: { id: rows[0].id, name: 'Lab', town: 'Pune' }, instruments: [], signals: [], labAreas: [] } : { rows: [], total: 0, page: 1, pageSize: 20, openSignals: 0, labAreas: [] } });
   });
   await page.route('**/api/accounts**', route => route.fulfill({ json: accounts(flags) }));
   await page.route('**/api/accounts/week', route => { weekRequests.push(route.request().url()); return route.fulfill(typeof weekBody === 'function' ? (weekBody as (n: number) => { json: unknown })(weekRequests.length) : { json: weekBody }); });

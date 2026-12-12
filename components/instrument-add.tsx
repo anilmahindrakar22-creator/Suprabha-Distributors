@@ -99,17 +99,17 @@ export function InstrumentAdd({ data, disabled, runCommand, onRefresh }: {
   if (step === 4) return <section aria-label="Add an instrument" className="min-w-0 rounded-2xl border border-sf-line-soft bg-white p-4">
     <output className="font-bold">Added: {selectedTarget?.name ?? `${purchase?.productName || 'Instrument'} · ${lab?.name ?? ''}`}</output>
     <p className="mt-1 text-sm text-sf-muted">Serial {serial.trim()} · installed {date}. It is waiting for approval: review its investment and approve it in “Waiting for approval” above.</p>
-    <div className="mt-3 flex flex-wrap gap-3"><button type="button" className="min-h-11 rounded-lg bg-sf-brand px-4 font-bold text-white disabled:opacity-50" onClick={() => document.getElementById('economics-approvals')?.scrollIntoView({ block: 'start', behavior: 'smooth' })}>Review and approve</button>
+    <div className="mt-3 flex flex-wrap gap-3"><button type="button" className="min-h-11 rounded-lg bg-sf-brand px-4 font-bold text-white disabled:opacity-50" onClick={() => { window.dispatchEvent(new Event('economics-show-approvals')); document.getElementById('economics-approvals')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); }}>Review and approve</button>
     <button type="button" className="min-h-11 text-sm font-semibold text-sf-brand" onClick={addAnother}>Add another instrument</button></div>
   </section>;
   const totalSteps = basis === 'sold' ? 3 : 2;
-  return <section aria-label="Add an instrument" className="min-w-0 rounded-2xl border border-sf-line-soft bg-white p-4 sm:p-6">
-    <h2 className="text-lg font-extrabold">Add an instrument</h2>
+  return <section aria-label="Add an instrument" className="min-w-0 rounded-2xl border border-sf-line-soft bg-white p-4">
+    <h2 className="text-base font-extrabold">Add an instrument</h2>
     <form onSubmit={event => void save(event)} className="mt-4 grid min-w-0 gap-4">
       <fieldset disabled={lock} className="grid min-w-0 gap-3">
         <legend className="font-bold">Which machine?</legend>
-        <label className="grid min-w-0 gap-1">Search machines<input className={inputClass} value={search} onChange={e => setSearch(e.target.value)} /></label>
-        <div aria-label="Equipment purchases" className="grid max-h-72 min-w-0 gap-2 overflow-y-auto">{purchases.rows.map(line => <button type="button" key={line.id} aria-pressed={purchase?.id === line.id} className={choiceClass(purchase?.id === line.id)} onClick={() => choosePurchase(line)}>{instrumentLineLabel(line)}</button>)}</div>
+        <label className="grid min-w-0 gap-1"><span className="sr-only">Search machines</span><input placeholder="Search machines" className={inputClass} value={search} onChange={e => setSearch(e.target.value)} /></label>
+        <div aria-label="Equipment purchases" className="grid max-h-60 min-w-0 gap-1 overflow-y-auto">{purchases.rows.map(line => <button type="button" key={line.id} aria-pressed={purchase?.id === line.id} className={choiceClass(purchase?.id === line.id)} onClick={() => choosePurchase(line)}>{instrumentLineLabel(line)}</button>)}</div>
         {purchases.loading ? <output>Loading invoices…</output> : null}
         {purchases.error ? <p role="alert">Could not load invoices.<button type="button" className={buttonClass} onClick={purchases.retry}>Retry</button></p> : null}
         {!purchases.loading && !purchases.error && !purchases.rows.length ? <p>No matching invoices.</p> : null}

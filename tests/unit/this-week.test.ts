@@ -7,7 +7,7 @@ const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')
 const today = '2026-12-11';
 const visit = (n: number, name: string, nextVisitOn: string) => ({ customerId: id(n), customerName: name, town: 'Pune', nextVisitOn, lastVisitOn: null, visitedBy: null });
 const action = (n: number, name: string, dueOn: string, detail = 'send quote'): MyActionRow => ({ actionId: id(100 + n), customerId: id(n), customerName: name, city: 'Pune', actionType: 'visit', detail, dueOn, overdue: dueOn < today, constraintCategory: null, routeToDecider: null });
-const windowRow = (n: number, name: string, over: Partial<InstrumentWindowRow> = {}): InstrumentWindowRow => ({ instrumentId: id(200 + n), customerId: id(n), customerName: name, town: 'Pune', area: 'microbiology', brand: 'VITEK', model: '2019', dueOn: '2027-01-20', daysLeft: 40, dueSource: 'age', step: 'met_decision_maker', expectedStep: 'demo_done', overdue: false, ...over });
+const windowRow = (n: number, name: string, over: Partial<InstrumentWindowRow> = {}): InstrumentWindowRow => ({ instrumentId: id(200 + n), customerId: id(n), customerName: name, town: 'Pune', area: 'CULTURE', brand: 'VITEK', model: '2019', dueOn: '2027-01-20', daysLeft: 40, dueSource: 'age', step: 'met_decision_maker', expectedStep: 'demo_done', overdue: false, ...over });
 const signal = (n: number, name: string, kind: InstrumentSignalRow['kind'], detail: Record<string, unknown> = {}): InstrumentSignalRow => ({ id: id(300 + n), customerId: id(n), customerName: name, town: 'Pune', kind, area: null, tallyItemKey: null, detail, detectedOn: '2026-12-10', version: 1 });
 const week = (input: Partial<WeekInput>) => buildWeek({ today, ...input });
 

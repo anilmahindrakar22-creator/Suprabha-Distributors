@@ -24,6 +24,17 @@ function page(value: string | null) {
   if (!Number.isInteger(number) || number < 1 || number > 4000) throw new InvalidRequest('Invalid instruments request');
   return number;
 }
+// Item areas filter: all, suggested, none (no area) or one lab-area code such as HAEM.
+function areaFilter(value: string | null) {
+  if (value === null || value === '') return 'all';
+  if (value === 'all' || value === 'suggested' || value === 'none' || /^[A-Z0-9_]{1,20}$/.test(value)) return value;
+  throw new InvalidRequest('Invalid instruments request');
+}
+function areaSearch(value: string | null) {
+  const text = value?.trim() ?? '';
+  if (text.length > 120) throw new InvalidRequest('Invalid instruments request');
+  return text === '' ? null : text;
+}
 function failure(error: unknown) {
   if (error instanceof OrderGatewayError && error.status === 409) return Response.json({ error: 'Changed by someone else. Reload.' }, { status: 409, headers });
   if (error instanceof OrderGatewayError || error instanceof BoundedJsonRequestError) return Response.json({ error: error.message }, { status: error.status, headers });
@@ -40,7 +51,7 @@ export async function GET(request: Request) {
       const customerId = params.get('customerId');
       if (!customerId || !uuid.test(customerId)) throw new InvalidRequest('Invalid instruments request');
       action = 'instrument_lab'; payload = { customerId };
-    } else if (view === 'areas') { action = 'instrument_item_areas'; payload = { page: page(params.get('page')), unmappedOnly: params.get('unmapped') === '1' }; }
+    } else if (view === 'areas') { action = 'instrument_item_areas'; payload = { page: page(params.get('page')), filter: areaFilter(params.get('filter')), search: areaSearch(params.get('search')) }; }
     else throw new InvalidRequest('Invalid instruments request');
     return Response.json(await callOrderGateway(session.email, action, payload), { headers });
   } catch (error) { return failure(error); }

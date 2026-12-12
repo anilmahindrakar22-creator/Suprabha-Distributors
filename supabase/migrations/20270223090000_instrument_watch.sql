@@ -3,67 +3,99 @@ begin;
 -- Design: docs/INSTRUMENT-UPGRADE-WATCH-DESIGN.md sections 3, 5, 6 and 7.
 -- Additive only. Instrument windows have their own gateway; contract windows are untouched.
 
--- 1. Item -> area map. Unmapped items (no row, or area null) never create signals.
-create table private.stockflow_item_areas (
-  tally_item_key text primary key references private.stockflow_products(tally_item_key),
-  area text check (area in ('immunoassay','microbiology','molecular','haematology','biochemistry')),
-  source text not null check (source in ('brand_group','name_rule','manual')),
-  updated_by text not null check (char_length(btrim(updated_by)) between 1 and 254),
-  updated_at timestamptz not null default now(),
-  check (area is not null or source='manual')
-);
-alter table private.stockflow_item_areas enable row level security;
-revoke all on private.stockflow_item_areas from public,anon,authenticated,service_role;
-create trigger stockflow_item_areas_no_delete before delete on private.stockflow_item_areas
-  for each row execute function private.prevent_business_delete();
+-- 1. One area list (owner, 11 Dec 2026): private.stockflow_lab_areas is the master. Item areas are the
+-- economics item area links (company_id, product_id); a confirmed link wins, else a suggestion.
+insert into private.stockflow_lab_areas(code,name,sort_order,band_kind,brands_hint)
+values('MOLECULAR','Molecular / PCR',9,'generic','bioMérieux (BioFire)') on conflict do nothing;
 
--- Brand group first; otherwise a name rule only when exactly one area matches.
+-- Suggestion from a Tally item's name and group (pure). Brand group first; otherwise a name rule only
+-- when exactly one area matches. Hormone markers win over rapid-card words (HIV ELISA is IMMUNO).
 create function private.stockflow_item_area_rule(p_name text,p_group text)
-returns table(area text,source text) language sql immutable set search_path=pg_catalog as $$
+returns text language sql immutable set search_path=pg_catalog as $$
   with g as (
     select lower(btrim(coalesce(p_group,''))) grp,lower(btrim(coalesce(p_name,''))) nm
   ), by_group as (
     select case
-      when grp in ('sysmex','sys aurora','sys 480','celquant 5','celquant edge','autoquant','nihon kohden (i) pvt. ltd.') then 'haematology'
-      when grp='tulip microexpress' then 'microbiology'
-      when grp='biomerieux' and nm like 'vidas%' then 'immunoassay'
-      when grp='biomerieux' and nm like 'vitek%' then 'microbiology'
-      when grp in ('diasys diagnostic india pvt ltd','agappe','coral clinical system') then 'biochemistry'
+      when grp in ('sysmex','sys aurora','sys 480','celquant 5','celquant edge','autoquant','nihon kohden (i) pvt. ltd.') then 'HAEM'
+      when grp='tulip microexpress' then 'CULTURE'
+      when grp='biomerieux' and nm like 'vidas%' then 'IMMUNO'
+      when grp='biomerieux' and nm like 'vitek%' then 'CULTURE'
+      when grp in ('diasys diagnostic india pvt ltd','agappe','coral clinical system') then 'BIOCHEM'
     end grp_area,nm from g
   ), by_name as (
     select grp_area,array_remove(array[
-      case when nm ~ '(^|[^a-z0-9])(tsh|t3|t4|ft3|ft4|vitamin d|b12|ferritin|prolactin|hcg|psa|cortisol|testosterone|estradiol|amh|procalcitonin|elisa|clia)($|[^a-z0-9])'
+      case when nm ~ '(^|[^a-z0-9])(tsh|t3|t4|ft3|ft4|vitamin d|b12|ferritin|prolactin|hcg|psa|cortisol|testosterone|estradiol|amh|procalcitonin|elisa|clia)($|[^a-z0-9])' then 'IMMUNO'
         -- Rapid serology cards (owner fix card, 11 Dec 2026); never equipment such as card warmers or readers.
-        or (nm ~* '(dengue|ns1|typh|malaria|\mhiv\M|hbsag|\mhcv\M|widal|chikun|lepto|scrub|syphilis|vdrl|troponin|h\.? ?pylori|rapid|card|cassette)'
-          and nm !~* '(warmer|reader|analy|instrument|printer)') then 'immunoassay' end,
-      case when nm ~ '(^|[^a-z0-9])(pcr|rt-pcr|biofire|panel)($|[^a-z0-9])' then 'molecular' end,
-      case when nm ~ '(^|[^a-z0-9])(agar|broth|culture|macconkey|mueller|antibiotic discs?)($|[^a-z0-9])' then 'microbiology' end
+        when nm ~* '(dengue|ns1|typh|malaria|\mhiv\M|hbsag|\mhcv\M|widal|chikun|lepto|scrub|syphilis|vdrl|troponin|h\.? ?pylori|rapid|card|cassette)'
+          and nm !~* '(warmer|reader|analy|instrument|printer)' then 'RAPID' end,
+      case when nm ~ '(^|[^a-z0-9])(pcr|rt-pcr|biofire|panel)($|[^a-z0-9])' then 'MOLECULAR' end,
+      case when nm ~ '(^|[^a-z0-9])(agar|broth|culture|macconkey|mueller|antibiotic discs?)($|[^a-z0-9])' then 'CULTURE' end
     ],null) name_areas from by_group
   )
-  select case when grp_area is not null then grp_area when cardinality(name_areas)=1 then name_areas[1] end,
-    case when grp_area is not null then 'brand_group' when cardinality(name_areas)=1 then 'name_rule' end
-  from by_name
+  select case when grp_area is not null then grp_area when cardinality(name_areas)=1 then name_areas[1] end from by_name
 $$;
 
-create function private.stockflow_item_area_seed() returns integer
-language plpgsql set search_path=pg_catalog,private as $$
-declare v_count integer;
-begin
-  insert into private.stockflow_item_areas(tally_item_key,area,source,updated_by)
-  select p.tally_item_key,r.area,r.source,'system:instrument-watch-seed'
-  from private.stockflow_products p cross join lateral private.stockflow_item_area_rule(p.name,p.item_group) r
-  where r.area is not null
-  on conflict (tally_item_key) do nothing;
-  get diagnostics v_count=row_count;
-  return v_count;
-end$$;
-do $seed$ begin perform private.stockflow_item_area_seed(); end $seed$;
+-- Every item of a company's latest catalog with its area. Precedence: the latest confirmed item link
+-- (a null area there is a confirmed "no area"), else the latest link on the item's own group
+-- (a null area there is a confirmed "no area" for the group), else the name rule, else none.
+-- Set-based: the catalog is expanded once.
+create function private.stockflow_item_area_map(p_company text)
+returns table(product_id text,item_name text,item_group text,area_code text,source text,link_id uuid,
+  reason text,recorded_by text,recorded_at timestamptz)
+language sql stable set search_path=pg_catalog,private as $$
+  with catalog as materialized (
+    select c.content from private.stockflow_economic_item_catalogs c where c.company_id=p_company
+    order by c.observed_at desc,c.id desc limit 1
+  ), groups as materialized (
+    select distinct on (g->>'id') g->>'id' id,g->>'name' name
+    from catalog c cross join lateral jsonb_array_elements(c.content->'groups') g
+    where g->>'id' is not null order by g->>'id',g->>'name'
+  ), items as materialized (
+    select distinct on (p->>'id') p->>'id' product_id,coalesce(nullif(btrim(p->>'name'),''),p->>'id') item_name,
+      coalesce(gr.name,nullif(p->>'groupId','')) item_group
+    from catalog c cross join lateral jsonb_array_elements(c.content->'products') p
+    left join groups gr on gr.id=p->>'groupId'
+    where nullif(btrim(p->>'id'),'') is not null order by p->>'id'
+  ), links as materialized (
+    select distinct on (l.product_id) l.product_id,l.id,l.area_code,l.reason,l.recorded_by,l.recorded_at
+    from private.stockflow_economic_item_area_links l where l.company_id=p_company
+    order by l.product_id,l.recorded_at desc,l.id desc
+  ), group_links as materialized (
+    select distinct on (g.item_group) g.item_group,g.id,g.area_code from private.stockflow_group_area_links g
+    order by g.item_group,g.recorded_at desc,g.id desc
+  ), resolved as (
+    select i.*,l.id link_id,l.reason,l.recorded_by,l.recorded_at,
+      case when l.id is not null then l.area_code when gl.id is not null then gl.area_code
+        else private.stockflow_item_area_rule(i.item_name,i.item_group) end area_code,
+      l.id is not null confirmed
+    from items i left join links l on l.product_id=i.product_id left join group_links gl on gl.item_group=i.item_group
+  )
+  select r.product_id,r.item_name,r.item_group,r.area_code,
+    case when r.confirmed then 'confirmed' when r.area_code is not null then 'suggested' end,
+    r.link_id,r.reason,r.recorded_by,r.recorded_at
+  from resolved r
+$$;
+
+-- One item: (area_code, source) with source confirmed|suggested, or no row when the item is not in
+-- the company's latest catalog.
+create function private.stockflow_item_area(p_company text,p_product_id text)
+returns table(area_code text,source text) language sql stable set search_path=pg_catalog,private as $$
+  select m.area_code,m.source from private.stockflow_item_area_map(p_company) m where m.product_id=p_product_id
+$$;
+
+-- Active lab areas for pickers, in master order.
+create function private.stockflow_iw_lab_areas() returns jsonb
+language sql stable set search_path=pg_catalog,private as $$
+  select coalesce(jsonb_agg(jsonb_build_object('code',a.code,'name',a.name) order by a.sort_order,a.code),'[]'::jsonb)
+  from private.stockflow_lab_areas a where a.active
+$$;
 
 -- 2. Instruments each lab runs (other brands' instruments; separate from our installations register).
 create table private.stockflow_lab_instruments (
   id uuid primary key default extensions.gen_random_uuid(),
   customer_id uuid not null references private.stockflow_customers(id),
-  area text not null check (area in ('immunoassay','microbiology','molecular','haematology','biochemistry')),
+  -- A lab area code; the gateway also requires it to be active.
+  area text not null references private.stockflow_lab_areas(code),
   brand text not null check (brand=btrim(brand) and char_length(brand) between 1 and 80),
   model text check (model is null or (model=btrim(model) and char_length(model) between 1 and 80)),
   ownership text not null default 'unknown' check (ownership in ('owned','rented','reagent_rental','unknown')),
@@ -153,7 +185,8 @@ create table private.stockflow_instrument_signals (
   id uuid primary key default extensions.gen_random_uuid(),
   customer_id uuid not null references private.stockflow_customers(id),
   kind text not null check (kind in ('new_lab','jump','drop','new_category')),
-  area text check (area is null or area in ('immunoassay','microbiology','molecular','haematology','biochemistry')),
+  area text references private.stockflow_lab_areas(code),
+  -- The economics catalog product id of the item (jump and drop).
   tally_item_key text,
   detail jsonb not null default '{}'::jsonb check (jsonb_typeof(detail)='object'),
   detected_on date not null,
@@ -197,19 +230,27 @@ begin
   select array_agg(g::date order by g) into v_m from generate_series(v_before_from,(v_m0-interval '1 month')::date,interval '1 month') g;
 
   with sale_vouchers as materialized (
-    select v.id,i.customer_id,v.business_date
+    select v.id,v.company_id,i.customer_id,v.business_date
     from private.stockflow_economic_source_vouchers v
     join private.stockflow_economic_customer_identities i on i.company_id=v.company_id and i.source_id=v.customer_source_id
     where v.kind='sale' and not v.cancelled
       and not exists(select 1 from private.stockflow_economic_source_vouchers n
         where n.company_id=v.company_id and n.source_id=v.source_id and n.source_revision>v.source_revision)
+  ), item_areas as materialized (
+    -- Confirmed or suggested area per catalog item; each company's catalog is expanded once.
+    select c.company_id,m.product_id,m.item_name,m.area_code area
+    from (select distinct company_id from sale_vouchers) c
+    cross join lateral private.stockflow_item_area_map(c.company_id) m
+    where m.area_code is not null
   ), item_sales as materialized (
     select s.customer_id,s.business_date,date_trunc('month',s.business_date)::date month_start,
-      l.evidence->>'label' item_key,a.area,l.quantity
+      l.product_id item_key,a.area,l.quantity
     from sale_vouchers s
     join private.stockflow_economic_source_lines l on l.voucher_id=s.id
-    join private.stockflow_item_areas a on a.tally_item_key=l.evidence->>'label' and a.area is not null
+    join item_areas a on a.company_id=s.company_id and a.product_id=l.product_id
     where s.business_date>=v_year_from and s.business_date<=v_today
+  ), item_labels as materialized (
+    select distinct on (product_id) product_id,item_name from item_areas order by product_id,company_id
   ), item_months as (
     select customer_id,item_key,area,month_start,sum(quantity) qty,max(business_date) last_on
     from item_sales group by 1,2,3,4
@@ -233,20 +274,22 @@ begin
     from (select customer_id,min(business_date) first_on from sale_vouchers group by 1) f
     where f.first_on between v_today-45 and v_today
     union all
-    select s.customer_id,'jump',s.area,s.item_key,jsonb_build_object('before',to_jsonb(s.before_q),'after',to_jsonb(s.after_q),
-      'label',coalesce(p.name,s.item_key))
-    from item_stats s left join private.stockflow_products p on p.tally_item_key=s.item_key
+    -- A rapid-test jump stays a RAPID signal with its reason; it is not an immunoassay upgrade (owner, 12 Dec 2026).
+    select s.customer_id,'jump',s.area,s.item_key,
+      jsonb_build_object('before',to_jsonb(s.before_q),'after',to_jsonb(s.after_q),'label',coalesce(p.item_name,s.item_key))
+        ||case when s.area='RAPID' then jsonb_build_object('reason','Rapid test volume up') else '{}'::jsonb end
+    from item_stats s left join item_labels p on p.product_id=s.item_key
     where (s.after_q[1]+s.after_q[2])/2>=3
       and (s.after_q[1]+s.after_q[2])/2>=1.4*((s.before_q[1]+s.before_q[2]+s.before_q[3]+s.before_q[4]+s.before_q[5]+s.before_q[6])/6)
     union all
     select s.customer_id,'drop',s.area,s.item_key,jsonb_build_object('before',to_jsonb(s.before_q),'lastSaleOn',s.last_on,
-      'label',coalesce(p.name,s.item_key))
-    from item_stats s left join private.stockflow_products p on p.tally_item_key=s.item_key
+      'label',coalesce(p.item_name,s.item_key))
+    from item_stats s left join item_labels p on p.product_id=s.item_key
     where s.before_months>=3 and s.last_on<v_today-60
     union all
     select a.customer_id,'new_category',a.area,null,jsonb_build_object('items',to_jsonb(a.items),
-      'labels',(select coalesce(jsonb_agg(coalesce(p.name,k) order by k),'[]'::jsonb) from unnest(a.items) k
-        left join private.stockflow_products p on p.tally_item_key=k))
+      'labels',(select coalesce(jsonb_agg(coalesce(p.item_name,k) order by k),'[]'::jsonb) from unnest(a.items) k
+        left join item_labels p on p.product_id=k))
     from area_stats a where a.after_qty>0 and a.prior_qty=0
   ), inserted as (
     insert into private.stockflow_instrument_signals(customer_id,kind,area,tally_item_key,detail,detected_on)
@@ -338,13 +381,22 @@ begin
   if jsonb_typeof(p->p_key)<>'boolean' then raise exception 'Invalid %',p_key using errcode='22023';end if;
   return (p->p_key)::boolean;
 end$$;
+-- An active lab area code from the master list.
+create function private.stockflow_iw_area(p jsonb,p_key text,p_required boolean) returns text
+language plpgsql stable set search_path=pg_catalog,private as $$
+declare v text:=private.stockflow_iw_text(p,p_key,40,p_required);
+begin
+  if v is not null and not exists(select 1 from private.stockflow_lab_areas a where a.code=v and a.active) then
+    raise exception 'Select an active lab area' using errcode='22023';
+  end if;
+  return v;
+end$$;
 
 -- 7. Gateway. Owner, 11 Dec 2026: Sales sees all labs, as Accounts. Management/administrator: all,
 -- plus the item area map. Everyone else denied.
 create function public.stockflow_instrument_watch_gateway(p_gateway_key text,p_actor_email text,p_action text,p_payload jsonb default '{}'::jsonb)
 returns jsonb language plpgsql security definer set search_path=pg_catalog,public,private,extensions as $$
 declare
-  c_areas constant text[]:=array['immunoassay','microbiology','molecular','haematology','biochemistry'];
   c_steps constant text[]:=array['none','met_decision_maker','demo_done','quote_sent','registered','won','lost'];
   v_actor text:=lower(btrim(coalesce(p_actor_email,'')));
   v_roles text[]; v_hash text; v_all boolean;
@@ -353,6 +405,7 @@ declare
   v_row private.stockflow_lab_instruments%rowtype; v_new private.stockflow_lab_instruments%rowtype;
   v_signal private.stockflow_instrument_signals%rowtype;
   v_status text; v_note text; v_instrument uuid; v_key text; v_area text; v_unmapped boolean; v_result jsonb;
+  v_company text; v_search text; v_link uuid; v_expected uuid; v_item record;
 begin
   select secret_sha256 into v_hash from private.stockflow_gateway_config where name='orders';
   if v_hash is null or encode(extensions.digest(coalesce(p_gateway_key,''),'sha256'),'hex')<>v_hash then
@@ -392,7 +445,7 @@ begin
         'expectedStep',s.expected_step,'overdue',s.overdue) order by s.overdue desc,s.due_on,s.customer_name,s.id),'[]'::jsonb) from selected s),
       'total',(select count(*) from inst),
       'openSignals',(select count(*) from private.stockflow_instrument_signals g where g.status='open'),
-      'page',v_page,'pageSize',20) into v_result;
+      'page',v_page,'pageSize',20,'labAreas',private.stockflow_iw_lab_areas()) into v_result;
     return v_result;
 
   elsif p_action='instrument_lab' then
@@ -407,7 +460,8 @@ begin
         order by (i.status='active') desc,i.area,i.brand,i.id),'[]'::jsonb) from private.stockflow_lab_instruments i where i.customer_id=v_customer),
       'signals',(select coalesce(jsonb_agg(jsonb_build_object('id',g.id,'kind',g.kind,'area',g.area,'tallyItemKey',g.tally_item_key,
         'detail',g.detail,'detectedOn',g.detected_on,'version',g.version) order by g.detected_on desc,g.created_at desc,g.id),'[]'::jsonb)
-        from private.stockflow_instrument_signals g where g.customer_id=v_customer and g.status='open')
+        from private.stockflow_instrument_signals g where g.customer_id=v_customer and g.status='open'),
+      'labAreas',private.stockflow_iw_lab_areas()
     ) into v_result;
     return v_result;
 
@@ -416,7 +470,7 @@ begin
       'installedYear','installedApprox','contractEndsOn','supplier','source','plannedOn','plannedNote','status','requestId']);
     v_id:=private.stockflow_iw_uuid(p_payload,'id',false);
     v_customer:=private.stockflow_iw_uuid(p_payload,'customerId',true);
-    v_new.area:=private.stockflow_iw_enum(p_payload,'area',c_areas,true);
+    v_new.area:=private.stockflow_iw_area(p_payload,'area',true);
     v_new.brand:=private.stockflow_iw_text(p_payload,'brand',80,true);
     v_new.model:=private.stockflow_iw_text(p_payload,'model',80,false);
     v_new.ownership:=coalesce(private.stockflow_iw_enum(p_payload,'ownership',array['owned','rented','reagent_rental','unknown'],false),'unknown');
@@ -490,7 +544,7 @@ begin
       'rows',(select coalesce(jsonb_agg(jsonb_build_object('id',s.id,'customerId',s.customer_id,'customerName',s.customer_name,
         'town',s.town,'kind',s.kind,'area',s.area,'tallyItemKey',s.tally_item_key,'detail',s.detail,'detectedOn',s.detected_on,
         'version',s.version) order by s.detected_on desc,s.created_at desc,s.id),'[]'::jsonb) from selected s),
-      'total',(select count(*) from open_signals),'page',v_page,'pageSize',20) into v_result;
+      'total',(select count(*) from open_signals),'page',v_page,'pageSize',20,'labAreas',private.stockflow_iw_lab_areas()) into v_result;
     return v_result;
 
   elsif p_action='instrument_resolve_signal' then
@@ -520,39 +574,67 @@ begin
       'area',v_signal.area,'tallyItemKey',v_signal.tally_item_key,'status',v_signal.status,'note',v_signal.resolution_note,
       'instrumentId',v_signal.instrument_id,'version',v_signal.version));
 
-  elsif p_action='instrument_item_areas' then
-    perform private.stockflow_iw_keys(p_payload,array['page','unmappedOnly']);
+  end if;
+
+  -- Item areas: the economics catalog of one company (default: the latest catalog observed).
+  -- tallyItemKey carries the catalog product id.
+  if p_payload ? 'companyId' then
+    v_company:=private.stockflow_iw_text(p_payload,'companyId',240,true);
+  else
+    select c.company_id into v_company from private.stockflow_economic_item_catalogs c order by c.observed_at desc,c.id desc limit 1;
+  end if;
+
+  if p_action='instrument_item_areas' then
+    perform private.stockflow_iw_keys(p_payload,array['page','filter','search','companyId']);
     v_page:=private.stockflow_iw_int(p_payload,'page',1,4000,true);
-    v_unmapped:=private.stockflow_iw_bool(p_payload,'unmappedOnly',false);
+    -- filter: all | suggested | none (no area) | a lab area code.
+    v_status:=coalesce(private.stockflow_iw_text(p_payload,'filter',40,false),'all');
+    if v_status not in ('all','suggested','none') and not exists(select 1 from private.stockflow_lab_areas a where a.code=v_status) then
+      raise exception 'Invalid filter' using errcode='22023';
+    end if;
+    v_search:=lower(private.stockflow_iw_text(p_payload,'search',120,false));
     with items as materialized (
-      select p.tally_item_key,p.name,p.item_group,a.area,a.source from private.stockflow_products p
-      left join private.stockflow_item_areas a on a.tally_item_key=p.tally_item_key
-      where not v_unmapped or a.area is null
+      select m.* from private.stockflow_item_area_map(v_company) m
+      where (v_status='all' or (v_status='suggested' and m.source='suggested') or (v_status='none' and m.area_code is null)
+          or m.area_code=v_status)
+        and (v_search is null or strpos(lower(m.item_name),v_search)>0 or strpos(lower(coalesce(m.item_group,'')),v_search)>0)
     ), selected as (
-      select * from items order by name,tally_item_key offset (v_page-1)*50 limit 50
+      select * from items order by item_name,product_id offset (v_page-1)*50 limit 50
     )
     select jsonb_build_object(
-      'rows',(select coalesce(jsonb_agg(jsonb_build_object('tallyItemKey',s.tally_item_key,'name',s.name,'itemGroup',s.item_group,
-        'area',s.area,'source',s.source) order by s.name,s.tally_item_key),'[]'::jsonb) from selected s),
-      'total',(select count(*) from items),'page',v_page,'pageSize',50) into v_result;
+      'rows',(select coalesce(jsonb_agg(jsonb_build_object('tallyItemKey',s.product_id,'name',s.item_name,'itemGroup',s.item_group,
+        'area',s.area_code,'source',s.source,'changedBy',s.recorded_by,'changedOn',(s.recorded_at at time zone 'Asia/Kolkata')::date)
+        order by s.item_name,s.product_id),'[]'::jsonb) from selected s),
+      'total',(select count(*) from items),'page',v_page,'pageSize',50,'labAreas',private.stockflow_iw_lab_areas()) into v_result;
     return v_result;
-
-  else -- instrument_set_item_area
-    perform private.stockflow_iw_keys(p_payload,array['tallyItemKey','area']);
-    v_key:=private.stockflow_iw_text(p_payload,'tallyItemKey',240,true);
-    if not (p_payload ? 'area') then raise exception 'Missing area' using errcode='22023';end if;
-    v_area:=private.stockflow_iw_enum(p_payload,'area',c_areas,false);
-    if not exists(select 1 from private.stockflow_products where tally_item_key=v_key) then
-      raise exception 'Unknown item' using errcode='22023';
-    end if;
-    insert into private.stockflow_item_areas(tally_item_key,area,source,updated_by,updated_at)
-    values(v_key,v_area,'manual',v_actor,now())
-    on conflict (tally_item_key) do update set area=excluded.area,source='manual',updated_by=excluded.updated_by,updated_at=excluded.updated_at;
-    return jsonb_build_object('tallyItemKey',v_key,'area',v_area,'source','manual');
   end if;
+
+  -- instrument_set_item_area: append a confirmed link (same table, lock and rules as economics set_item_areas).
+  -- The UI sends area; areaCode is accepted as the same field (exactly one of them).
+  perform private.stockflow_iw_keys(p_payload,array['tallyItemKey','area','areaCode','reason','expectedLinkId','companyId']);
+  v_key:=private.stockflow_iw_text(p_payload,'tallyItemKey',240,true);
+  if (p_payload ? 'area')=(p_payload ? 'areaCode') then raise exception 'Give area (or areaCode) once' using errcode='22023';end if;
+  v_area:=private.stockflow_iw_area(p_payload,case when p_payload ? 'area' then 'area' else 'areaCode' end,false);
+  v_note:=private.stockflow_iw_text(p_payload,'reason',300,true);
+  if char_length(v_note)<3 then raise exception 'Reason must be 3 to 300 characters' using errcode='22023';end if;
+  v_expected:=private.stockflow_iw_uuid(p_payload,'expectedLinkId',false);
+  if v_company is null or not exists(select 1 from private.stockflow_item_area_map(v_company) m where m.product_id=v_key) then
+    raise exception 'Unknown item' using errcode='22023';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('stockflow-item-area:'||v_company||':'||v_key,0));
+  select l.id into v_link from private.stockflow_economic_item_area_links l
+  where l.company_id=v_company and l.product_id=v_key order by l.recorded_at desc,l.id desc limit 1;
+  if p_payload ? 'expectedLinkId' and v_link is distinct from v_expected then
+    raise exception 'Item area changed; reload and retry' using errcode='40001';
+  end if;
+  insert into private.stockflow_economic_item_area_links(company_id,product_id,area_code,reason,recorded_by,recorded_at)
+  values(v_company,v_key,v_area,v_note,v_actor,clock_timestamp()) returning * into v_item;
+  return jsonb_build_object('tallyItemKey',v_key,'area',v_item.area_code,'source','confirmed','changedBy',v_item.recorded_by,
+    'changedOn',(v_item.recorded_at at time zone 'Asia/Kolkata')::date);
 end$$;
 
-revoke all on function private.stockflow_item_area_rule(text,text),private.stockflow_item_area_seed(),
+revoke all on function private.stockflow_item_area_rule(text,text),private.stockflow_item_area_map(text),
+  private.stockflow_item_area(text,text),private.stockflow_iw_lab_areas(),private.stockflow_iw_area(jsonb,text,boolean),
   private.stockflow_instrument_due(date,date,integer,date),private.stockflow_instrument_step_rank(text),
   private.stockflow_instrument_expected_step(integer),private.stockflow_instrument_window_state(text,text,date,text,date),
   private.stockflow_instrument_watch_row(private.stockflow_lab_instruments,date),private.stockflow_instrument_signal_scan(),

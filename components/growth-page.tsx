@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { normalizeGrowth, plainReason, type GrowthData, type GrowthMeasures } from '@/lib/growth-types';
 import { GrowthDrilldown, type GrowthNavigation, type GrowthSelection } from './growth-drilldown';
 import { formatPaise } from '@/lib/wallet-format';
@@ -285,9 +285,14 @@ export function PurchasesCard(props: { data: GrowthData; onDrill: (s: GrowthSele
   return <MonthlyChart {...props} kind="purchases" />;
 }
 
-function Health({ data, onOpenBrandSetup, onOpenMyActions }: { data: GrowthData } & Pick<GrowthNavigation, 'onOpenBrandSetup' | 'onOpenMyActions'>) {
+type ItemAreasRequest = { search: string; nonce: number };
+
+function Health({ data, onOpenBrandSetup, onOpenMyActions, itemAreasRequest }: { data: GrowthData; itemAreasRequest?: ItemAreasRequest } & Pick<GrowthNavigation, 'onOpenBrandSetup' | 'onOpenMyActions'>) {
   const h = data.health, pct = h.gp.costedPct;
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(!!itemAreasRequest);
+  const handledRequest = useRef(itemAreasRequest?.nonce);
+  // oxlint-disable-next-line react/react-compiler -- A new Item areas request from Economics opens Data health once.
+  useEffect(() => { if (itemAreasRequest && handledRequest.current !== itemAreasRequest.nonce) { handledRequest.current = itemAreasRequest.nonce; setOpen(true); } }, [itemAreasRequest]);
   useEffect(() => {
     const sync = () => { if (location.hash === '#data-health') setOpen(true); };
     sync(); window.addEventListener('hashchange', sync);
@@ -308,10 +313,10 @@ function Health({ data, onOpenBrandSetup, onOpenMyActions }: { data: GrowthData 
   const summaryParts = [['limited', count('Limited')], ['blocked', count('Blocked')], ['unknown', count('Unknown')]].filter(([, n]) => n).map(([label, n]) => `${n} ${label}`);
   const summaryText = summaryParts.length ? summaryParts.join(' · ') : 'all current';
   // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- The existing Health aside opens its details when a jump focuses it.
-  return <aside id="data-health" tabIndex={-1} onFocus={event => { if (event.target === event.currentTarget) setOpen(true); }} className={`${card} scroll-mt-4 focus:outline-sf-accent`} aria-labelledby="health-title"><details open={open} onToggle={event => setOpen(event.currentTarget.open)}><summary className="flex min-h-11 cursor-pointer items-center"><h2 id="health-title" className="text-xs font-bold">Data health<span className="font-normal text-sf-muted"> · {summaryText}</span></h2></summary><p className={muted}>What limits these numbers · {data.companyCount === 1 ? 'one Tally company' : `${data.companyCount} Tally companies`}</p><ul>{rows.map(row => <li key={row.title} className="grid grid-cols-[8px_minmax(0,1fr)] gap-2.5 border-b border-sf-line-soft py-3.5 text-xs last:border-0 last:pb-0"><span aria-hidden="true" className={`mt-1.5 size-2 rounded-full ${row.status === 'Current' ? 'bg-sf-success' : row.status === 'Blocked' ? 'bg-sf-danger' : 'bg-sf-warning'}`} /><div><strong>{row.title}</strong><span className="text-sf-muted"> · {row.status}</span><p className="mt-1">{row.text}</p>{row.effect && <p className="mt-1 text-sf-muted">{row.effect}</p>}{row.detail && <p className="mt-1 text-sf-muted">{row.detail}</p>}{row.owner && <p className="mt-1 text-sf-brand">{row.owner}</p>}{row.title === 'Item groups' && <button className="min-h-11 text-sf-brand underline" onClick={onOpenBrandSetup}>Open Brand setup</button>}{row.title === 'Reasons (qualitative)' && <button className="min-h-11 text-sf-brand underline" onClick={onOpenMyActions}>Open My actions</button>}</div></li>)}</ul>{open ? <DataHealthTools /> : null}</details></aside>;
+  return <aside id="data-health" tabIndex={-1} onFocus={event => { if (event.target === event.currentTarget) setOpen(true); }} className={`${card} scroll-mt-4 focus:outline-sf-accent`} aria-labelledby="health-title"><details open={open} onToggle={event => setOpen(event.currentTarget.open)}><summary className="flex min-h-11 cursor-pointer items-center"><h2 id="health-title" className="text-xs font-bold">Data health<span className="font-normal text-sf-muted"> · {summaryText}</span></h2></summary><p className={muted}>What limits these numbers · {data.companyCount === 1 ? 'one Tally company' : `${data.companyCount} Tally companies`}</p><ul>{rows.map(row => <li key={row.title} className="grid grid-cols-[8px_minmax(0,1fr)] gap-2.5 border-b border-sf-line-soft py-3.5 text-xs last:border-0 last:pb-0"><span aria-hidden="true" className={`mt-1.5 size-2 rounded-full ${row.status === 'Current' ? 'bg-sf-success' : row.status === 'Blocked' ? 'bg-sf-danger' : 'bg-sf-warning'}`} /><div><strong>{row.title}</strong><span className="text-sf-muted"> · {row.status}</span><p className="mt-1">{row.text}</p>{row.effect && <p className="mt-1 text-sf-muted">{row.effect}</p>}{row.detail && <p className="mt-1 text-sf-muted">{row.detail}</p>}{row.owner && <p className="mt-1 text-sf-brand">{row.owner}</p>}{row.title === 'Item groups' && <button className="min-h-11 text-sf-brand underline" onClick={onOpenBrandSetup}>Open Brand setup</button>}{row.title === 'Reasons (qualitative)' && <button className="min-h-11 text-sf-brand underline" onClick={onOpenMyActions}>Open My actions</button>}</div></li>)}</ul>{open ? <DataHealthTools itemAreasRequest={itemAreasRequest} /> : null}</details></aside>;
 }
 
-export function GrowthPage(navigation: GrowthNavigation) {
+export function GrowthPage({ itemAreasRequest, ...navigation }: GrowthNavigation & { itemAreasRequest?: ItemAreasRequest }) {
   // usePhoneLayout uses (max-width: 767px); desktop retains its existing layout.
   const phone = usePhoneLayout();
   const [period, setPeriod, periodReady] = useGrowthPeriodSelection();
@@ -368,7 +373,7 @@ export function GrowthPage(navigation: GrowthNavigation) {
   const bridgeCard = data && (periodMode ? periodData.data ? <GrowthPeriodBridge data={periodData.data} comparisonKey={comparisonKey} onDrill={setSelection} param={param} /> : periodStatus('Where growth came from', 'bridge-period-status') : <Bridge data={data} scope={scope} comparison={comparison} onDrill={setSelection} />);
   return <div data-growth-scroller className="h-full min-w-0 overflow-y-auto p-4 text-sm text-sf-strong sm:p-6 [overflow-wrap:break-word]">
     <header className="mb-5 space-y-2"><p className={muted}>More / Management</p><h1 className="text-xl font-bold">Growth</h1>{data && <p className={muted}>{periodMode && periodData.data ? `${periodData.data.period.label} · ${data.companyCount === 1 ? 'one Tally company' : `${data.companyCount} Tally companies`} · management only` : `${scope} · management only`}</p>}<GrowthPeriodPicker value={period} today={todayIst()} onChange={setPeriod} />{data && !data.confirmed && <p className="text-xs text-sf-warning">Not confirmed: {plainReason(data.confirmedReason)}</p>}</header>
-    {phone ? <>{pageError}{data && <GrowthSections data={data}>{(section, filter, open) => <>
+    {phone ? <>{pageError}{data && <GrowthSections data={data} openRequest={itemAreasRequest ? { section: 'health', nonce: itemAreasRequest.nonce } : undefined}>{(section, filter, open) => <>
       {section === 'act' && <>{inbox}<section className={card} aria-labelledby="labs-call-title"><h2 id="labs-call-title" className="text-base font-bold">Labs to call</h2><div className="flex flex-wrap gap-3"><button type="button" className={toggleClass} onClick={() => open('labs', 'lapsing')}>Lapsing core labs ›</button><button type="button" className={toggleClass} onClick={() => open('labs', 'declining')}>Buying less ›</button><button type="button" className={toggleClass} onClick={() => open('labs', 'new')}>New labs ›</button></div></section></>}
       {section === 'revenue' && <>
         {scorecard((next, target) => {
@@ -393,7 +398,7 @@ export function GrowthPage(navigation: GrowthNavigation) {
       </>)}
       {section === 'profit' && profitCaption(<GrowthProfit key={param} period={profitPeriod} periodGp={periodGp} data={data} scope={scope} onDrill={setSelection} navigation={navigation} showBrands={false} />)}
       {section === 'brands' && profitCaption(<GrowthBrands key={`${param}:${comparisonKey}`} period={profitPeriod} onOpenBrandSetup={navigation.onOpenBrandSetup} />)}
-      {section === 'health' && <Health data={data} onOpenBrandSetup={navigation.onOpenBrandSetup} onOpenMyActions={navigation.onOpenMyActions} />}
+      {section === 'health' && <Health data={data} itemAreasRequest={itemAreasRequest} onOpenBrandSetup={navigation.onOpenBrandSetup} onOpenMyActions={navigation.onOpenMyActions} />}
     </>}</GrowthSections>}</> : <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,2.2fr)_minmax(280px,1fr)] lg:gap-5">
       <div className="min-w-0 space-y-4">{pageError}{scorecard((next, target) => { chooseTab(next); setTimeout(() => scrollToWhenReady(target), 0); })}{inbox}{data && <>
         <div role="tablist" aria-label="Growth analysis" className="flex gap-1 overflow-x-auto rounded-lg border border-sf-line p-1">{growthTabs.map(item => <button key={item.id} type="button" role="tab" id={`growth-tab-${item.id}`} aria-selected={tab === item.id} aria-controls="growth-panel" tabIndex={tab === item.id ? 0 : -1} className={`min-h-11 shrink-0 rounded-md px-3 text-sm ${tab === item.id ? 'bg-sf-accent-soft font-bold text-sf-brand' : 'text-sf-muted'}`} onClick={() => chooseTab(item.id)} onKeyDown={event => onTabKey(event, item.id)}>{periodMode && item.id === 'bridge' ? 'Bridge' : item.label}</button>)}</div>
@@ -404,7 +409,7 @@ export function GrowthPage(navigation: GrowthNavigation) {
           {tab === 'monthly' && <>{rollingCaption(<LabsBuyingCard data={data} onDrill={setSelection} />)}{labPeriod ? <GrowthLabMonths key={param} period={labPeriod} onOpenCustomer={navigation.onOpenCustomer} /> : rollingCaption(<GrowthLabMonths key="rolling" onOpenCustomer={navigation.onOpenCustomer} />)}{rollingCaption(<PurchasesCard data={data} onDrill={setSelection} />)}</>}
           {tab === 'profit' && (periodMode ? <>{profitCaption(<GrowthProfit key={param} period={profitPeriod} periodGp={periodGp} data={data} scope={scope} onDrill={setSelection} navigation={navigation} showBrands={false} />)}{profitCaption(<GrowthBrands key={`${param}:${comparisonKey}`} period={profitPeriod} onOpenBrandSetup={navigation.onOpenBrandSetup} />)}</> : <GrowthProfit key={param} period={profitPeriod} periodGp={periodGp} data={data} scope={scope} onDrill={setSelection} navigation={navigation} />)}
         </div></>}</div>
-      <div className="min-w-0 space-y-4">{data && <Health data={data} onOpenBrandSetup={navigation.onOpenBrandSetup} onOpenMyActions={navigation.onOpenMyActions} />}</div>
+      <div className="min-w-0 space-y-4">{data && <Health data={data} itemAreasRequest={itemAreasRequest} onOpenBrandSetup={navigation.onOpenBrandSetup} onOpenMyActions={navigation.onOpenMyActions} />}</div>
     </div>}
     {selection && <GrowthDrilldown key={`${selection.list}:${selection.month ?? ""}:${selection.half ?? ""}:${selection.sort ?? ""}:${selection.period ?? ""}:${selection.comparison ?? ""}`} selection={selection} onClose={() => setSelection(null)} {...navigation} />}
   </div>;

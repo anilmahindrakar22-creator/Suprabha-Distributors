@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { areaLabel, canUseInstrumentWatch, dueLabel, nextStepLabel, parseInstrumentWindows, type InstrumentWindowRow, type InstrumentWindows } from '@/lib/instrument-watch';
+import { areaName, canUseInstrumentWatch, dueLabel, nextStepLabel, parseInstrumentWindows, type InstrumentWindowRow, type InstrumentWindows } from '@/lib/instrument-watch';
 
 function nextLine(row: InstrumentWindowRow) {
   if (row.expectedStep === null) return 'Next: Ask when it will be replaced';
@@ -41,7 +41,7 @@ export function InstrumentUpgrades({ roleKey, title = 'Upgrades', onOpenLab, onO
     {data && rows.length === 0 ? <p className="text-sm text-sf-muted">No upgrade windows open yet</p> : null}
     {rows.map(row => <button key={row.instrumentId} type="button" className="block min-h-11 w-full min-w-0 rounded-2xl border border-sf-line bg-white p-2 text-left" onClick={() => onOpenLab(row.customerId)}>
       <span className="block truncate text-sm font-semibold leading-5 text-sf-ink">{row.customerName}</span>
-      <span className="block truncate text-xs text-sf-muted">{areaLabel(row.area)} · {row.brand}</span>
+      <span className="block truncate text-xs text-sf-muted">{areaName(row.area, data?.labAreas)} · {row.brand}</span>
       <span className="block truncate text-xs text-sf-muted">{dueLabel(row)}</span>
       <span className={`block truncate text-xs ${row.overdue ? 'font-semibold text-sf-danger' : 'text-sf-muted'}`}>{nextLine(row)}</span>
     </button>)}

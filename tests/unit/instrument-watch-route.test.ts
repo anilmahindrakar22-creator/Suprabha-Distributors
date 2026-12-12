@@ -16,10 +16,12 @@ describe('instrument watch route', () => {
     expect(mocks.gateway).toHaveBeenLastCalledWith('sales@example.test', 'instrument_signals', { page: 1 });
     await get(`view=lab&customerId=${id}`);
     expect(mocks.gateway).toHaveBeenLastCalledWith('sales@example.test', 'instrument_lab', { customerId: id });
-    await get('view=areas&page=3&unmapped=1');
-    expect(mocks.gateway).toHaveBeenLastCalledWith('sales@example.test', 'instrument_item_areas', { page: 3, unmappedOnly: true });
+    await get('view=areas&page=3&filter=HAEM&search=%20kit%20');
+    expect(mocks.gateway).toHaveBeenLastCalledWith('sales@example.test', 'instrument_item_areas', { page: 3, filter: 'HAEM', search: 'kit' });
+    await get('view=areas&filter=suggested');
+    expect(mocks.gateway).toHaveBeenLastCalledWith('sales@example.test', 'instrument_item_areas', { page: 1, filter: 'suggested', search: null });
     await get('view=areas');
-    expect(mocks.gateway).toHaveBeenLastCalledWith('sales@example.test', 'instrument_item_areas', { page: 1, unmappedOnly: false });
+    expect(mocks.gateway).toHaveBeenLastCalledWith('sales@example.test', 'instrument_item_areas', { page: 1, filter: 'all', search: null });
     expect((await get('view=windows')).headers.get('cache-control')).toBe('private, no-store');
   });
   it.each([['save', 'instrument_save'], ['set_step', 'instrument_set_step'], ['resolve_signal', 'instrument_resolve_signal'], ['set_item_area', 'instrument_set_item_area']])('forwards %s', async (action, gatewayAction) => {
@@ -27,7 +29,7 @@ describe('instrument watch route', () => {
     expect((await post({ action, ...payload })).status).toBe(200);
     expect(mocks.gateway).toHaveBeenCalledWith('sales@example.test', gatewayAction, payload);
   });
-  it.each(['view=nothing', 'view=windows&page=0', 'view=windows&page=4001', 'view=signals&page=x', 'view=lab', 'view=lab&customerId=nope', ''])('rejects read %s before the gateway', async query => {
+  it.each(['view=nothing', 'view=windows&page=0', 'view=windows&page=4001', 'view=signals&page=x', 'view=lab', 'view=lab&customerId=nope', 'view=areas&filter=haem', 'view=areas&filter=a%20b', `view=areas&search=${'x'.repeat(121)}`, ''])('rejects read %s before the gateway', async query => {
     expect((await get(query)).status).toBe(400);
     expect(mocks.gateway).not.toHaveBeenCalled();
   });
