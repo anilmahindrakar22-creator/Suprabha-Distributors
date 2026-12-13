@@ -40,7 +40,7 @@ function findStockflowHtml(dir) {
   return found;
 }
 
-function main() {
+export function buildVersion() {
   const override = process.env.STOCKFLOW_RELEASE;
   let sha = "";
   try {
@@ -48,7 +48,11 @@ function main() {
   } catch {
     sha = "";
   }
-  const version = releaseVersion({ now: new Date(), sha, override });
+  return releaseVersion({ now: new Date(), sha, override });
+}
+
+function main() {
+  const version = buildVersion();
   const dist = path.resolve("dist");
   const files = existsSync(dist) ? findStockflowHtml(dist) : [];
   if (files.length === 0) {

@@ -7,6 +7,7 @@ import { Boxes, Building2, CircleHelp, CloudDownload, Ellipsis, Inbox, LayoutDas
 import { TodayWorkspace, type TodayQueue } from './today-workspace';
 import type { TodayTarget } from '@/lib/today';
 import { NotificationBell } from './notification-bell';
+import { BuildVersion } from './build-version';
 import { DataFreshnessNotice } from './data-freshness-notice';
 import { InstallAppCard } from './install-app-card';
 import { BellIcon } from './order-list';
@@ -495,9 +496,10 @@ export function StockFlowFrame({ actorEmail, actorRole, actorRoles, staffAuth = 
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-sf-line-soft bg-white px-4 py-2 lg:h-16 lg:flex-nowrap lg:px-6 lg:py-0">
         <div className="flex min-w-0 items-center gap-3">
           <Image src="/suprabha-logo.png" alt="" width={36} height={36} priority className="size-9 shrink-0 object-contain" />
-          <div className="min-w-0 lg:hidden xl:block">
-            <p className="truncate text-sm font-extrabold text-sf-ink">StockFlow</p>
-            <p className="hidden text-xs text-sf-subtle lg:block">Suprabha Distributors</p>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-extrabold text-sf-ink lg:hidden xl:block">StockFlow</p>
+            <p className="hidden text-xs text-sf-subtle xl:block">Suprabha Distributors</p>
+            <BuildVersion />
           </div>
         </div>
         <nav ref={desktopNavRef} aria-label="Application sections" className="hidden min-w-0 overflow-x-auto rounded-xl bg-sf-soft p-1 [scrollbar-width:none] lg:flex">

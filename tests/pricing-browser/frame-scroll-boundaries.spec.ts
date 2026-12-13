@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 
 test('desktop section navigation fits at laptop width and stays horizontal at 2xl', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'pricing-desktop', 'Desktop navigation layout');
+  // The shared header holds the version; inject it so the nav fit is checked with it shown.
+  await page.addInitScript(() => { (globalThis as Record<string, unknown>).__STOCKFLOW_VERSION__ = '2026.12.14+bfde30b'; });
   await page.setViewportSize({ width: 1270, height: 640 });
   await page.route('**/api/staff-auth', route => route.fulfill({ json: { ok: true, renewAfterSeconds: 3000 } }));
   await page.route('**/api/stock**', route => route.fulfill({ json: { rows: [], groups: [] } }));
