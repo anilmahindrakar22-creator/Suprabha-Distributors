@@ -1,9 +1,9 @@
 {
     "projectId":  "aormuidjbdqruglmyseh",
-    "checkedAt":  "2026-12-03",
+    "checkedAt":  "2026-12-13",
     "purpose":  "Read-only release evidence; NOT an executable migration plan or authority to repair history.",
     "normalization":  "Remove CR characters and trim surrounding whitespace only; SHA-256 over UTF-8.",
-    "localGitHead":  "02baf17d5c5fa59b4e2733a00565da4558ffe660",
+    "localGitHead":  "56db5e1bdb8caff18305061815fac5597dea2317",
     "remoteOnly":  [
                        {
                            "localFile":  "20260829054025_create_stockflow_private_snapshots.sql",
@@ -1918,20 +1918,83 @@
 {
     "localFile": "20270221110000_usage_events.sql",
     "localSha256": "6131345f78296c0bdbc41b7f3afcc12d73bd3fd1364ba4a2ce32d9173f1b6030",
-    "remoteVersion": null,
-    "remoteSha256": null,
-    "status": "not_deployed"
+    "remoteVersion": "20261210070623",
+    "remoteSha256": "6131345f78296c0bdbc41b7f3afcc12d73bd3fd1364ba4a2ce32d9173f1b6030",
+    "status": "exact_normalized_match"
 },
 {
     "localFile": "20270221120000_clear_test_orders.sql",
     "localSha256": "b6b5e42a30ec4e34743a51f0421b641b134833faa3bd567331fa2fb63ca633bf",
+    "remoteVersion": "20261210070632",
+    "remoteSha256": "b6b5e42a30ec4e34743a51f0421b641b134833faa3bd567331fa2fb63ca633bf",
+    "status": "exact_normalized_match"
+},
+{
+    "localFile": "20270221130000_letterhead_ids.sql",
+    "localSha256": "f129650826ffc7a22d5631f92011f3f2d8cab256d47a6f07cadffc296359c87b",
+    "remoteVersion": "20261210070638",
+    "remoteSha256": "f129650826ffc7a22d5631f92011f3f2d8cab256d47a6f07cadffc296359c87b",
+    "status": "exact_normalized_match"
+},
+{
+    "localFile": "20270221140000_economics_deferred_commands.sql",
+    "localSha256": "63aada1e59d9df2abb1b3dc0093bb25ab8cdb632387653a185eac1217c31dbe9",
+    "remoteVersion": "20261212144526",
+    "remoteSha256": "63aada1e59d9df2abb1b3dc0093bb25ab8cdb632387653a185eac1217c31dbe9",
+    "status": "exact_normalized_match"
+},
+{
+    "localFile": "20270222090000_po_auto_link.sql",
+    "localSha256": "9c85486e2c90c303544b8c8dc0c913f5f0502b3217abf063be65f2c2bcef1cdb",
     "remoteVersion": null,
     "remoteSha256": null,
     "status": "not_deployed"
 },
 {
-    "localFile": "20270221130000_letterhead_ids.sql",
-    "localSha256": "f129650826ffc7a22d5631f92011f3f2d8cab256d47a6f07cadffc296359c87b",
+    "localFile": "20270223090000_instrument_watch.sql",
+    "localSha256": "f7f0700e6fc8d3beedc4369b6a6d72455a86178a45cb3b2e2c120adc1c2532a4",
+    "remoteVersion": null,
+    "remoteSha256": null,
+    "status": "not_deployed"
+},
+{
+    "localFile": "20270223100000_week_visits.sql",
+    "localSha256": "27b160ea3ca62da76b0f8f6d1e864e3adf4df7140b65b73bf96ac941ab44bb20",
+    "remoteVersion": null,
+    "remoteSha256": null,
+    "status": "not_deployed"
+},
+{
+    "localFile": "20270224090000_economic_coverage_period.sql",
+    "localSha256": "6dfcd73a3df1c7af0c628d77596bd32a495b121117e1e0cdea0f1ef2c0db54e8",
+    "remoteVersion": null,
+    "remoteSha256": null,
+    "status": "not_deployed"
+},
+{
+    "localFile": "20270224100000_economic_item_class.sql",
+    "localSha256": "b4dc3796aca14487251acfabd38315eab9864055ee6466b026329b9cfdd2f680",
+    "remoteVersion": null,
+    "remoteSha256": null,
+    "status": "not_deployed"
+},
+{
+    "localFile": "20270225090000_lab_size_segments.sql",
+    "localSha256": "7f6c64c30075a961c1ba7d9531eab9d373264f38cc7326510a4f5101909a997f",
+    "remoteVersion": null,
+    "remoteSha256": null,
+    "status": "not_deployed"
+},
+{
+    "localFile": "20270226090000_growth_account_last_bought.sql",
+    "localSha256": "134c51bd5db0199ecf4f549c6e08774b5d6c5e5f21dce205041d54d992a13095",
+    "remoteVersion": null,
+    "remoteSha256": null,
+    "status": "not_deployed"
+},
+{
+    "localFile": "20270227090000_reconciliation_single_pass.sql",
+    "localSha256": "0d1873c2607ea31b39e35bd2f3d30af92decc1a8b3bfd24ff7df719214f5f5dd",
     "remoteVersion": null,
     "remoteSha256": null,
     "status": "not_deployed"
@@ -1939,9 +2002,9 @@
                    ],
     "liveCheck":  {
                       "method":  "Read-only full migration version/hash comparison; normalized SQL removes CR and trims ASCII whitespace",
-                      "remoteMigrationCount":  268,
-                      "matchedMigrationHashes":  268,
-                      "latestRemoteVersion":  "20261203072644",
-                      "checkedAt":  "2026-12-03"
+                      "remoteMigrationCount":  272,
+                      "matchedMigrationHashes":  272,
+                      "latestRemoteVersion":  "20261212144526",
+                      "checkedAt":  "2026-12-13"
                   }
 }

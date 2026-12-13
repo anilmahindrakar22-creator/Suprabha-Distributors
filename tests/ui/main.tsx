@@ -13,6 +13,7 @@ import { UserManagement } from '@/components/user-management';
 import { InstrumentEconomicsWorkspace } from '@/components/instrument-economics-workspace';
 import { ServiceWorkspace } from '@/components/service-workspace';
 import { AccountsWorkspace } from '@/components/accounts-workspace';
+import { GrowthPage } from '@/components/growth-page';
 import type { PricingLineResolution } from '@/lib/pricing-types';
 import type { OrderBootstrap } from '@/lib/order-types';
 import { normalizeStockFlowRoles } from '@/lib/user-types';
@@ -49,10 +50,11 @@ function Fixture() {
   if (parameters.get('view') === 'staff-users-disabled') return <UserManagement staffAuth />;
   if (parameters.get('view') === 'instrument-economics') return <InstrumentEconomicsWorkspace />;
   if (parameters.get('view') === 'service') return <main className="h-dvh overflow-hidden"><ServiceWorkspace /></main>;
-  if (parameters.get('view') === 'accounts') {
+  if (parameters.get('view') === 'growth') return <main className="h-dvh overflow-hidden"><GrowthPage onOpenCustomer={() => undefined} onPlanVisit={() => undefined} onLinkLedger={() => undefined} onOpenEconomics={() => undefined} onOpenBrandSetup={() => undefined} onOpenMyActions={() => undefined} /></main>;
+if (parameters.get('view') === 'accounts') {
     const initialView = parameters.get('initialView');
     const customerId = parameters.get('customerId');
-    return <main className="h-dvh overflow-auto"><AccountsWorkspace initialView={initialView === 'my-actions' || initialView === 'wallet' || initialView === 'map' ? initialView : undefined} initialCustomerId={customerId || undefined} /></main>;
+    return <main className="h-dvh overflow-auto"><AccountsWorkspace initialView={initialView === 'my-actions' || initialView === 'wallet' || initialView === 'map' || initialView === 'prospects' || initialView === 'instruments' ? initialView : undefined} initialCustomerId={customerId || undefined} /></main>;
   }
   if (parameters.get('view') === 'frame') return <StockFlowFrame actorEmail="staff@example.test" actorRole={parameters.get('role') || 'sales'} actorRoles={parameters.has('roles') ? normalizeStockFlowRoles(parameters.get('roles')?.split(',')) ?? [] : undefined} />;
   if (parameters.get('view') === 'staff-frame') return <StockFlowFrame actorEmail="staff@example.test" actorRole="administrator" staffAuth />;

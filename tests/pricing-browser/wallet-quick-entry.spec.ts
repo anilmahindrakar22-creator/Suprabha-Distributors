@@ -29,7 +29,7 @@ async function setup(page: Page, opts: { sales?: boolean; failure?: 'conflict' |
     return route.fulfill({ json: { ok: true } });
   });
   await page.goto('/?view=accounts');
-  await page.getByRole('button', { name: 'Wallet', exact: true }).click();
+  await page.getByRole('button', { name: 'More account views' }).click(); await page.getByRole('button', { name: 'Wallet', exact: true }).click();
   await page.getByRole('button', { name: 'Quick entry', exact: true }).click();
   return { reads, posts };
 }

@@ -48,7 +48,7 @@ export async function GET(request: Request) {
     });
     if (!payload) return failure('Invalid accounts request', 400);
     const workspace = maskAccountMoney(await callOrderGateway<AccountsGatewayResponse>(session.email, 'get_accounts', payload), session.roles);
-    return measuredJsonResponse({ ...withAccountContacts(workspace), actorEmail: session.email, canAssign: hasAnyStockFlowRole(session.roles, ['administrator', 'management']), canSeeMyActions: hasAnyStockFlowRole(session.roles, ['administrator', 'management', 'sales', 'operations']), canSeeProspects: hasAnyStockFlowRole(session.roles, ['administrator', 'management', 'sales']), canEraseContacts: hasAnyStockFlowRole(session.roles, ['administrator']) }, startedAt);
+    return measuredJsonResponse({ ...withAccountContacts(workspace), actorEmail: session.email, canAssign: hasAnyStockFlowRole(session.roles, ['administrator', 'management']), canSeeMyActions: hasAnyStockFlowRole(session.roles, ['administrator', 'management', 'sales', 'operations']), canSeeProspects: hasAnyStockFlowRole(session.roles, ['administrator', 'management', 'sales']), canSeeInstruments: hasAnyStockFlowRole(session.roles, ['administrator', 'management', 'sales']), canEraseContacts: hasAnyStockFlowRole(session.roles, ['administrator']) }, startedAt);
   } catch (error) { return failed(error); }
 }
 export async function POST(request: Request) {
@@ -56,8 +56,10 @@ export async function POST(request: Request) {
   try {
     const session = await actor();
     // Includes Social Styles commands; SQL enforces per-action authorization.
-    const command = parseAccountCommand(await readBoundedJsonRequest(request, 8_192));
+    const command = parseAccountCommand(await readBoundedJsonRequest(request, 16_384));
     if (!command) return failure('Invalid accounts request', 400);
+    if (command.action === 'record_lab_profile' && command.payload.statedMonthlySpendPaise != null && !hasAnyStockFlowRole(session.roles, ['administrator', 'management'])) return failure('Spend can only be recorded by financial roles', 403);
+    if (command.action === 'add_lab_special_test' && !hasAnyStockFlowRole(session.roles, ['administrator', 'management'])) return failure('Only management can add tests', 403);
     return measuredJsonResponse(maskAccountMoney(await callOrderGateway(session.email, command.action, command.payload), session.roles), startedAt);
   } catch (error) { return failed(error); }
 }

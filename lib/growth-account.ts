@@ -1,4 +1,4 @@
-export type GrowthAccountItem = { itemKey: string; itemName: string; previousNinetyPaise: number; lastNinetyPaise: number };
+export type GrowthAccountItem = { itemKey: string; itemName: string; previousNinetyPaise: number; lastNinetyPaise: number; lastBoughtOn?: string | null };
 export type GrowthAccount = {
   linked: boolean;
   window: { from: string; to: string };
@@ -28,8 +28,9 @@ export function parseGrowthAccount(raw: unknown): GrowthAccount {
   for (const list of [raw.growing, raw.falling]) {
     if (!Array.isArray(list) || list.length > 5) return invalid();
     for (const item of list) {
-      if (!object(item) || !keys(item, ['itemKey', 'itemName', 'previousNinetyPaise', 'lastNinetyPaise'])
-        || !text(item.itemKey) || !text(item.itemName) || !integer(item.previousNinetyPaise) || !integer(item.lastNinetyPaise)) return invalid();
+      if (!object(item) || !keys(item, ['itemKey', 'itemName', 'previousNinetyPaise', 'lastNinetyPaise', ...(Object.hasOwn(item, 'lastBoughtOn') ? ['lastBoughtOn'] : [])])
+        || !text(item.itemKey) || !text(item.itemName) || !integer(item.previousNinetyPaise) || !integer(item.lastNinetyPaise)
+        || (Object.hasOwn(item, 'lastBoughtOn') && item.lastBoughtOn !== null && !date(item.lastBoughtOn))) return invalid();
     }
   }
   return raw as GrowthAccount;

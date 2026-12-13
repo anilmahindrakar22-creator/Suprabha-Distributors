@@ -36,7 +36,8 @@ for (const [device, viewport] of [['phone', { width: 390, height: 844 }], ['desk
       await expect(add).toHaveAttribute('aria-busy', 'true');
       await expect(add).toContainText('Loading…');
       await expect.poll(() => detailRequests).toBe(1);
-      await expect(page.getByRole('form', { name: 'Add group with items' })).toBeVisible();
+      await page.getByText('Add a Tally item group', { exact: true }).click();
+      await expect(page.getByRole('form', { name: 'Add group for an instrument' })).toBeVisible();
       await expect(add).toBeEnabled();
       await expect(add).toHaveAttribute('aria-busy', 'false');
       expect(detailRequests).toBe(1);
@@ -53,11 +54,12 @@ for (const [device, viewport] of [['phone', { width: 390, height: 844 }], ['desk
       await page.goto('/?view=instrument-economics');
       const add = page.getByRole('button', { name: /^Add reagents/ });
       await add.click();
-      await expect(page.getByRole('form', { name: 'Add group with items' })).toBeVisible();
-      const hide = page.getByRole('button', { name: /^Hide reagents/ });
-      await expect(hide).toHaveAttribute('aria-expanded', 'true');
+      await page.getByText('Add a Tally item group', { exact: true }).click();
+      await expect(page.getByRole('form', { name: 'Add group for an instrument' })).toBeVisible();
+      const hide = page.getByRole('button', { name: 'Close details', exact: true });
+      await expect(add).toHaveAttribute('aria-expanded', 'true');
       await hide.click();
-      await expect(page.getByRole('form', { name: 'Add group with items' })).toBeHidden();
+      await expect(page.getByRole('form', { name: 'Add group for an instrument' })).toBeHidden();
       const closed = page.getByRole('button', { name: /^Add reagents/ });
       await expect(closed).toHaveAttribute('aria-expanded', 'false');
       expect(detailRequests).toBe(1);
@@ -76,13 +78,14 @@ for (const [device, viewport] of [['phone', { width: 390, height: 844 }], ['desk
         return route.fulfill({ json: { ...summary, readView: 'detail', targets: [], targetExtras: summary.targets.map(({ id }) => ({ id, itemBreakdown: [] })) } });
       });
       await page.goto('/?view=instrument-economics');
-      const card = page.getByRole('article').filter({ has: page.getByRole('button', { name: /^(Add|Hide) reagents/ }) });
+      const card = page.getByRole('region', { name: 'Economic targets', exact: true });
       await card.getByRole('button', { name: /^Add reagents/ }).click();
       await expect(card.getByRole('alert')).toContainText("Couldn't load the instrument details.");
       const retry = card.getByRole('button', { name: 'Retry loading instrument details', exact: true });
       await expect(retry).toHaveText('Retry');
       await retry.click();
-      await expect(card.getByRole('form', { name: 'Add group with items' })).toBeVisible();
+      await page.getByText('Add a Tally item group', { exact: true }).click();
+      await expect(card.getByRole('form', { name: 'Add group for an instrument' })).toBeVisible();
       await expect(card.getByRole('alert')).toHaveCount(0);
       expect(detailRequests).toBe(2);
     });
@@ -103,7 +106,7 @@ for (const [device, viewport] of [['phone', { width: 390, height: 844 }], ['desk
         const limit = Number(params.get('limit')); exceptionLimits.push(limit);
         // Import review asks for import_rejected only; the Advanced Exceptions tab reads all statuses in pages of 50.
         const status = params.get('status');
-        expect(status === 'import_rejected' || (status === null && limit === 50)).toBe(true);
+        expect(status).toBe('import_rejected');
         return route.fulfill({ json: { rows: [problem], groups: [], total: 1, limit, offset: 0 } });
       });
       await page.route('**/api/instrument-economics/lines**', route => {
@@ -115,24 +118,19 @@ for (const [device, viewport] of [['phone', { width: 390, height: 844 }], ['desk
       });
       await page.goto('/?view=instrument-economics');
       await expect(page.getByRole('region', { name: 'Economic targets' })).toBeVisible();
-      await page.getByRole('button', { name: /^To do/ }).click();
-      await page.getByRole('button', { name: 'Accounts review (1)', exact: true }).click();
+      await page.getByRole('button', { name: /^Accounts review / }).first().click();
       await page.getByText('Show document details (1)', { exact: true }).click();
       await expect(page.getByText('Sales invoice IMPORT-42', { exact: false })).toBeVisible();
-      expect(exceptionLimits).toEqual([1, 200]);
-      await page.getByRole('button', { name: 'Advanced', exact: true }).click();
-      await page.getByRole('button', { name: 'Exceptions', exact: true }).click();
-      await expect(page.getByRole('heading', { name: 'Attribution and cost exceptions' })).toBeVisible();
-      await expect.poll(() => exceptionLimits).toEqual([1, 200, 50]);
-      await page.getByRole('button', { name: 'All actions', exact: true }).click();
+      expect(exceptionLimits.sort((a, b) => a - b)).toEqual([1, 200]);
+      await page.getByRole('button', { name: 'Back to instruments', exact: true }).click();
+      await page.locator('[data-instrument-row]').getByRole('button', { name: 'More', exact: true }).click();
       await expect(page.getByLabel('Action', { exact: true })).toBeVisible();
-      // Re-enter Advanced while All actions is selected, covering both tab open paths.
-      await page.getByRole('button', { name: 'Instruments', exact: true }).click();
-      await page.getByRole('button', { name: 'Advanced', exact: true }).click();
+      await page.getByRole('button', { name: /^Instruments / }).click();
+      await page.locator('[data-instrument-row]').getByRole('button', { name: 'More', exact: true }).click();
       await expect(page.getByLabel('Action', { exact: true })).toBeVisible();
-      await page.getByRole('button', { name: 'Reports', exact: true }).click();
+      await page.getByRole('region', { name: 'Selected target details' }).locator(':scope > details > summary').filter({ hasText: /^Evidence and history$/ }).click();
       expect(offsets).toEqual([]);
-      const evidence = page.locator('details').filter({ has: page.locator('summary').filter({ hasText: 'Current source line evidence' }) });
+      const evidence = page.locator('details').filter({ has: page.locator(':scope > summary').filter({ hasText: 'Current source line evidence' }) });
       await evidence.locator('summary').click();
       await expect(evidence.locator('summary')).toHaveText('Current source line evidence (51)');
       await expect(evidence.locator('li')).toHaveCount(50);

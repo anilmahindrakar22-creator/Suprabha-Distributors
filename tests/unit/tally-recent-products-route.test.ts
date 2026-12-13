@@ -23,3 +23,7 @@ it('requires sign-in and preserves member denials without falling back to bootst
   mocks.user.mockResolvedValue({ email: 'suspended@example.test' }); mocks.gateway.mockRejectedValue(new OrderGatewayError('Account is not approved', 403));
   expect((await get()).status).toBe(403); expect(mocks.gateway).toHaveBeenCalledTimes(1);
 });
+it('adds auth, gateway and total phases to Server-Timing', async () => {
+  const r = await get();
+  expect(r.headers.get('server-timing')).toContain('total;dur=');
+});

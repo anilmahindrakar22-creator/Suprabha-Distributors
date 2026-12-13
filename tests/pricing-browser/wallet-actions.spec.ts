@@ -24,7 +24,7 @@ async function fixture(page: Page, options: Options = {}) {
     if (new URL(route.request().url()).searchParams.get('action') === 'get_contract_windows') return route.fulfill({ json: { rows: [], total: 0, plannedCount: 0, page: 1, pageSize: 20 } });
     return route.fallback();
   });
-  await page.goto('/?view=accounts'); await page.getByRole('button', { name: 'Wallet', exact: true }).click();
+  await page.goto('/?view=accounts'); await page.getByRole('button', { name: 'More account views' }).click(); await page.getByRole('button', { name: 'Wallet', exact: true }).click();
   return { posts, actionReads, dueRow };
 }
 

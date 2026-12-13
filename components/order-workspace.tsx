@@ -22,6 +22,8 @@ import { readCustomerCache, removeCustomerCache, writeCustomerCache } from '@/li
 import { applyCreatedOrderAcknowledgement, applyOrderAcknowledgement } from '@/lib/order-acknowledgement';
 import { confirmedOrderNumber, OrderSubmissionError, orderSubmissionError, orderSubmissionTimeoutMs, recoverAcceptedOrder, retryableOrderSubmissionFailure } from '@/lib/order-submission';
 import { loadOrderBootstrap } from '@/lib/order-bootstrap-cache';
+import { readSavedOrderList, writeSavedOrderList } from '@/lib/order-list-saved';
+import { isOrderBootstrapShape } from '@/lib/order-bootstrap-shape';
 import { startOrderLiveRefresh } from '@/lib/order-live-refresh';
 import { retryPendingOfflineOrder } from '@/lib/offline-order-retry';
 import { acknowledgeOrderCommand, prepareOrderCommandRetry } from '@/lib/order-command-idempotency';
@@ -121,6 +123,9 @@ function subscribeDesktopControlCenter(callback: () => void) {
 function desktopControlCenterSnapshot() {
   return window.matchMedia(desktopControlCenterQuery).matches;
 }
+function subscribeClientReady() { return () => {}; }
+function clientReadySnapshot() { return true; }
+function serverReadySnapshot() { return false; }
 const statusNames: Record<string, string> = {
   phone_order_received: 'Phone order received',
   awaiting_confirmation: 'Awaiting confirmation',
@@ -162,8 +167,10 @@ async function readResponse<T>(response: Response): Promise<T> {
   return body;
 }
 
-export function OrderWorkspace({ actorEmail, initialStatus = 'open', initialQuery = '', focusOrder, newOrderIds, onOrderActed }: {
+export function OrderWorkspace({ actorEmail, initialStatus = 'open', initialQuery = '', focusOrder, newOrderIds, onOrderActed, roleKey }: {
   actorEmail: string;
+  /** Sorted role set of the signed-in user; the saved on-device list is only used when it matches. */
+  roleKey?: string;
   initialStatus?: string;
   initialQuery?: string;
   /** Open this exact order (from a notification). Found through the server's own access-checked list; fails closed. */
@@ -175,6 +182,7 @@ export function OrderWorkspace({ actorEmail, initialStatus = 'open', initialQuer
 }) {
   const [data, setData] = useState<OrderBootstrap | null>(null);
   const [loading, setLoading] = useState(true);
+  const [savedAt, setSavedAt] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const lastCommandErrorRef = useRef('');
@@ -200,6 +208,20 @@ export function OrderWorkspace({ actorEmail, initialStatus = 'open', initialQuer
   const [deliveredToday, setDeliveredToday] = useState<OrderSummary[]>([]);
   const [deliveredRefresh, setDeliveredRefresh] = useState(0);
   const desktopControlCenter = useSyncExternalStore(subscribeDesktopControlCenter, desktopControlCenterSnapshot, () => false);
+  const clientReady = useSyncExternalStore(subscribeClientReady, clientReadySnapshot, serverReadySnapshot);
+  const [savedListInputs, setSavedListInputs] = useState<{ actorEmail: string; roleKey?: string; initialStatus: string; initialQuery: string; focusOrder: typeof focusOrder } | null>(null);
+  if (clientReady && (!savedListInputs || savedListInputs.actorEmail !== actorEmail || savedListInputs.roleKey !== roleKey || savedListInputs.initialStatus !== initialStatus || savedListInputs.initialQuery !== initialQuery || savedListInputs.focusOrder !== focusOrder)) {
+    setSavedListInputs({ actorEmail, roleKey, initialStatus, initialQuery, focusOrder });
+    const restoreOpen = initialStatus === 'open' && !initialQuery && !focusOrder;
+    const restoreBilling = !savedListInputs && initialStatus === 'billing' && status === 'billing' && page === 1 && !query && !captureDate && !captureDateTo && !initialQuery && !focusOrder;
+    const saved = roleKey && (restoreOpen || restoreBilling) ? readSavedOrderList(localStorage, actorEmail, roleKey, restoreOpen ? 'open' : 'billing') : null;
+    if (saved) {
+      const { savedAt: savedTime, ...savedList } = saved;
+      setData(savedList);
+      setLoading(false);
+      setSavedAt(savedTime);
+    }
+  }
   const workspaceRef = useRef<HTMLDivElement>(null);
   const orderPageRef = useRef<HTMLDialogElement>(null);
   const reviewTargetRef = useRef<{ id: string; number: string } | null>(null);
@@ -229,7 +251,10 @@ export function OrderWorkspace({ actorEmail, initialStatus = 'open', initialQuer
       const result = await readResponse<OrderBootstrap>(await fetch(orderListUrl({ page, query, status, captureDate, captureDateTo }), { cache: 'no-store' }));
       if (requestId !== latestListRequestRef.current) return;
       recordOrderClientTiming('order_list_ms', startedAt);
+      if (!isOrderBootstrapShape(result)) throw new Error('Orders could not load. Try again.');
       setData(result);
+      setSavedAt('');
+      if (roleKey && page === 1 && !query && (status === 'open' || status === 'billing') && !captureDate && !captureDateTo) writeSavedOrderList(localStorage, result, status);
       setDeliveredRefresh((value) => value + 1);
       setDeviceDraftState(readOfflineOrderDraft(localStorage, result.actor.email)?.state || null);
     } catch (cause) {
@@ -241,7 +266,7 @@ export function OrderWorkspace({ actorEmail, initialStatus = 'open', initialQuer
         if (showRefreshing) setRefreshing(false);
       }
     }
-  }, [captureDate, captureDateTo, page, query, status]);
+  }, [captureDate, captureDateTo, page, query, roleKey, status]);
 
   useEffect(() => {
     const service = startOrderLiveRefresh({
@@ -252,12 +277,15 @@ export function OrderWorkspace({ actorEmail, initialStatus = 'open', initialQuer
       refresh: () => load(false, false, true),
       onError: setError,
     });
+    const shown = (event: Event) => { if ((event as CustomEvent<{ surface?: string }>).detail?.surface === 'orders') service.wake(); };
     document.addEventListener('visibilitychange', service.wake);
+    window.addEventListener('stockflow-section-shown', shown);
     window.addEventListener('online', service.wake);
     window.addEventListener('focus', service.wake);
     return () => {
       service.stop();
       document.removeEventListener('visibilitychange', service.wake);
+      window.removeEventListener('stockflow-section-shown', shown);
       window.removeEventListener('online', service.wake);
       window.removeEventListener('focus', service.wake);
     };
@@ -312,7 +340,10 @@ export function OrderWorkspace({ actorEmail, initialStatus = 'open', initialQuer
       .then((result) => {
         if (active && requestId === latestListRequestRef.current) {
           recordOrderClientTiming('order_list_ms', startedAt);
+          if (!isOrderBootstrapShape(result)) throw new Error('Orders could not load. Try again.');
           setData(result);
+          setSavedAt('');
+          if (roleKey) writeSavedOrderList(localStorage, result, 'open');
           setDeviceDraftState(readOfflineOrderDraft(localStorage, result.actor.email)?.state || null);
         }
       })
@@ -327,7 +358,7 @@ export function OrderWorkspace({ actorEmail, initialStatus = 'open', initialQuer
     return () => {
       active = false;
     };
-  }, [actorEmail, initialStatus, initialQuery, focusOrder]);
+  }, [actorEmail, initialStatus, initialQuery, focusOrder, roleKey]);
 
   const firstFilterRun = useRef(true);
   useEffect(() => {
@@ -346,7 +377,10 @@ export function OrderWorkspace({ actorEmail, initialStatus = 'open', initialQuer
         .then((result) => {
           if (requestId !== latestListRequestRef.current) return;
           recordOrderClientTiming('order_list_ms', startedAt);
+          if (!isOrderBootstrapShape(result)) throw new Error('Orders could not load. Try again.');
           setData(result);
+          setSavedAt('');
+          if (roleKey && page === 1 && !query && status === 'billing' && !captureDate && !captureDateTo) writeSavedOrderList(localStorage, result, 'billing');
           const target = reviewTargetRef.current;
           if (target) {
             reviewTargetRef.current = null;
@@ -372,7 +406,7 @@ export function OrderWorkspace({ actorEmail, initialStatus = 'open', initialQuer
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [actorEmail, captureDate, captureDateTo, initialStatus, page, query, status]);
+  }, [actorEmail, captureDate, captureDateTo, initialStatus, initialQuery, focusOrder, page, query, roleKey, status]);
 
   // Active = every pending order plus orders delivered today (IST). Older delivered and cancelled orders live in History.
   // Delivered-today rows come from page 1 of History (newest captured first), so an old order delivered today can be missed.
@@ -855,6 +889,7 @@ export function OrderWorkspace({ actorEmail, initialStatus = 'open', initialQuer
         </div>
 
         {notice ? <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-sf-accent-line bg-sf-accent-soft px-4 py-3 text-sm font-semibold text-sf-success lg:shrink-0"><p>{notice}</p>{noticeOrderNumber ? <button type="button" onClick={reviewNoticeOrder} className="min-h-9 shrink-0 rounded-lg border border-sf-accent-line bg-white px-3 text-xs font-bold text-sf-accent">Review order</button> : null}</div> : null}
+        {savedAt ? <output className="mt-3 block text-xs text-sf-muted lg:shrink-0">Saved list · updated {new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(savedAt))} · {error ? 'could not refresh' : 'refreshing…'}</output> : null}
         {error ? <p role="alert" className="mt-4 rounded-xl border border-sf-danger-line bg-sf-danger-soft px-4 py-3 text-sm text-sf-danger lg:shrink-0">{error}</p> : null}
         {focusNotice ? <p role="alert" className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sf-danger-line bg-sf-danger-soft px-4 py-3 text-sm text-sf-danger lg:shrink-0"><span>{focusNotice}</span><button type="button" onClick={() => setFocusNotice('')} className="min-h-9 shrink-0 rounded-lg border border-sf-danger-line bg-white px-3 text-xs font-bold">Dismiss</button></p> : null}
 

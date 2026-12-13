@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { AccountsResponse } from '../../lib/account-types';
+import { openDataHealth } from './data-health-helpers';
 
 const fixture: AccountsResponse = {
   accounts: [], page: { page: 1, pageSize: 50, total: 0 },
@@ -22,9 +23,9 @@ async function setup(page: Page, status = 200) {
   await page.route('**/api/data-checks', route => route.fulfill({ status, json: status === 200 ? checks : { error: 'Restricted' } }));
   await page.route('**/api/customer-links**', route => route.fulfill({ json: { companyId: null, sourceVersion: null, rows: [], waiting: true } }));
   const checked = page.waitForResponse(response => new URL(response.url()).pathname === '/api/data-checks');
-  await page.goto('/?view=accounts');
+  await openDataHealth(page, { growthStatus: undefined });
   await (await checked).finished();
-  await expect(page.getByRole('heading', { name: 'Accounts', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Growth', exact: true })).toBeVisible();
 }
 test('data checks explain gaps, expand customer names and open Tally links', async ({ page }) => {
   await setup(page);
@@ -45,11 +46,15 @@ test('data checks explain gaps, expand customer names and open Tally links', asy
   await card.getByRole('button', { name: 'Link to Tally', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Link customers to Tally', exact: true })).toBeVisible();
 });
-test('403 hides the optional card and leaves Accounts usable', async ({ page }) => {
+test('403 hides the optional card and leaves Growth usable', async ({ page }) => {
   await setup(page, 403);
-  await expect(page.getByRole('button', { name: 'Add customer', exact: true })).toBeVisible();
   await expect(page.locator('summary').filter({ hasText: 'Data checks' })).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Accounts', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Growth', exact: true })).toBeVisible();
+  await page.goto('/?view=accounts');
+  await page.getByRole('button', { name: 'More account views', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Add customer', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('summary').filter({ hasText: 'Data checks' })).toHaveCount(0);
 });
 test('expanded checks fit a 375px phone', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });

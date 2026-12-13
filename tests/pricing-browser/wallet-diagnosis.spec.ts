@@ -66,7 +66,7 @@ async function fixture(page: Page, options: Options = {}) {
     return route.fulfill({ json: workspace });
   });
   await page.goto('/?view=accounts');
-  await page.getByRole('button', { name: 'Wallet', exact: true }).click();
+  await page.getByRole('button', { name: 'More account views' }).click(); await page.getByRole('button', { name: 'Wallet', exact: true }).click();
   return { posts, outcomeReads };
 }
 async function openAccount(page: Page) { await page.getByRole('button', { name: /Example Diagnostic Laboratory/ }).click(); return page.getByRole('dialog'); }

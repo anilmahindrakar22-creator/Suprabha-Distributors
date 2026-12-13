@@ -1,6 +1,6 @@
 import type { ConstraintCategory } from '@/lib/wallet-diagnosis-types';
 import { constraintIcons } from '@/lib/glance-icons';
-import { parseLabMix, parseLabMixOptions, type LabMix, type LabMixOptions } from '@/lib/lab-mix';
+import { parseLabMix, parseLabMixOptions, parseLabProfile, parseLabProfileOptions, parseLabSuggestions, type LabMix, type LabMixOptions, type LabProfile, type LabProfileOptions, type LabSuggestion } from '@/lib/lab-mix';
 
 export const mapColours = { red: '#E24B4A', amber: '#EF9F27', green: '#1D9E75', grey: '#6b777b' } as const;
 export type MapTone = keyof typeof mapColours;
@@ -52,6 +52,11 @@ export type CustomerSheetData = {
   labSize?: LabSize | null;
   labMix?: LabMix | null;
   labMixOptions?: LabMixOptions;
+  labProfile?: LabProfile | null;
+  labProfileOptions?: LabProfileOptions;
+  labSuggestions?: LabSuggestion[];
+  labCanAddTest?: boolean;
+  labProfileTotalOnly?: boolean;
   labAccess: boolean;
   openWork: SheetOrder[]; recentOrders: SheetOrder[]; contacts: { count: number; champions: number };
 };
@@ -147,6 +152,11 @@ export function parseCustomerSheet(value: unknown): CustomerSheetData {
     instruments: { ours: rows.filter(r => r.kind === 'ours').map(r => r.item), theirs: rows.filter(r => r.kind === 'theirs').map(r => r.item), moreCount: instruments ? count(instruments.moreCount) : 0 },
     ...(v.labMix === undefined ? {} : { labMix: nullable(v.labMix, parseLabMix) }),
     ...(v.labMixOptions === undefined ? {} : { labMixOptions: parseLabMixOptions(v.labMixOptions) }),
+    ...(v.labProfile === undefined ? {} : { labProfile: nullable(v.labProfile, parseLabProfile) }),
+    ...(v.labProfileOptions === undefined ? {} : { labProfileOptions: parseLabProfileOptions(v.labProfileOptions) }),
+    ...(v.labSuggestions === undefined ? {} : { labSuggestions: parseLabSuggestions(v.labSuggestions) }),
+    ...(v.labCanAddTest === undefined ? {} : { labCanAddTest: boolean(v.labCanAddTest) }),
+    ...(v.labProfileTotalOnly === undefined ? {} : { labProfileTotalOnly: boolean(v.labProfileTotalOnly) }),
     labAccess: v.labAccess === undefined ? false : boolean(v.labAccess),
     ...(v.labSize === undefined ? {} : { labSize: nullable(v.labSize, n => {
       const report = object(n), testsPerDay = count(report.testsPerDay);

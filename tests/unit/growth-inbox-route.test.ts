@@ -97,7 +97,7 @@ describe('Growth inbox route', () => {
   it.each([
     { decision: 'snooze', until: '2w', category: 'price', note: 'Call later' },
     { decision: 'snooze', until: 'next_run' },
-    { decision: 'reject', category: 'competitor_lock_in', note: 'Contract active' },
+    { decision: 'reject', category: 'service', note: 'Contract active' },
     { decision: 'undo' },
   ])('passes only decision-specific keys: %j', async fields => {
     const body = { requestId: accept.requestId, cardKey: 'card-a', ...fields };

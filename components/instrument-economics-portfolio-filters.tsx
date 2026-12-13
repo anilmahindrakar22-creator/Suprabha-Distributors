@@ -40,26 +40,16 @@ export function InstrumentEconomicsPortfolioFilters({
 }) {
   const update = (change: Partial<InstrumentEconomicsPortfolioFilterValues>) => onChange({ ...filters, ...change });
   const hasActiveFilters = filters.query.trim() !== '' || filters.health !== 'all' || filters.kind !== 'all';
-  return <section aria-label="Filter economic targets" className="mb-5 grid gap-3 rounded-2xl border border-sf-line-soft bg-white p-4 lg:grid-cols-[minmax(16rem,1fr)_minmax(10rem,0.5fr)_minmax(10rem,0.5fr)_auto_auto] lg:items-end">
-    <label className="grid gap-1 text-sm font-semibold text-sf-strong">
-      Search instruments
-      <input aria-label="Search instruments" type="search" value={filters.query} onChange={event => update({ query: event.currentTarget.value })} placeholder="Name, customer, site or model" className="min-h-11 w-full min-w-0 rounded-xl border border-sf-line-strong px-3 font-normal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sf-brand" />
-    </label>
-    <div className="grid grid-cols-2 gap-3">
-      <label className="grid gap-1 text-sm font-semibold text-sf-strong">
-        Status
-        <select aria-label="Status" value={filters.health} onChange={event => update({ health: event.currentTarget.value as EconomicTargetHealthFilter })} className="min-h-11 w-full min-w-0 rounded-xl border border-sf-line-strong px-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sf-brand">
-          {healthOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-        </select>
-      </label>
-      <label className="grid gap-1 text-sm font-semibold text-sf-strong">
-        Type
-        <select aria-label="Type" value={filters.kind} onChange={event => update({ kind: event.currentTarget.value as EconomicTargetKindFilter })} className="min-h-11 w-full min-w-0 rounded-xl border border-sf-line-strong px-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sf-brand">
-          {kindOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-        </select>
-      </label>
-    </div>
-    {hasActiveFilters && <button type="button" aria-label="Reset filters" onClick={() => onChange({ query: '', health: 'all', kind: 'all' })} className="min-h-11 w-full min-w-0 rounded-xl border border-sf-line-strong px-3 text-sm font-semibold text-sf-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sf-brand lg:w-auto">Reset filters</button>}
-    <p aria-live="polite" className="text-sm text-sf-muted">{matching} of {total} instruments</p>
-  </section>;
+  return <div aria-label="Instrument filters" className="flex min-w-0 basis-full flex-wrap items-center gap-2 max-sm:contents lg:flex-1 lg:basis-auto">
+    <input aria-label="Search instruments" type="search" value={filters.query} onChange={event => update({ query: event.currentTarget.value })} placeholder="Search instruments" className="min-h-11 w-full min-w-0 basis-full rounded-lg border border-sf-line-strong bg-white px-2 text-xs max-sm:order-1 max-sm:col-span-2 lg:min-h-8 lg:w-40 lg:flex-1 lg:basis-auto" />
+    <details className="relative max-sm:order-3">
+      <summary className="min-h-11 cursor-pointer py-3 text-xs rounded-lg border border-sf-line-strong bg-white px-2 lg:min-h-8 lg:py-2">Status / type{hasActiveFilters ? ' · Filtered' : ''}</summary>
+      <div className="absolute right-0 z-10 grid w-48 gap-2 border border-sf-line bg-white p-2 shadow-sm lg:left-0 lg:right-auto">
+        <label className="grid gap-1">Status<select aria-label="Status" value={filters.health} onChange={event => update({ health: event.currentTarget.value as EconomicTargetHealthFilter })} className="min-h-11 rounded border border-sf-line lg:min-h-8">{healthOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
+        <label className="grid gap-1">Type<select aria-label="Type" value={filters.kind} onChange={event => update({ kind: event.currentTarget.value as EconomicTargetKindFilter })} className="min-h-11 rounded border border-sf-line lg:min-h-8">{kindOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
+        {hasActiveFilters ? <button type="button" aria-label="Reset filters" onClick={() => onChange({ query: '', health: 'all', kind: 'all' })} className="min-h-11 lg:min-h-8">Reset filters</button> : null}
+      </div>
+    </details>
+    <span aria-live="polite" className="sr-only">{matching} of {total} instruments</span>
+  </div>;
 }

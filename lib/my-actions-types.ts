@@ -11,7 +11,7 @@ export type MyActionCommand =
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const results: ActionResult[] = ['done', 'dropped'];
 const visitOutcomes = ['met', 'not_available', 'order_taken', 'issue_raised', 'other'] as const;
-const visitCategories = ['price', 'portfolio', 'instrument', 'service', 'relationship', 'credit', 'availability', 'competitor_lock_in', 'contract_tender', 'unknown', 'none'] as const;
+const visitCategories = ['price', 'portfolio', 'instrument', 'service', 'relationship', 'credit', 'availability', 'contract_tender', 'unknown', 'none'] as const;
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const exact = (value: Record<string, unknown>, keys: string[]) => Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 const todayIST = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());

@@ -3,10 +3,10 @@ import { roleGuide } from '@/lib/role-guide';
 import { stockFlowSurfaces, type Surface } from '@/lib/stockflow-surfaces';
 import { hasAnyStockFlowRole, stockFlowRoles } from '@/lib/user-types';
 
-// Verbatim copy of the inline logic that lived in components/stockflow-frame.tsx before extraction.
+// Copy of the frame's surface logic, with the owner's 10 Dec 2026 order (Today, Orders, Stock).
 function legacy(roles: unknown): Surface[] {
   const canSeeToday = hasAnyStockFlowRole(roles, ['administrator', 'management']);
-  const surfaces: Surface[] = ['stock', 'orders', 'requests', ...(hasAnyStockFlowRole(roles, ['administrator', 'management', 'sales', 'operations']) ? ['accounts' as const] : []), ...(hasAnyStockFlowRole(roles, ['administrator', 'management', 'accounts']) ? ['pricing' as const, 'economics' as const] : []), ...(hasAnyStockFlowRole(roles, ['administrator', 'operations', 'sales', 'management']) ? ['service' as const] : []), ...(hasAnyStockFlowRole(roles, ['administrator']) ? ['users' as const] : [])];
+  const surfaces: Surface[] = ['orders', 'stock', 'requests',...(hasAnyStockFlowRole(roles, ['administrator', 'management', 'sales', 'operations']) ? ['accounts' as const] : []), ...(hasAnyStockFlowRole(roles, ['administrator', 'management', 'accounts']) ? ['pricing' as const, 'economics' as const] : []), ...(hasAnyStockFlowRole(roles, ['administrator', 'operations', 'sales', 'management']) ? ['service' as const] : []), ...(hasAnyStockFlowRole(roles, ['administrator']) ? ['users' as const] : [])];
   if (canSeeToday) surfaces.unshift('today');
   if (hasAnyStockFlowRole(roles, ['administrator', 'management'])) surfaces.push('growth');
   return surfaces;
@@ -25,12 +25,15 @@ describe('stockFlowSurfaces', () => {
 });
 
 describe('roleGuide', () => {
-  it('billing only sees Stock, Orders and Purchase and can bill challans', () => {
+  it('billing only sees Orders, Stock and Purchase and can bill challans', () => {
     const guide = roleGuide(['billing']);
     expect(guide.roleNames).toEqual(['Billing']);
-    expect(guide.sections).toEqual(['Stock', 'Orders', 'Purchase']);
+    expect(guide.sections).toEqual(['Orders', 'Stock', 'Purchase']);
     expect(guide.canDo).toContain('Bill challans and record Tally invoice numbers');
     expect(guide.canDo).not.toContain('Create orders');
+  });
+  it('management opens Today, Orders, Stock first', () => {
+    expect(roleGuide(['management']).sections.slice(0, 3)).toEqual(['Today', 'Orders', 'Stock']);
   });
   it('administrator can manage users', () => {
     const guide = roleGuide(['administrator']);

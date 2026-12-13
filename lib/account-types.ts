@@ -1,4 +1,4 @@
-import { parseLabMixInput, type LabMixInput } from '@/lib/lab-mix';
+import { parseAddLabTestInput, parseLabMixInput, parseLabProfileInput, type AddLabTestInput, type LabMixInput, type LabProfileInput } from '@/lib/lab-mix';
 import type { VisitReason } from '@/lib/my-actions-types';
 
 // D-19 (owner, 14 Oct 2026); bounding box with margin; used only to warn
@@ -59,7 +59,7 @@ export type AccountsResponse = {
   page: { page: number; pageSize: number; total: number };
   owners: { email: string; name: string | null }[];
   territories: { id: string; name: string }[];
-  canAssign: boolean; canSeeMyActions?: boolean; canSeeProspects?: boolean; canEraseContacts: boolean; canSeePowerMap: boolean; actorEmail: string; today: string;
+  canAssign: boolean; canSeeMyActions?: boolean; canSeeProspects?: boolean; canSeeInstruments?: boolean; canEraseContacts: boolean; canSeePowerMap: boolean; actorEmail: string; today: string;
 };
 export type AccountsGatewayResponse = Omit<AccountsResponse, 'canAssign' | 'canEraseContacts' | 'actorEmail'>;
 
@@ -106,6 +106,8 @@ type ContactFields = { name: string; businessRole: string | null; phone: string 
 export type AccountCommand =
   | { action: 'check_in'; payload: CheckinPayload }
   | { action: 'record_lab_mix'; payload: CommandBase & LabMixInput }
+  | { action: 'record_lab_profile'; payload: CommandBase & LabProfileInput }
+  | { action: 'add_lab_special_test'; payload: CommandBase & AddLabTestInput }
   | { action: 'confirm_lab_mix'; payload: CommandBase & { customerId: string; previousReportId: string } }
   | { action: 'set_lab_mix_policy'; payload: CommandBase & { expectedVersion: number; cliaCutoffPerDay: number; packWastePerDay: number; staleAfterDays: number } }
   | { action: 'record_lab_size'; payload: CommandBase & { customerId: string; testsPerDay: number; specialTestsPerMonth?: number | null; basis: 'lab_said' | 'observed'; statedMonthlySpendPaise: number | null; note: string | null } }
@@ -129,7 +131,7 @@ export type AccountCommand =
 export const accountUuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const coordinatePattern = /^-?[0-9]{1,3}(\.[0-9]{1,6})?$/;
 const outcomes: VisitOutcome[] = ['met', 'not_available', 'order_taken', 'issue_raised', 'other'];
-const visitReasonCategories = ['price', 'portfolio', 'instrument', 'service', 'relationship', 'credit', 'availability', 'competitor_lock_in', 'contract_tender', 'unknown', 'none'] as const;
+const visitReasonCategories = ['price', 'portfolio', 'instrument', 'service', 'relationship', 'credit', 'availability', 'contract_tender', 'unknown', 'none'] as const;
 function validVisitReason(value: unknown): value is VisitReason {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const reason = value as Record<string, unknown>;
@@ -165,6 +167,11 @@ export function parseAccountCommand(body: unknown): AccountCommand | null {
   if (p.action === 'record_lab_mix') {
     const { action: _action, idempotencyKey: _key, ...payload } = p;
     try { return { action: p.action, payload: { ...parseLabMixInput(payload), idempotencyKey } }; }
+    catch { return null; }
+  }
+  if (p.action === 'record_lab_profile' || p.action === 'add_lab_special_test') {
+    const { action: _action, idempotencyKey: _key, ...payload } = p;
+    try { return p.action === 'record_lab_profile' ? { action: p.action, payload: { ...parseLabProfileInput(payload), idempotencyKey } } : { action: p.action, payload: { ...parseAddLabTestInput(payload), idempotencyKey } }; }
     catch { return null; }
   }
   if (p.action === 'confirm_lab_mix') {

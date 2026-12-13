@@ -76,6 +76,12 @@ test('chip expands quantity rows, date and PO suggestion', async ({ page }) => {
   await expect(group.getByRole('list')).toHaveCount(0);
 });
 
+test('reason shows why the receipt is not linked with the Mark received hint', async ({ page }) => {
+  await setup(page, { receipts: [{ ...receipt, reason: 'Several open POs fit: PO/26-27/0007, PO/26-27/0008' }] });
+  const group = await expand(page, 1);
+  await expect(group.getByText('Why not linked: Several open POs fit: PO/26-27/0007, PO/26-27/0008 · pick the PO with Mark received', { exact: true })).toBeVisible();
+});
+
 test('Mark received opens the loaded open PO sheet once', async ({ page }) => {
   await setup(page);
   const group = await expand(page);

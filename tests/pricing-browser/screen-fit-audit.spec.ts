@@ -1,4 +1,6 @@
 import { expect, test, type Page, type Locator } from '@playwright/test';
+import { openGrowthArea } from './growth-helpers';
+import { expandDataHealth } from './data-health-helpers';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { orderBootstrap, orderLine, orderSummary, pricingLine, pricingWorkspace, toOrderItem, toOrderResponse } from '../fixtures/api-builders';
@@ -23,6 +25,9 @@ async function setupFrame(page: Page) {
 
 // today.spec.ts: decision cards in both lanes. parseToday caps each lane at five.
 async function setupToday(page: Page) {
+  await jsonRoute(page, '**/api/instrument-watch?view=windows&page=1', {
+    rows: [], total: 0, openSignals: 0, page: 1, pageSize: 20, labAreas: [],
+  });
   await jsonRoute(page, '**/api/today**', {
     policyVersion: 'today-v1', generatedAt: now, coverageCertified: true,
     unblock: { total: 12, rows: rows(i => ({ type: 'approve_price', title: lab(i), subtitle: product(i), valuePaise: 4800000,
@@ -284,7 +289,7 @@ test.describe('Screen fit audit @audit', () => {
           orders: content.getByRole('button', { name: /^SF-AUDIT-/ }).first(), requests: content.locator('details[data-request-group] summary').first(),
           accounts: content.getByRole('list', { name: 'Accounts', exact: true }).getByRole('listitem').first(),
           pricing: content.getByRole('region', { name: 'Order prices waiting for approval' }).getByRole('article').first(),
-          economics: content.getByRole('region', { name: 'Economic targets' }).getByRole('article').first(),
+          economics: content.getByRole('region', { name: 'Economic targets' }).locator('[data-instrument-row]').first(),
           growth: content.getByRole('navigation', { name: 'Growth sections', exact: true }).or(content.getByRole('tablist', { name: 'Growth analysis', exact: true })),
         };
         await expect(ready[surface]).toBeVisible({ timeout: 15000 });
@@ -294,7 +299,14 @@ test.describe('Screen fit audit @audit', () => {
           await expect(content.getByRole('region', { name: 'Grow', exact: true }).getByRole('article')).toHaveCount(5);
         }
         if (surface === 'accounts') {
-          // Include the lazy optional cards before taking measurements/screenshots.
+          // The management cards moved to Growth > Data health; Accounts now holds the worklist controls.
+          await expect(content.getByRole('button', { name: 'Filter', exact: true })).toBeVisible();
+          await expect(content.locator('summary').filter({ hasText: /^Data checks/ })).toHaveCount(0);
+        }
+        if (surface === 'growth') {
+          // The management cards moved here from Accounts: include them (lazy, collapsed by default) before measuring.
+          await openGrowthArea(page, 'health');
+          await expandDataHealth(page);
           await expect(content.locator('summary').filter({ hasText: /^Data checks/ }).first()).toBeVisible();
           await expect(content.getByRole('region', { name: 'Data and speed', exact: true })).toBeVisible();
         }

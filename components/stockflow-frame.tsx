@@ -1,6 +1,6 @@
 'use client';
 
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { PriceReviewContext, type PriceReview } from './customer-price-book';
 import { desktopPopupState, disableDesktopPopups, enableDesktopPopups, showWorkPopup, type DesktopPopupState } from '@/lib/desktop-popups';
 import { Boxes, Building2, CircleHelp, CloudDownload, Ellipsis, Inbox, LayoutDashboard, LineChart, ShoppingCart, Tags, TrendingUp, TriangleAlert, Users, Wrench } from 'lucide-react';
@@ -25,6 +25,8 @@ import { hasAnyStockFlowRole, type StockFlowRole } from '@/lib/user-types';
 import { revokeOfflineVault } from '@/lib/offline-vault-storage';
 import { checkStaffSession, withStaffSessionLock } from '@/lib/staff-session-client';
 import { hasUnsavedInput, sameRoles } from '@/lib/role-refresh';
+import { removeSavedOrderList, roleKeyOf } from '@/lib/order-list-saved';
+import { removeSavedToday } from '@/lib/today-saved';
 import { reloadOnStaleChunk } from '../lib/stale-chunk-reload';
 
 const loadOrderWorkspace = () => import('./order-workspace').then((module) => ({ default: module.OrderWorkspace }));
@@ -68,7 +70,7 @@ export function StockFlowFrame({ actorEmail, actorRole, actorRoles, staffAuth = 
     stockFrameRef.current?.contentWindow?.postMessage({ type: 'stockflow-cache-account', email: actorEmail, canCreatePo, canSeeBuyers, canSeeForecast }, window.location.origin);
   }, [actorEmail, canCreatePo, canSeeBuyers, canSeeForecast]);
   const canSeeToday = hasAnyStockFlowRole(roles, ['administrator', 'management']);
-  const [surface, setSurface] = useState<Surface>(() => canSeeToday ? 'today' : 'stock');
+  const [surface, setSurface] = useState<Surface>(() => canSeeToday ? 'today' : 'orders');
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   useEffect(() => { startUsage(surface); setUsageScreen(surface); }, [surface]);
   const desktopNavRef = useRef<HTMLElement>(null);
@@ -78,7 +80,12 @@ export function StockFlowFrame({ actorEmail, actorRole, actorRoles, staffAuth = 
     if (!hasAnyStockFlowRole(roles, ['administrator', 'management', 'accounts'])) return;
     setPriceReview(review); setSurface('pricing');
   }
-  const [accountsOpen, setAccountsOpen] = useState<{ view?: 'my-actions' | 'wallet' | 'map' | 'links' | 'prospects'; customerId?: string; walletView?: 'actions_due'; nonce: number }>({ nonce: 0 });
+  const [itemAreasRequest, setItemAreasRequest] = useState<{ search: string; nonce: number } | undefined>(undefined);
+  const itemAreasNonce = useRef(0);
+  // A request from Economics is for one visit to Growth; leaving Growth clears it so a later visit starts as usual.
+  // oxlint-disable-next-line react/react-compiler -- Clears the one-shot request when the surface changes.
+  useEffect(() => { if (surface !== 'growth') setItemAreasRequest(undefined); }, [surface]);
+  const [accountsOpen, setAccountsOpen] = useState<{ view?: 'my-actions' | 'wallet' | 'map' | 'links' | 'prospects' | 'instruments' | 'instrument-signals'; customerId?: string; walletView?: 'actions_due'; nonce: number }>({ nonce: 0 });
   const [newOrderData, setNewOrderData] = useState<import('@/lib/order-types').OrderBootstrap | null>(null);
   const [newOrderCustomerId, setNewOrderCustomerId] = useState<string | undefined>();
   const [captureError, setCaptureError] = useState('');
@@ -105,6 +112,19 @@ export function StockFlowFrame({ actorEmail, actorRole, actorRoles, staffAuth = 
   const [deviceNotice, setDeviceNotice] = useState('');
   const [roleChangeMessage, setRoleChangeMessage] = useState('');
   const [readyEmail, setReadyEmail] = useState('');
+  const [visits, setVisits] = useState<{ actorEmail: string; surfaces: ReadonlySet<Surface> }>(() => ({ actorEmail, surfaces: new Set() }));
+  const visitedSurfaces = useMemo(() => visits.actorEmail === actorEmail ? visits.surfaces : new Set<Surface>(), [visits, actorEmail]);
+  if (visits.actorEmail !== actorEmail || (readyEmail === actorEmail && !visitedSurfaces.has(surface))) {
+    setVisits({ actorEmail, surfaces: readyEmail === actorEmail ? new Set(visitedSurfaces).add(surface) : visitedSurfaces });
+  }
+  const shownSurfaceRef = useRef<{ actorEmail: string; surface: Surface; visited: ReadonlySet<Surface> } | null>(null);
+  // Tell a re-shown (already opened) section to refresh quietly; never on first open.
+  useEffect(() => {
+    if (readyEmail !== actorEmail) { shownSurfaceRef.current = null; return; }
+    const previous = shownSurfaceRef.current;
+    shownSurfaceRef.current = { actorEmail, surface, visited: visitedSurfaces };
+    if (previous?.actorEmail === actorEmail && previous.surface !== surface && previous.visited.has(surface)) window.dispatchEvent(new CustomEvent('stockflow-section-shown', { detail: { surface } }));
+  }, [readyEmail, actorEmail, surface, visitedSurfaces]);
   const signOutInFlight = useRef(false);
   const [signingOut, setSigningOut] = useState(false);
   const [roleGuideChoice, setRoleGuideChoice] = useState<'auto' | 'open' | 'closed'>('auto');
@@ -175,6 +195,8 @@ export function StockFlowFrame({ actorEmail, actorRole, actorRoles, staffAuth = 
     setSigningOut(true);
     try {
       await disablePushBeforeSignOut(actorEmail);
+      removeSavedOrderList(localStorage, actorEmail);
+      removeSavedToday(localStorage, actorEmail);
       await revokeOfflineVault(localStorage);
       const response = await withStaffSessionLock(() => fetch('/api/staff-auth', { method: 'DELETE', cache: 'no-store', signal: AbortSignal.timeout(15000) }));
       if (response.ok) window.location.assign('/staff-signin');
@@ -187,6 +209,8 @@ export function StockFlowFrame({ actorEmail, actorRole, actorRoles, staffAuth = 
     if (signOutInFlight.current) return;
     signOutInFlight.current = true;
     setSigningOut(true);
+    removeSavedOrderList(localStorage, actorEmail);
+    removeSavedToday(localStorage, actorEmail);
     await disablePushBeforeSignOut(actorEmail);
     window.top!.location.href = '/signout-with-chatgpt?return_to=/';
   }
@@ -365,15 +389,40 @@ export function StockFlowFrame({ actorEmail, actorRole, actorRoles, staffAuth = 
 
   function openSurface(item: Surface) {
     setMoreOpen(false);
-    if (item === 'accounts') setAccountsOpen((current) => ({ nonce: current.nonce + 1 }));
-    if (item === 'orders' && surface !== 'orders') {
-      setOrderFilter(homeOrderFilter);
-      setOrderView((current) => ({ query: '', nonce: current.nonce + 1 }));
-    }
+    // A plain tab switch keeps the section as it was left; it refreshes quietly when shown (owner, 10 Dec 2026).
     setSurface(item);
   }
   const surfaces = stockFlowSurfaces(roles);
-  const phoneMain: Surface[] = canSeeToday ? ['today', 'stock', 'orders', 'requests'] : ['stock', 'orders', 'requests'];
+  // Keep opened sections mounted so switching back is instant (owner, 10 Dec 2026).
+  const renderSurface = (item: Surface): ReactNode => (
+    item === 'today' && canSeeToday ? (
+          <TodayWorkspace actorEmail={actorEmail} roleKey={roleKeyOf(roles, actorRole)} onOpen={target => void openTodayTarget(target)} onShowAll={showTodayQueue} onOpenInstruments={target => { setAccountsOpen(current => ({ view: target.view, customerId: target.view === 'instruments' ? target.customerId : undefined, nonce: current.nonce + 1 })); setSurface('accounts'); }} />
+        ) : item === 'stock' ? (
+          <iframe
+            ref={stockFrameRef}
+            title="Suprabha stock dashboard"
+            src="/stockflow.html"
+            className="block h-full w-full border-0"
+            allow="clipboard-write"
+            onLoad={(event) => event.currentTarget.contentWindow?.postMessage({ type: 'stockflow-cache-account', email: actorEmail, canCreatePo, canSeeBuyers, canSeeForecast }, window.location.origin)}
+          />
+        ) : item === 'orders' ? (
+          <Suspense fallback={<SectionLoading />}><OrderWorkspace key={`${orderFilter}:${orderView.nonce}`} actorEmail={actorEmail} roleKey={roleKeyOf(roles, actorRole)}initialStatus={orderFilter} initialQuery={orderView.query} focusOrder={orderView.focus} newOrderIds={newOrderIds} onOrderActed={() => workService.current?.reconcile()} /></Suspense>
+        ) : item === 'requests' ? (
+          <Suspense fallback={<SectionLoading />}><RequestsWorkspace roles={roles} actorEmail={actorEmail} onOpenOrder={(orderId, orderNumber) => openOrder({ orderId, orderNumber })} /></Suspense>
+        ) : item === 'accounts' && hasAnyStockFlowRole(roles, ['administrator', 'management', 'sales', 'operations']) ? (
+          <Suspense fallback={<SectionLoading />}><AccountsWorkspace key={accountsOpen.nonce} defaultMode={hasAnyStockFlowRole(roles, ['administrator', 'management']) ? 'all' : 'mine'} initialView={accountsOpen.view} initialCustomerId={accountsOpen.customerId} initialWalletView={accountsOpen.walletView} onOpenOrder={openOrder} onNewOrder={id => void openMapOrder(id)} /></Suspense>
+        ) : item === 'pricing' ? (
+          <PriceReviewContext.Provider value={priceReviewHandoff}><Suspense fallback={<SectionLoading />}><PricingWorkspace actorEmail={actorEmail} actorRole={actorRole} actorRoles={roles} /></Suspense></PriceReviewContext.Provider>
+        ) : item === 'economics' ? (
+          <Suspense fallback={<SectionLoading />}><InstrumentEconomicsWorkspace embedded onOpenItemAreas={hasAnyStockFlowRole(roles, ['administrator', 'management']) ? search => { setItemAreasRequest({ search, nonce: ++itemAreasNonce.current }); setSurface('growth'); } : undefined} /></Suspense>
+        ) : item === 'growth' ? (
+          hasAnyStockFlowRole(roles, ['administrator', 'management']) ? <Suspense fallback={<SectionLoading />}><GrowthPage itemAreasRequest={itemAreasRequest} onOpenPriceReview={hasAnyStockFlowRole(roles, ['administrator', 'management', 'accounts']) ? onOpenPriceReview : undefined} key={`${actorEmail}:${rolesKey}`} onOpenCustomer={customerId => { setAccountsOpen(current => ({ view: 'map', customerId, nonce: current.nonce + 1 })); setSurface('accounts'); }} onPlanVisit={customerId => { setAccountsOpen(current => ({ view: 'wallet', customerId, nonce: current.nonce + 1 })); setSurface('accounts'); }} onLinkLedger={() => { setAccountsOpen(current => ({ view: 'links', nonce: current.nonce + 1 })); setSurface('accounts'); }} onOpenEconomics={() => setSurface('economics')} onOpenBrandSetup={() => { setAccountsOpen(current => ({ view: 'prospects', nonce: current.nonce + 1 })); setSurface('accounts'); }} onOpenMyActions={() => { setAccountsOpen(current => ({ view: 'my-actions', nonce: current.nonce + 1 })); setSurface('accounts'); }} /></Suspense> : <p>Growth is for management only.</p>
+        ) : item === 'service' ? (
+          <Suspense fallback={<SectionLoading />}><ServiceWorkspace /></Suspense>
+        ) : item === 'users' ? <Suspense fallback={<SectionLoading />}><UserManagement staffAuth={staffAuth} emailActionsEnabled={staffEmailActionsEnabled} /></Suspense> : null
+  );
+  const phoneMain: Surface[] = canSeeToday ? ['today', 'orders', 'stock', 'requests'] : ['orders', 'stock', 'requests'];
   const phoneMore = surfaces.filter((item) => !phoneMain.includes(item));
   useEffect(() => {
     desktopNavRef.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -492,32 +541,8 @@ export function StockFlowFrame({ actorEmail, actorRole, actorRoles, staffAuth = 
       {roleChangeMessage ? <output aria-live="polite" className="fixed inset-x-0 top-0 z-50 flex min-h-14 max-w-full items-center justify-between gap-2 border-b border-sf-warning-line bg-white px-3 py-1 text-sm shadow sm:px-6"><span className="min-w-0 flex-1">{roleChangeMessage}</span><button type="button" onClick={() => window.location.reload()} className="min-h-11 shrink-0 rounded-lg bg-sf-ink px-4 font-bold text-white">Reload</button><button type="button" onClick={() => setRoleChangeMessage('')} className="min-h-11 shrink-0 rounded-lg px-2 text-sf-muted">Later</button></output> : null}
       {surface === 'today' && todayOpenError ? <p role="alert" className="px-4 text-sm text-sf-danger">{todayOpenError}</p> : null}
       <section className="min-h-0 flex-1 overflow-hidden">
-        {readyEmail !== actorEmail ? <SectionLoading /> : surface === 'today' && canSeeToday ? (
-          <TodayWorkspace onOpen={target => void openTodayTarget(target)} onShowAll={showTodayQueue} />
-        ) : surface === 'stock' ? (
-          <iframe
-            ref={stockFrameRef}
-            title="Suprabha stock dashboard"
-            src="/stockflow.html"
-            className="block h-full w-full border-0"
-            allow="clipboard-write"
-            onLoad={(event) => event.currentTarget.contentWindow?.postMessage({ type: 'stockflow-cache-account', email: actorEmail, canCreatePo, canSeeBuyers, canSeeForecast }, window.location.origin)}
-          />
-        ) : surface === 'orders' ? (
-          <Suspense fallback={<SectionLoading />}><OrderWorkspace key={`${orderFilter}:${orderView.nonce}`} actorEmail={actorEmail} initialStatus={orderFilter} initialQuery={orderView.query} focusOrder={orderView.focus} newOrderIds={newOrderIds} onOrderActed={() => workService.current?.reconcile()} /></Suspense>
-        ) : surface === 'requests' ? (
-          <Suspense fallback={<SectionLoading />}><RequestsWorkspace roles={roles} actorEmail={actorEmail} onOpenOrder={(orderId, orderNumber) => openOrder({ orderId, orderNumber })} /></Suspense>
-        ) : surface === 'accounts' && hasAnyStockFlowRole(roles, ['administrator', 'management', 'sales', 'operations']) ? (
-          <Suspense fallback={<SectionLoading />}><AccountsWorkspace key={accountsOpen.nonce} defaultMode={hasAnyStockFlowRole(roles, ['administrator', 'management']) ? 'all' : 'mine'} initialView={accountsOpen.view} initialCustomerId={accountsOpen.customerId} initialWalletView={accountsOpen.walletView} onOpenOrder={openOrder} onNewOrder={id => void openMapOrder(id)} /></Suspense>
-        ) : surface === 'pricing' ? (
-          <PriceReviewContext.Provider value={priceReviewHandoff}><Suspense fallback={<SectionLoading />}><PricingWorkspace actorEmail={actorEmail} actorRole={actorRole} actorRoles={roles} /></Suspense></PriceReviewContext.Provider>
-        ) : surface === 'economics' ? (
-          <Suspense fallback={<SectionLoading />}><InstrumentEconomicsWorkspace embedded /></Suspense>
-        ) : surface === 'growth' ? (
-          hasAnyStockFlowRole(roles, ['administrator', 'management']) ? <Suspense fallback={<SectionLoading />}><GrowthPage onOpenPriceReview={hasAnyStockFlowRole(roles, ['administrator', 'management', 'accounts']) ? onOpenPriceReview : undefined} key={`${actorEmail}:${rolesKey}`} onOpenCustomer={customerId => { setAccountsOpen(current => ({ view: 'map', customerId, nonce: current.nonce + 1 })); setSurface('accounts'); }} onPlanVisit={customerId => { setAccountsOpen(current => ({ view: 'wallet', customerId, nonce: current.nonce + 1 })); setSurface('accounts'); }} onLinkLedger={() => { setAccountsOpen(current => ({ view: 'links', nonce: current.nonce + 1 })); setSurface('accounts'); }} onOpenEconomics={() => setSurface('economics')} onOpenBrandSetup={() => { setAccountsOpen(current => ({ view: 'prospects', nonce: current.nonce + 1 })); setSurface('accounts'); }} onOpenMyActions={() => { setAccountsOpen(current => ({ view: 'my-actions', nonce: current.nonce + 1 })); setSurface('accounts'); }} /></Suspense> : <p>Growth is for management only.</p>
-        ) : surface === 'service' ? (
-          <Suspense fallback={<SectionLoading />}><ServiceWorkspace /></Suspense>
-        ) : <Suspense fallback={<SectionLoading />}><UserManagement staffAuth={staffAuth} emailActionsEnabled={staffEmailActionsEnabled} /></Suspense>}
+        {readyEmail !== actorEmail ? <SectionLoading /> : 
+          surfaces.filter(item => item === surface || visitedSurfaces.has(item)).map(item => <div key={item} data-surface={item} hidden={item !== surface} className="h-full">{renderSurface(item)}</div>)}
       </section>
       {arrivals.length ? (
         <output aria-live="polite" className="fixed inset-x-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-40 flex items-center gap-3 rounded-2xl border border-sf-line bg-white p-3 shadow-[0_12px_32px_rgba(9,47,54,0.18)] sm:inset-x-auto sm:bottom-auto sm:right-6 sm:top-20 sm:w-[24rem]">

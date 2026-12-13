@@ -27,6 +27,7 @@ describe('brand mapping commands', () => {
     { action: 'set_item_brand', itemKey: 'key', clear: true, ...base, expectedLinkId: id },
     { action: 'set_equipment_area', itemKey: 'key', areaCode: 'HAEM', ...base },
     { action: 'set_equipment_area', itemKey: 'key', areaCode: null, ...base },
+    { action: 'set_equipment_area', itemKey: 'key', areaCode: 'MOLECULAR', ...base },
     { action: 'add_brand', name: 'bioMérieux new', idempotencyKey: base.idempotencyKey },
   ])('parses $action without changing exact keys', input => {
     const { action, ...payload } = input;
@@ -64,6 +65,12 @@ describe('brand mapping response', () => {
   });
   it('preserves Unicode, negative sales, cleared and explicit none links', () => {
     expect(parseBrandMappingResponse(read())).toEqual(read());
+  });
+  it('accepts MOLECULAR as a brand area and as an equipment area', () => {
+    const response = { ...read(), brands: [{ code: 'BIOMERIEUX', name: 'bioMérieux', areas: ['CULTURE', 'MOLECULAR'] }],
+      equipment: [{ itemKey: 'pcr', name: 'PCR analyser', installs: 1, linkId: id, areaCode: 'MOLECULAR' }] };
+    expect(parseBrandMappingResponse(response)).toEqual(response);
+    expect(parseBrandMappingResponse({ ...response, brands: [{ ...response.brands[0], areas: ['MOLECULAR_X'] }] })).toBeNull();
   });
   it('preserves the latest cleared group link for the next save', () => {
     const response = { ...read(), groups: [{ ...read().groups[0], kind: 'inherit' }] };

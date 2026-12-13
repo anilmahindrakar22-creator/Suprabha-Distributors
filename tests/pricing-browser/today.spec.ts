@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { orderBootstrap, orderLine, orderSummary, pricingWorkspace } from '../fixtures/api-builders';
 import type { Today } from '../../lib/today';
+import type { GrowthAccount } from '../../lib/growth-account';
 
 const orderId = '11111111-1111-4111-8111-111111111111';
 const customerId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -25,9 +26,27 @@ const recoverFixture = (): Today => ({
   grow: { total: 1, rows: [{ type: 'recover', title: 'Care Lab', subtitle: null, baselinePaisePerMonth: 12_000_000, recentPaisePerMonth: 8_500_000, valuePaisePerMonth: 3_500_000, valueKind: 'lost', due: null, rankReason: 'value_known', target: { kind: 'lab', customerId } }] },
 });
 
+const longItemName = `Reagent ${'longitemname'.repeat(16)}`;
+const growthAccountFixture = (): GrowthAccount => ({
+  linked: true, window: { from: '2025-10-01', to: '2026-10-01' },
+  months: ['2025-10', '2025-11', '2025-12', ...Array.from({ length: 9 }, (_, i) => `2026-${String(i + 1).padStart(2, '0')}`)],
+  monthsPaise: Array(12).fill(0), previousNinetyPaise: 12_000_000, lastNinetyPaise: 8_500_000,
+  growing: [], falling: [
+    { itemKey: 'GLU', itemName: 'Glucose reagent', previousNinetyPaise: 100_000, lastNinetyPaise: 20_000, lastBoughtOn: '2026-09-12' },
+    { itemKey: 'LONG', itemName: longItemName, previousNinetyPaise: 80_000, lastNinetyPaise: 20_000, lastBoughtOn: '2026-08-01' },
+    { itemKey: 'CONTROL', itemName: 'Control serum', previousNinetyPaise: 60_000, lastNinetyPaise: 10_000, lastBoughtOn: null },
+    { itemKey: 'DIL', itemName: 'Diluent', previousNinetyPaise: 40_000, lastNinetyPaise: 5_000, lastBoughtOn: '2026-07-20' },
+    { itemKey: 'WASH', itemName: 'Wash buffer', previousNinetyPaise: 20_000, lastNinetyPaise: 0 },
+  ], dataThrough: '2026-10-29',
+});
+
 async function mockFrame(page: Page, today: () => Today = fixture, fail: () => boolean = () => false) {
   const order = orderSummary({ id: orderId, orderNumber: 'SF-26-1001', customerName: 'Apollo Clinic Lab', status: 'awaiting_tally_billing', source: 'phone', createdAt: now, updatedAt: now, pricingState: 'approved', lines: [orderLine({ tallyKey: 'GLU', itemName: 'Glucose', quantity: 2, fulfilledQuantity: 2 })] });
   await page.route('**/api/me', route => route.fulfill({ json: { roles: ['administrator'] } }));
+  await page.route('**/api/growth/account?**', route => {
+    expect(new URL(route.request().url()).searchParams.get('customer')).toBe(customerId);
+    return route.fulfill({ json: growthAccountFixture() });
+  });
   await page.route('**/api/push-subscription**', route => route.fulfill({ json: { enabled: false, publicKey: '' } }));
   await page.route('**/api/wallet?**', route => route.fulfill({ json: { coverage: { certified: today().coverageCertified ?? true } } }));
   await page.route('**/api/my-actions?**', route => route.fulfill({ json: { page: 1, pageSize: 50, total: 0, overdueCount: 0, rows: [] } }));
@@ -62,8 +81,16 @@ for (const width of [375, 1280]) {
   test.describe(`Today at ${width}px`, () => {
     test.beforeEach(async ({ page }) => { await page.setViewportSize({ width, height: 812 }); });
 
-    test('Recover shows falling sales and opens the exact opportunity without overflow', async ({ page }) => {
+    test('Recover reviews falling items before saving the exact opportunity and opens Wallet without overflow', async ({ page }) => {
       await mockFrame(page, recoverFixture);
+      await mockWallet(page);
+      let reads = 0;
+      await page.route('**/api/growth/account?**', route => {
+        expect(route.request().method()).toBe('GET');
+        expect(new URL(route.request().url()).searchParams.get('customer')).toBe(customerId);
+        reads++;
+        return route.fulfill({ json: growthAccountFixture() });
+      });
       const posts: unknown[] = [];
       await page.route('**/api/wallet/diagnosis', route => {
         expect(route.request().method()).toBe('POST');
@@ -77,12 +104,103 @@ for (const width of [375, 1280]) {
       await expect(card.getByText('₹35k/mo less', { exact: true })).toBeVisible();
       await expect(card.getByText('₹1.2L → ₹85k a month')).toHaveAttribute('title', '₹1.2L → ₹85k a month');
       await expect(page.getByText('Recover signals need 9 certified months', { exact: true })).toHaveCount(0);
+      await expect(card.getByText('Falling items · last 90 days vs the 90 before', { exact: true })).toBeVisible();
+      await expect(card.getByText('Glucose reagent · ₹1k → ₹200', { exact: true })).toBeVisible();
+      await expect(card.getByText(`${longItemName} · ₹800 → ₹200`, { exact: true })).toBeVisible();
+      await expect(card.getByText('Control serum · ₹600 → ₹100', { exact: true })).toBeVisible();
+      await expect(card.getByText('Diluent · ₹400 → ₹50', { exact: true })).toHaveCount(0);
+      await expect(card.getByText('Wash buffer · ₹200 → ₹0', { exact: true })).toHaveCount(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('article')].every(card => card.scrollWidth <= card.clientWidth))).toBe(true);
-      await card.getByRole('button', { name: 'Open Recover', exact: true }).click();
+      const open = card.getByRole('button', { name: /^(Open Recover|Hide items)$/ });
+      await expect(open).toHaveText('Open Recover');
+      await expect(open).toHaveAttribute('aria-expanded', 'false');
+      expect(posts).toHaveLength(0);
+      await open.click();
+      await expect(open).toHaveAttribute('aria-expanded', 'true');
+      await expect(open).toHaveText('Hide items');
+      await expect(card.getByText('Card figures: all sales a month, usual vs recent full months. Below: consumables only, 90-day totals.', { exact: true })).toBeVisible();
+      await expect(card.getByText('Falling items · last 90 days vs the 90 before', { exact: true })).toBeHidden();
+      const review = card.getByRole('region', { name: 'Recover review for Care Lab', exact: true });
+      await expect(review).toBeVisible();
+      await expect(review.getByRole('listitem')).toHaveCount(5);
+      await expect(review.getByText('last bought 12 Sept 2026', { exact: true })).toBeVisible();
+      await expect(review.getByText('last bought 1 Aug 2026', { exact: true })).toBeVisible();
+      await expect(review.getByText('Diluent · ₹400 → ₹50', { exact: true })).toBeVisible();
+      await expect(review.getByText('last bought 20 Jul 2026', { exact: true })).toBeVisible();
+      await expect(review.getByText('Wash buffer · ₹200 → ₹0', { exact: true })).toBeVisible();
+      await expect(review.getByText(/^last bought /)).toHaveCount(3);
+      await expect(review.getByText('Last 90 days ₹85k · previous 90 days ₹1.2L', { exact: true })).toBeVisible();
+      await expect(review.getByText('Consumables only · data through 29 Oct 2026', { exact: true })).toBeVisible();
+      for (const button of await review.getByRole('button').all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('article')].every(card => card.scrollWidth <= card.clientWidth))).toBe(true);
+      await review.getByRole('button', { name: 'Close', exact: true }).click();
+      await expect(open).toHaveAttribute('aria-expanded', 'false');
+      await expect(open).toHaveText('Open Recover');
+      await expect(review).toHaveCount(0);
+      await open.click();
+      await expect(review).toBeVisible();
+      await card.getByRole('button', { name: 'Hide items', exact: true }).click();
+      await expect(review).toHaveCount(0);
+      await expect(open).toHaveAttribute('aria-expanded', 'false');
+      await expect(open).toHaveText('Open Recover');
+      await expect(card.getByText('Falling items · last 90 days vs the 90 before', { exact: true })).toBeVisible();
+      await open.click();
+      await expect(review).toBeVisible();
+      expect(reads).toBe(1);
+      expect(posts).toHaveLength(0);
+      await review.getByRole('button', { name: 'Start follow-up', exact: true }).click();
       await expect(card.getByText('Recover opened. Follow it up in Wallet.', { exact: true })).toBeVisible();
-      await expect(card.getByRole('button', { name: 'Open Recover', exact: true })).toHaveCount(0);
+      await expect(review.getByRole('button', { name: 'Start follow-up', exact: true })).toHaveCount(0);
+      await expect(review.getByRole('button', { name: 'Open in Wallet', exact: true })).toBeVisible();
       expect(posts).toEqual([{ action: 'open_opportunity', payload: { requestId: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i), customerId, kind: 'recover', divisionCode: null, origin: 'defend_signal', reason: 'Sales down from ₹1.2L to ₹85k a month (recover-v1)' } }]);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await review.getByRole('button', { name: 'Open in Wallet', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Wallet', exact: true })).toBeVisible();
+      await expect(page.getByRole('dialog', { name: 'Target lab outside the first page' })).toBeVisible();
+      expect(posts).toHaveLength(1);
+    });
+
+    test('Recover stays quiet while loading and explains an empty item list', async ({ page }) => {
+      await mockFrame(page, recoverFixture);
+      let release: () => void = () => undefined;
+      const pending = new Promise<void>(resolve => { release = resolve; });
+      let reads = 0;
+      await page.route('**/api/growth/account?**', async route => {
+        reads++;
+        await pending;
+        await route.fulfill({ json: { ...growthAccountFixture(), falling: [] } });
+      });
+      await page.goto('/?view=frame&role=administrator&roles=administrator');
+      const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Recover · Care Lab', exact: true }) });
+      await expect.poll(() => reads).toBe(1);
+      await expect(card.getByText('Falling items · last 90 days vs the 90 before', { exact: true })).toHaveCount(0);
+      await expect(card.getByText('Items could not be loaded.', { exact: true })).toHaveCount(0);
+      await expect(card.getByText('No falling items in the last 90 days.', { exact: true })).toHaveCount(0);
+      await card.getByRole('button', { name: 'Open Recover', exact: true }).click();
+      await expect(card.getByRole('button', { name: 'Start follow-up', exact: true })).toBeDisabled();
+      release();
+      await expect(card.getByRole('region', { name: 'Recover review for Care Lab', exact: true }).getByText('No falling items in the last 90 days.', { exact: true })).toBeVisible();
+      await expect(card.getByText('Falling items · last 90 days vs the 90 before', { exact: true })).toBeHidden();
+      await expect(card.getByRole('button', { name: 'Start follow-up', exact: true })).toBeEnabled();
+      expect(reads).toBe(1);
+    });
+
+    test('Recover explains an item load failure and can open Wallet without saving', async ({ page }) => {
+      await mockFrame(page, recoverFixture);
+      await mockWallet(page);
+      let posts = 0;
+      await page.route('**/api/growth/account?**', route => route.fulfill({ status: 503, json: {} }));
+      await page.route('**/api/wallet/diagnosis', route => { posts++; return route.fulfill({ json: {} }); });
+      await page.goto('/?view=frame&role=administrator&roles=administrator');
+      const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Recover · Care Lab', exact: true }) });
+      await expect(card.getByText('Items could not be loaded.', { exact: true })).toBeVisible();
+      await card.getByRole('button', { name: 'Open Recover', exact: true }).click();
+      await expect(card.getByText('Items could not be loaded.', { exact: true })).toBeVisible();
+      await expect(card.getByRole('button', { name: 'Start follow-up', exact: true })).toBeDisabled();
+      await card.getByRole('button', { name: 'Open in Wallet', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Wallet', exact: true })).toBeVisible();
+      await expect(page.getByRole('dialog', { name: 'Target lab outside the first page' })).toBeVisible();
+      expect(posts).toBe(0);
     });
 
     test('Recover retries a 503 with the same requestId and blocks concurrent clicks', async ({ page }) => {
@@ -96,7 +214,8 @@ for (const width of [375, 1280]) {
         else await route.fulfill({ status: 200, json: {} });
       });
       await page.goto('/?view=frame&role=administrator&roles=administrator');
-      const button = page.getByRole('button', { name: 'Open Recover', exact: true });
+      await page.getByRole('button', { name: 'Open Recover', exact: true }).click();
+      const button = page.getByRole('button', { name: 'Start follow-up', exact: true });
       await button.click();
       await expect(button).toBeDisabled();
       await button.evaluate(element => { (element as HTMLButtonElement).click(); });
@@ -111,13 +230,19 @@ for (const width of [375, 1280]) {
     });
 
     for (const [status, message] of [[409, 'This lab already has an open opportunity in Wallet.'], [403, 'Not allowed.'], [400, 'No longer a Recover signal.']] as const) {
-      test(`Recover removes its button after ${status}`, async ({ page }) => {
+      test(`Recover removes Start follow-up after ${status} and keeps Wallet available`, async ({ page }) => {
         await mockFrame(page, recoverFixture);
         await page.route('**/api/wallet/diagnosis', route => route.fulfill({ status, json: {} }));
         await page.goto('/?view=frame&role=administrator&roles=administrator');
         await page.getByRole('button', { name: 'Open Recover', exact: true }).click();
+        await page.getByRole('button', { name: 'Start follow-up', exact: true }).click();
         await expect(page.getByText(message, { exact: true })).toBeVisible();
-        await expect(page.getByRole('button', { name: 'Open Recover', exact: true })).toHaveCount(0);
+        await expect(page.getByRole('button', { name: 'Start follow-up', exact: true })).toHaveCount(0);
+        await expect(page.getByRole('button', { name: 'Open in Wallet', exact: true })).toBeVisible();
+        await page.getByRole('button', { name: 'Close', exact: true }).click();
+        await page.getByRole('button', { name: 'Open Recover', exact: true }).click();
+        await expect(page.getByRole('button', { name: 'Start follow-up', exact: true })).toHaveCount(0);
+        await expect(page.getByRole('button', { name: 'Open in Wallet', exact: true })).toBeVisible();
       });
     }
 
@@ -200,7 +325,8 @@ for (const width of [375, 1280]) {
     test('sales does not see Today', async ({ page }) => {
       await mockFrame(page);
       await page.goto('/?view=frame&role=sales&roles=sales');
-      await expect(page.getByTitle('Suprabha stock dashboard')).toBeVisible();
+      // Staff without Today land on Orders (owner, 11 Dec 2026).
+      await expect(page.locator('[data-surface="orders"]')).toBeVisible();
       const more = page.getByRole('button', { name: 'More', exact: true });
       if (await more.isVisible()) await more.click();
       await expect(page.getByRole('button', { name: 'today', exact: true })).toHaveCount(0);

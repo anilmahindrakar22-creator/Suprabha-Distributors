@@ -25,6 +25,8 @@ for (const width of [375, 1280]) {
     test('complete mixed months and no horizontal overflow', async ({ page }) => {
       await mockCoverage(page);
       const card = page.getByRole('region', { name: 'Sales coverage', exact: true });
+      await expect(card.getByText('Mismatch with Tally', { exact: true })).toBeVisible();
+      await card.locator(':scope > details > summary').click();
       await expect(card).toContainText('Jul–Sep 2026 · complete · as of 30 Oct, 10:14 pm');
       for (const text of ['matches', 'no Tally control', 'differs by −₹100']) await expect(card.getByText(text, { exact: false })).toBeVisible();
       await expect(card).not.toContainText('₹0');
@@ -39,6 +41,8 @@ for (const width of [375, 1280]) {
         { sourceId: 'source-2-very-long-unbroken-reference-01234567890123456789012345678901234567890', reason: 'Missing party', recordedAt: example.importedAt! },
       ] });
       const card = page.getByRole('region', { name: 'Sales coverage', exact: true });
+      await expect(card.locator(':scope > p').filter({ hasText: 'Jul–Sep 2026 · incomplete · 2 blocking items' })).toBeVisible();
+      await card.locator(':scope > details > summary').click();
       await expect(card).toContainText('incomplete · 2 blocking items');
       await card.getByText('Blocking items (2)', { exact: true }).click();
       await expect(card.getByRole('listitem')).toHaveCount(2);

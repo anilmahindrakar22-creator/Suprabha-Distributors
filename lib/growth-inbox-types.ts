@@ -25,6 +25,7 @@ const month = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-(0[1
 const date = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v;
 const member = <T extends string>(v: unknown, values: readonly T[]): v is T => typeof v === 'string' && values.includes(v as T);
 const rule = (v: unknown): v is GrowthRule => member(v, ['R1', 'R2', 'R3', 'R4', 'R5']);
+const decisionCategory = (v: unknown) => typeof v === 'string' && v !== 'competitor_lock_in' && Object.hasOwn(growthReasonLabels, v);
 const category = (v: unknown) => typeof v === 'string' && Object.hasOwn(growthReasonLabels, v);
 const actionType = (v: unknown) => typeof v === 'string' && Object.hasOwn(growthActionLabels, v);
 const email = (v: unknown): v is string => text(v) && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
@@ -38,9 +39,9 @@ export function buildGrowthDecision(value: unknown): Record<string, unknown> | n
   if (value.decision === 'accept') {
     if (!keys(value, [...base, 'actionType', 'ownerEmail', 'dueOn', 'detail']) || !actionType(value.actionType) || !email(value.ownerEmail) || !date(value.dueOn) || !text(value.detail) || value.detail.length < 3 || value.detail.length > 500) return null;
   } else if (value.decision === 'snooze') {
-    if (!keys(value, [...base, 'until'], ['category', 'note']) || !member(value.until, ['2w', '1m', 'next_run']) || (value.category !== undefined && !category(value.category)) || (value.note !== undefined && !note(value.note))) return null;
+    if (!keys(value, [...base, 'until'], ['category', 'note']) || !member(value.until, ['2w', '1m', 'next_run']) || (value.category !== undefined && !decisionCategory(value.category)) || (value.note !== undefined && !note(value.note))) return null;
   } else if (value.decision === 'reject') {
-    if (!keys(value, [...base, 'category'], ['note']) || !category(value.category) || (value.note !== undefined && !note(value.note))) return null;
+    if (!keys(value, [...base, 'category'], ['note']) || !decisionCategory(value.category) || (value.note !== undefined && !note(value.note))) return null;
   } else if (value.decision === 'review') {
     if (!keys(value, base, ['note']) || (value.note !== undefined && (typeof value.note !== 'string' || value.note.trim().length < 1 || value.note.length > 500))) return null;
   } else if (value.decision !== 'undo' || !keys(value, base)) return null;

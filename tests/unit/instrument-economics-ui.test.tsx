@@ -38,7 +38,7 @@ vi.mock('next/link', () => ({ default: 'a' }));
 import { renderToStaticMarkup } from 'react-dom/server';
 import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { AccountsDocumentReview, CumulativeFinancialBreakdown, importProblemText, ImportProblemItem } from '@/components/instrument-economics-workspace';
-import { EconomicActionOptions, ProposedTargetReview, EconomicApprovalPreview, EconomicHealthBadge, EconomicTargetAdvancedDetails, EconomicTargetCard, InstrumentEconomicsWorkspace, economicCommandNotice, friendlyEconomicError, ItemGpBreakdown, reagentLifetime, reportingPeriodLabel, CommandForm } from '@/components/instrument-economics-workspace';
+import { SetupAddGroup, EconomicActionOptions, ProposedTargetReview, EconomicApprovalPreview, EconomicHealthBadge, EconomicTargetAdvancedDetails, EconomicTargetCard, InstrumentEconomicsWorkspace, economicCommandNotice, friendlyEconomicError, ItemGpBreakdown, reagentLifetime, reportingPeriodLabel, CommandForm } from '@/components/instrument-economics-workspace';
 import { capitalBeyondManagementReview, capitalPreviewPaise, CostReviewContext, PurchaseCostVerificationFields } from '@/components/instrument-economics-evidence-forms';
 import type { EconomicTarget, EconomicsWorkspaceData } from '@/lib/instrument-economics-types';
 
@@ -49,6 +49,50 @@ const target: EconomicTarget = {
   attributedLines: 5, recoveryPaise: '175025', outstandingPaise: '1075475', health: 'watch', forecastMonths: 18,
   expectation: { id: 'expectation-1', monthlyRevenuePaise: '100000', monthlyGpPaise: '25000', effectiveFrom: '2026-04-01', reason: 'Current approved baseline' },
 };
+
+describe('compact economics corrections', () => {
+  it('only pre-ticks matching areas and saves explicit exclusions for unassigned items', async () => {
+    const data = {
+      targets: [target], businessDate: '2026-10-09', canManage: true,
+      labAreas: [{ code: 'COAG', name: 'Coagulation' }, { code: 'HAEM', name: 'Haematology' }],
+      itemAreas: [{ companyId: target.companyId, productId: 'coag', areaCode: 'COAG' }, { companyId: target.companyId, productId: 'haem', areaCode: 'HAEM' }],
+      itemGroupCatalogs: [{ id: 'catalog', companyId: target.companyId, current: true, observedAt: '2026-10-09', groups: [{ id: 'group', name: 'Reagents', parentId: null, itemCount: 3 }], products: ['coag', 'haem', 'unassigned'].map(id => ({ id, name: id, groupId: 'group', unit: 'kit' })) }],
+    } as unknown as EconomicsWorkspaceData;
+    const runCommand = vi.fn().mockResolvedValue(null);
+    const form = hookComponent(() => SetupAddGroup({ data, disabled: false, runCommand, onSuccess: vi.fn(), defaultTargetId: target.id }));
+    const select = (suffix: string, value: string) => findElement(form.render(), element => element.type === 'select' && element.props.id.endsWith(suffix))!.props.onChange({ currentTarget: { value } });
+    select('-group', 'group');
+    select('-area', 'COAG');
+    const checklist = () => findElement(form.render(), element => typeof element.type === 'function' && element.type.name === 'ItemChecklist')!;
+    expect(checklist().props.isCounted('coag')).toBe(true);
+    expect(checklist().props.isCounted('haem')).toBe(false);
+    expect(checklist().props.isCounted('unassigned')).toBe(false);
+    await findElement(form.render(), element => element.type === 'form')!.props.onSubmit({ preventDefault: vi.fn() });
+    expect(runCommand.mock.calls[0][1].items.map((row: { productId: string }) => row.productId)).toEqual(['haem', 'unassigned']);
+    checklist().props.toggle('unassigned', true);
+    expect(checklist().props.isCounted('unassigned')).toBe(true);
+    select('-area', 'HAEM');
+    expect(checklist().props.isCounted('coag')).toBe(false);
+    expect(checklist().props.isCounted('haem')).toBe(true);
+    expect(checklist().props.isCounted('unassigned')).toBe(false);
+  });
+  it('submits the fixed capital target without a target picker', () => {
+    const data = { targets: [target], policy: { reviewMonths: 36 }, canAdministrator: true } as unknown as EconomicsWorkspaceData;
+    const html = renderToStaticMarkup(<CommandForm action="record_capital" data={data} disabled={false} busy={false} onSubmit={vi.fn()} defaultTargetId={target.id} />);
+    expect(html).toContain(`type="hidden" name="targetId" value="${target.id}"`);
+    expect(html).not.toContain('aria-label="Target"');
+    expect(html).toContain('justify-self-start');
+    expect(html).toContain('<div hidden="" class="min-w-0"><input type="hidden" name="targetId"');
+  });
+  it('blocks approval during a rebuild with a visible reason while retaining rejection', () => {
+    const proposal = { ...target, approval: 'proposed' as const, approvalPreview: { status: 'actuals_only' as const, capitalPaise: '0', instrumentBillingPaise: '0', netInvestmentPaise: '0', expectedMonthlyGpPaise: null, expectedPaybackMonths: null, expectationId: null, expectationEffectiveFrom: null, policyId: 'policy-1', reviewMonths: 36, exceptionMonths: 48 } };
+    const data = { generation: 'run-1', canApprove: true } as EconomicsWorkspaceData;
+    const html = renderToStaticMarkup(<ProposedTargetReview target={proposal} data={data} disabled={false} figuresUpdating onSubmit={vi.fn()} />);
+    expect(html).toContain('Figures updating');
+    expect(html).toContain('<option value="approved" disabled="">Approve</option>');
+    expect(html).toContain('<option value="rejected">Reject</option>');
+  });
+});
 
 type TestElement = ReactElement<Record<string, any>>;
 function findElement(node: unknown, predicate: (element: TestElement) => boolean): TestElement | null {
@@ -76,10 +120,10 @@ function hookComponent(render: () => ReactNode) {
     effects() { for (const effect of effects) effect(); },
   };
 }
-async function detailScenario(background: boolean) {
+async function detailScenario(background: boolean, rowTarget: EconomicTarget = target) {
   const timers: (() => void)[] = [];
   vi.stubGlobal('window', { setTimeout: (callback: () => void) => { timers.push(callback); return timers.length; }, clearTimeout: vi.fn(), sessionStorage: { getItem: () => null } });
-  const summary = { actorEmail: 'manager@test.local', readView: 'summary', todoCount: 0, targets: [target], mappings: [], exceptions: [], leakage: [], cases: [], sourceLines: [], installations: [], customers: [], canManage: true, canApprove: true, canAct: true, generation: 'test-run', sourceLineCount: 0, unattributedPaise: '0', policy: { forecastWindowMonths: 3 } };
+  const summary = { actorEmail: 'manager@test.local', readView: 'summary', todoCount: 0, targets: [rowTarget], mappings: [], exceptions: [], leakage: [], cases: [], sourceLines: [], installations: [], customers: [], canManage: true, canApprove: true, canAct: true, generation: 'test-run', sourceLineCount: 0, unattributedPaise: '0', policy: { forecastWindowMonths: 3 } };
   let resolveRead: (response: Response) => void = () => undefined;
   const fetchMock = vi.fn((_url: string, options: RequestInit) => {
     if ((options.headers as Record<string, string>)['x-stockflow-economics-view'] === 'summary') return Promise.resolve(Response.json(summary));
@@ -91,29 +135,44 @@ async function detailScenario(background: boolean) {
   timers.shift()!();
   await vi.waitFor(() => expect(timers).toHaveLength(1));
   if (background) timers.shift()!();
-  let placementElement = findElement(workspace.render(), element => typeof element.type === 'function' && element.type.name === 'PlacementReagents')!;
-  const cardElement = findElement(workspace.render(), element => element.type === EconomicTargetCard)!;
-  const card = hookComponent(() => EconomicTargetCard(cardElement.props as Parameters<typeof EconomicTargetCard>[0]));
+  let placementElement = findElement(workspace.render(), element => typeof element.type === 'function' && element.type.name === 'InstrumentRow')!;
   const placement = hookComponent(() => (placementElement.type as (props: Record<string, unknown>) => ReactNode)(placementElement.props));
-  const button = () => findElement(placement.render(), element => element.type === 'button')!;
+  const button = () => findElement(placement.render(), element => element.type === 'button' && 'aria-busy' in element.props)!;
   return {
     tap: () => button().props.onClick() as Promise<void>, button,
-    salesTap: () => findElement(card.render(), element => element.type === 'button' && 'aria-expanded' in element.props)!.props.onClick() as Promise<void>,
+    salesTap: () => findElement(placement.render(), element => element.type === 'button' && 'aria-expanded' in element.props)!.props.onClick() as Promise<void>,
     detailRequests: () => fetchMock.mock.calls.filter(([, options]) => (options.headers as Record<string, string>)['x-stockflow-economics-view'] === 'detail_slim'),
     finish: (success: boolean) => resolveRead(Response.json(success ? { ...summary, readView: 'detail', targets: [], targetExtras: summary.targets.map(({ id }) => ({ id, itemBreakdown: [] })) } : { error: 'Detail unavailable' }, { status: success ? 200 : 502 })),
     form: () => {
-      placementElement = findElement(workspace.render(), element => typeof element.type === 'function' && element.type.name === 'PlacementReagents')!;
-      return findElement(placement.render(), element => typeof element.type === 'function' && element.type.name === 'AddGroupWithItems');
+      placementElement = findElement(workspace.render(), element => typeof element.type === 'function' && element.type.name === 'InstrumentRow')!;
+      return findElement(placement.render(), element => typeof element.type === 'function' && element.type.name === 'RowReagents');
     },
     failure: () => {
       const element = findElement(placement.render(), element => typeof element.type === 'function' && element.type.name === 'InstrumentDetailFailure');
       return element ? (element.type as (props: Record<string, unknown>) => ReactElement)(element.props) : null;
     },
+    row: () => findElement(placement.render(), element => element.type === 'tr' && element.props['data-instrument-row'] === target.id),
+    reagentDisclosure: () => findElement(placement.render(), element => element.type === 'details' && element.props.children?.[0]?.props?.children === 'Reagents'),
     cleanup: () => { hooks.active = false; vi.unstubAllGlobals(); },
   };
 }
 
 describe('instrument economics presentation', () => {
+  it('marks surplus with missing purchase costs as unconfirmed only above capital', async () => {
+    for (const recoveryPaise of ['1350500', target.capitalPaise, '1200500']) {
+      const scenario = await detailScenario(false, { ...target, recoveryPaise, outstandingPaise: '0', missingCostLines: 2 });
+      try {
+        const html = renderToStaticMarkup(scenario.row());
+        if (recoveryPaise === '1350500') {
+          expect(html).toContain('Paid back · ₹1,000.00 surplus (unconfirmed)');
+          expect(html).toContain('Some sales have no purchase cost');
+        } else {
+          expect(html).not.toContain('surplus');
+          expect(html).not.toContain('(unconfirmed)');
+        }
+      } finally { scenario.cleanup(); }
+    }
+  });
   it.each(['create_target', 'set_allocation'] as const)('%s suggests existing sites and warns about a new spelling without blocking submit', action => {
     const data: EconomicsWorkspaceData = {
       actorEmail: 'manager@test.local', targets: [
@@ -175,6 +234,10 @@ describe('instrument economics presentation', () => {
       scenario.finish(true);
       await Promise.all(taps);
       expect(scenario.form()).toBeTruthy();
+      expect(scenario.reagentDisclosure()?.props.open).toBe(true);
+      expect(renderToStaticMarkup(scenario.row())).toContain('₹1,750.25');
+      expect(renderToStaticMarkup(scenario.row())).toContain('₹12,505');
+      expect(renderToStaticMarkup(scenario.row())).not.toContain('₹12,505.00');
       expect(scenario.button().props['aria-busy']).toBe(false);
       expect(scenario.detailRequests()).toHaveLength(1);
     } finally { scenario.cleanup(); }
@@ -196,6 +259,10 @@ describe('instrument economics presentation', () => {
       scenario.finish(true);
       await retrying;
       expect(scenario.form()).toBeTruthy();
+      expect(scenario.reagentDisclosure()?.props.open).toBe(true);
+      expect(renderToStaticMarkup(scenario.row())).toContain('₹1,750.25');
+      expect(renderToStaticMarkup(scenario.row())).toContain('₹12,505');
+      expect(renderToStaticMarkup(scenario.row())).not.toContain('₹12,505.00');
       expect(scenario.failure()).toBeNull();
     } finally { scenario.cleanup(); }
   });
@@ -390,7 +457,7 @@ describe('instrument economics presentation', () => {
     const proposed: EconomicTarget = { ...target, approval: 'proposed', health: 'proposed', revenuePaise: '0', knownGpPaise: '0', itemBreakdown: [] };
     const card = renderToStaticMarkup(<EconomicTargetCard target={proposed} />);
     expect(card).toContain('Pending approval');
-    expect(card).toContain('Waiting for approval in Set up.');
+    expect(card).toContain('Waiting for approval.');
     const breakdown = renderToStaticMarkup(<ItemGpBreakdown target={proposed} reportingFrom="2026-09-01" reportingTo="2026-10-01" />);
     expect(breakdown).toContain('Reagent sales and GP are pending approval.');
     expect(breakdown).not.toContain('₹0.00');
@@ -484,10 +551,10 @@ describe('instrument economics presentation', () => {
   });
   it('retains over-recovery as a visible surplus rather than losing it at zero outstanding', () => {
     const html = renderToStaticMarkup(<EconomicTargetCard target={{ ...target, capitalPaise: '55000000', recoveryPaise: '57000025', outstandingPaise: '0', missingCostLines: 0 }} />);
-    expect(html).toContain('Recorded surplus');
+    expect(html).toContain('Surplus above investment');
     expect(html).toContain('₹20,000.25');
-    expect(html).toContain('not cash receipts');
-    expect(renderToStaticMarkup(<EconomicTargetCard target={target} />)).not.toContain('Recorded surplus');
+    expect(html).toContain('Recovered ₹5,70,000.25 against ₹5,50,000.00');
+    expect(renderToStaticMarkup(<EconomicTargetCard target={target} />)).not.toContain('Surplus above investment');
   });
   it('leads with period and lifetime reagent GP before investment recovery', () => {
     const html = renderToStaticMarkup(<EconomicTargetCard target={{ ...target, salesFrom: '2026-07-23' }} period="September 2026" lifetime={{ salesPaise: '15000', knownGpPaise: '12000', lines: 3, missingCostLines: 0 }} />);

@@ -100,3 +100,26 @@ export function reagentLeakageOpportunity(input: {
     potentialGpPaise: price === null || cost === null ? null : (BigInt(gap) * (price - cost)).toString(),
     evidenceTier: input.evidenceTier, valuation: 'estimate' as const };
 }
+
+/** Economic recovery above the investment, in paise, or null when there is none. Capital must be positive; matches lib/economics-lab-totals.ts. */
+export function recoverySurplusPaise(capitalPaise: EconomicMoney, recoveryPaise: EconomicMoney): string | null {
+  if (!/^-?\d+$/.test(capitalPaise) || !/^-?\d+$/.test(recoveryPaise)) return null;
+  const capital = BigInt(capitalPaise); const recovery = BigInt(recoveryPaise);
+  return capital > BigInt(0) && recovery > capital ? (recovery - capital).toString() : null;
+}
+
+export type ItemClass = 'reagent' | 'instrument' | 'part';
+/** Splits catalog items by class; an item without a class is a reagent. */
+export function splitItemsByClass<T extends { itemClass?: ItemClass }>(items: readonly T[]): { reagents: T[]; instruments: T[]; parts: T[] } {
+  const result = { reagents: [] as T[], instruments: [] as T[], parts: [] as T[] };
+  for (const item of items) (item.itemClass === 'instrument' ? result.instruments : item.itemClass === 'part' ? result.parts : result.reagents).push(item);
+  return result;
+}
+/** "Not shown: 1 instrument, 2 parts and accessories", or null when nothing is hidden. */
+export function hiddenItemsNote(instruments: number, parts: number): string | null {
+  const pieces = [
+    instruments > 0 ? `${instruments} ${instruments === 1 ? 'instrument' : 'instruments'}` : null,
+    parts > 0 ? (parts === 1 ? '1 part or accessory' : `${parts} parts and accessories`) : null,
+  ].filter((piece): piece is string => piece !== null);
+  return pieces.length ? `Not shown: ${pieces.join(', ')}` : null;
+}

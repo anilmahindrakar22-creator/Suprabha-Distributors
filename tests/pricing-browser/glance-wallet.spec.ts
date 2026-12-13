@@ -39,7 +39,7 @@ async function fixture(page: Page, { certified = true, deepLink = false, sharePe
   const mine: MyActions = { page: 1, pageSize: 50, total: 1, overdueCount: 1, rows: [{ actionId, customerId, customerName: row.name, city: row.city, actionType: 'visit', detail: due.detail, dueOn: due.dueOn, overdue: true, constraintCategory: 'price', routeToDecider: ['Asha', 'Ravi', 'Meena'] }] };
   await page.route('**/api/my-actions?**', route => route.fulfill({ json: mine }));
   await page.goto(deepLink ? `/?view=accounts&initialView=wallet&customerId=${encodeURIComponent(customerId)}` : '/?view=accounts');
-  if (!deepLink) await page.getByRole('button', { name: 'Wallet', exact: true }).click();
+  if (!deepLink) { await page.getByRole('button', { name: 'More account views' }).click(); await page.getByRole('button', { name: 'Wallet', exact: true }).click(); }
 }
 
 async function noOverflow(page: Page) {
@@ -102,7 +102,7 @@ for (const width of [375, 1280]) test.describe(`Glance Wallet at ${width}px`, ()
   test('My actions keeps the meeting route in order with a decider crown and overdue chip', async ({ page }) => {
     await fixture(page);
     await page.getByRole('button', { name: 'Back to Accounts', exact: true }).click();
-    await page.getByRole('button', { name: 'My actions', exact: true }).click();
+    await page.getByRole('button', { name: 'More account views' }).click(); await page.getByRole('button', { name: 'My actions', exact: true }).click();
     const action = page.getByRole('list', { name: 'Open actions', exact: true });
     await expect(action.getByText('Meet: Asha → Ravi → Meena', { exact: true })).toBeVisible();
     const decider = action.locator('svg.lucide-crown').locator('..');

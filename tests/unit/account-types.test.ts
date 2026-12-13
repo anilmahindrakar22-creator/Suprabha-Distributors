@@ -110,7 +110,7 @@ describe('account command parser', () => {
     it.each([{ areas: [] }, { areas: [area, area] }, { areas: [{ ...area, area: 'UNKNOWN' }] },
       { areas: [{ area: 'IMMUNO', status: 'in_house', min: 10, max: 20 }] }, { areas: [{ ...area, exact: 1.5 }] },
       { areas: [{ ...area, status: 'sends_out' }] }, { areas: [{ ...area, min: 15, max: 30 }] },
-      { areas: null, busiest: { test: 'TSH', exact: 3 } }, { busiest: { test: 'UNKNOWN', exact: 3 } },
+      { areas: null, busiest: { test: 'TSH', exact: 3 } }, { busiest: { test: 'unknown test', exact: 3 } },
       { busiest: { test: 'TSH', min: 1, max: 8 } }, { panels: [{ panel: 'CULTURE', status: 'in_house' }] },
       { extra: true }, { labSize: { testsPerDay: 0, basis: 'lab_said' } }, { labSize: { testsPerDay: 80, basis: 'lab_said', extra: true } },
       { idempotencyKey: 'short' }, { customerId: 'bad' },

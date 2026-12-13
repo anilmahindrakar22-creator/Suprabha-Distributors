@@ -36,6 +36,16 @@ describe('PIN list API', () => {
 });
 
 describe('customer map parsers', () => {
+  it('parses an optional boolean labProfileTotalOnly flag', () => {
+    expect(parseCustomerSheet(empty)).not.toHaveProperty('labProfileTotalOnly');
+    expect(parseCustomerSheet({ ...empty, labProfileTotalOnly: undefined })).not.toHaveProperty('labProfileTotalOnly');
+    for (const labProfileTotalOnly of [true, false]) {
+      expect(parseCustomerSheet({ ...empty, labProfileTotalOnly }).labProfileTotalOnly).toBe(labProfileTotalOnly);
+    }
+    for (const labProfileTotalOnly of [null, 0, 1, 'false', 'true', {}, []]) {
+      expect(() => parseCustomerSheet({ ...empty, labProfileTotalOnly })).toThrow();
+    }
+  });
   it('parses optional lab mix data and fails malformed fields', () => {
     const mix = { reportId: pin.customerId, reportedBy: 'Sales', reportedOn: '2026-11-01', stale: false,
       areas: [{ area: 'IMMUNO', name: 'Immuno', status: 'not_done', min: null, max: null, exact: false }],

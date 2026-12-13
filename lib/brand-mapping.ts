@@ -1,4 +1,4 @@
-export const brandAreaCodes = ['HAEM', 'BIOCHEM', 'IMMUNO', 'HBA1C', 'URINE', 'COAG', 'RAPID', 'CULTURE'] as const;
+export const brandAreaCodes = ['HAEM', 'BIOCHEM', 'IMMUNO', 'HBA1C', 'URINE', 'COAG', 'RAPID', 'CULTURE', 'MOLECULAR'] as const;
 export type BrandAreaCode = typeof brandAreaCodes[number];
 export type BrandLinkKind = 'brand' | 'none';
 export type ItemKind = 'instrument' | 'consumable';

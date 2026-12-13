@@ -13,8 +13,8 @@ const poNumber = 'PO/26-27/0141';
 const ticketNumber = 'SRV-26-0141';
 const money = { rate: 365, price: 365, amount: 25550, totalValue: 25550, costPaise: 1200000, grossMarginPercent: 32, gp: 8176 };
 const expectedScreens = {
-  operations: ['stock', 'orders', 'requests', 'accounts', 'service'],
-  billing: ['stock', 'orders', 'requests'],
+  operations: ['orders', 'stock', 'requests', 'accounts', 'service'],
+  billing: ['orders', 'stock', 'requests'],
 };
 const screens: Record<string, { label: string; marker: string }> = {
   stock: { label: 'stock', marker: itemName },
@@ -135,12 +135,17 @@ async function mockReads(page: Page, role: Role, screen: string, unmocked: strin
       requestedAt: now, createdAt: now, status: 'pending', quantity: 4, notes: 'Needed next delivery', ...money,
     }] });
   }
+  // Staff land on Orders (owner, 11 Dec 2026), so Orders reads run before any screen is opened.
+  // This read uses POST to batch order IDs; it does not mutate accounts.
+  await page.route('**/api/customer-tiers', route => route.request().method() === 'POST'
+    ? route.fulfill({ json: nullMoney({ month: '2026-12-01', tiers: Object.fromEntries(orders.map(order => [order.id, 'gold'])) }, key) })
+    : route.fallback());
   if (screen === 'orders') {
-    // This read uses POST to batch order IDs; it does not mutate accounts.
-    await page.route('**/api/customer-tiers', route => route.request().method() === 'POST'
-      ? route.fulfill({ json: nullMoney({ month: '2026-12-01', tiers: Object.fromEntries(orders.map(order => [order.id, 'gold'])) }, key) })
-      : route.fallback());
     await read('users?scope=assignable', { users: [{ email, role }] });
+  }
+  // Orders stays mounted after navigation; only Billing may request its money sheet.
+  // Leave Operations requests unmocked so a permission regression still fails.
+  if (role === 'billing') {
     await read('pricing?*', (url: URL) => {
       const order = orders.find(entry => entry.id === url.searchParams.get('orderId'));
       if (!order || url.searchParams.get('view') !== 'billing') return undefined;
@@ -207,13 +212,16 @@ test.describe('Operations never sees money; Billing never sees cost, margin or G
           await page.goto(`/?view=frame&role=${role}&roles=${role}`);
           const stock = page.frameLocator('iframe[title="Suprabha stock dashboard"]');
           await page.waitForLoadState('networkidle');
-          await expect(stock.getByRole('button', { name: 'Refresh', exact: true })).toBeEnabled();
+          // Check the landing Orders screen too, before navigation can hide its billing sheet.
+          noMoney(await page.locator('main').first().innerText(), role, `${screen} landing Orders`);
           let navigation = page.getByRole('button', { name: new RegExp(`^${target.label}$`, 'i') }).filter({ visible: true });
           if (!await navigation.count()) {
             await page.getByRole('button', { name: 'More', exact: true }).click();
             navigation = page.getByRole('button', { name: new RegExp(`^${target.label}$`, 'i') }).filter({ visible: true });
           }
           await navigation.click();
+          // Staff land on Orders, so the Stock iframe mounts only when Stock is opened.
+          if (screen === 'stock') await expect(stock.getByRole('button', { name: 'Refresh', exact: true })).toBeEnabled();
           const main = page.locator('main').first();
           if (screen === 'stock') {
             // Stock groups start collapsed. Open the fixture's group to prove actual item rendering.

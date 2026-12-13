@@ -34,8 +34,10 @@ export function usePhoneLayout() {
   return phone;
 }
 
-export function GrowthSections({ data, children }: {
+export function GrowthSections({ data, openRequest, children }: {
   data: GrowthData;
+  /** Opens a section once per nonce, for example Data health when Economics asks for Item areas. */
+  openRequest?: { section: GrowthSection; nonce: number };
   children: (section: GrowthSection, filter: LabFilter, open: (key: GrowthSection, filter?: LabFilter) => void) => ReactNode;
 }) {
   const [current, setCurrent] = useState<SectionState | null>(() => {
@@ -44,6 +46,7 @@ export function GrowthSections({ data, children }: {
     return isSection(key) ? saved?.growthSection === key ? saved : { growthSection: key } : null;
   });
   const container = useRef<HTMLDivElement>(null);
+  const handledRequest = useRef<number | undefined>(undefined);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     const pop = (event: PopStateEvent) => setCurrent(readState(event.state));
@@ -59,6 +62,8 @@ export function GrowthSections({ data, children }: {
     history.pushState(state, '', '#growth-' + key);
     setCurrent(state);
   };
+  // oxlint-disable-next-line react/react-compiler -- Runs once per request nonce.
+  useEffect(() => { if (openRequest && handledRequest.current !== openRequest.nonce) { handledRequest.current = openRequest.nonce; open(openRequest.section); } });
   const back = () => {
     if (readState(history.state)) history.back();
     else setCurrent(null);

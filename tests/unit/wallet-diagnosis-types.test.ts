@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { isOpportunityOutcomeResponse, normalizeVisitReasons, validateWalletDiagnosisCommand } from '@/lib/wallet-diagnosis-types';
+import { constraintCategoryChoices, isOpportunityOutcomeResponse, normalizeVisitReasons, validateWalletDiagnosisCommand } from '@/lib/wallet-diagnosis-types';
+import { walletConstraintLabels } from '@/lib/wallet-labels';
 const customerId = '11111111-1111-4111-8111-111111111111';
 const requestId = '22222222-2222-4222-8222-222222222222';
 const opportunityId = '33333333-3333-4333-8333-333333333333';
@@ -10,8 +11,20 @@ const samples: Array<[string, Record<string, unknown>]> = [
   ['price', { competitor: 'Acme', product: 'Glucose kit', competitorPricePaise: 120000, ourPricePaise: 140000 }], ['portfolio', { product: 'CBC reagent', division: 'HAEM' }],
   ['instrument', { analyser: 'X100', owner: 'customer', closedSystem: 'no', division: 'BIOCHEM' }], ['service', { issue: 'Slow service', since: today }],
   ['availability', { product: 'Kit', issue: 'Repeated stock outs' }], ['credit', { issue: 'Billing dispute' }], ['relationship', { decisionMaker: 'Lab owner', issue: 'No access' }],
-  ['clinical', { issue: 'Validation concern' }], ['contract_tender', { holder: 'District lab', endsOn: today }], ['competitor_lock_in', { competitor: 'Acme', endsOn: today }], ['unknown', { nextQuestion: 'Who supplies reagents?', askBy: today }],
+  ['clinical', { issue: 'Validation concern' }], ['contract_tender', { holder: 'District lab', endsOn: today }], ['unknown', { nextQuestion: 'Who supplies reagents?', askBy: today }],
 ];
+describe('retired competitor lock-in', () => {
+  it('is not offered to staff and is rejected in new records', () => {
+    expect(constraintCategoryChoices).not.toContain('competitor_lock_in');
+    const command = { action: 'record_constraint', payload: { ...base, category: 'competitor_lock_in', facts: { competitor: 'Acme', endsOn: today } } };
+    expect(() => validateWalletDiagnosisCommand(command)).toThrow('Invalid wallet diagnosis request');
+  });
+  it('still reads and labels an existing server row', () => {
+    const rows = [{ visitedOn: today, visitedBy: 'Asha', category: 'competitor_lock_in', source: 'lab_said' }];
+    expect(normalizeVisitReasons(rows)[0]).toMatchObject({ category: 'competitor_lock_in' });
+    expect(walletConstraintLabels.competitor_lock_in).toBe('Competitor lock-in');
+  });
+});
 describe('validateWalletDiagnosisCommand', () => {
   it('normalizes optional visit hints, drops malformed rows, and caps at five', () => {
     const rows = [{ visitedOn: today, visitedBy: 'Asha', category: 'price', source: 'lab_said' }, { visitedOn: today, visitedBy: 'Ravi', category: 'none', source: null }, { visitedOn: 'bad', visitedBy: 'x', category: 'price', source: 'our_view' }, ...Array.from({ length: 5 }, (_, i) => ({ visitedOn: today, visitedBy: `Rep ${i}`, category: 'unknown', source: 'our_view' }))];

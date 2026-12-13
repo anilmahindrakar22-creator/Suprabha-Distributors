@@ -1,5 +1,5 @@
 import type { OrderCommand } from './order-types';
-import { SUPABASE_FUNCTION_REGION } from './supabase-region';
+import { supabaseFunctionRegion } from './supabase-region';
 import type { EconomicAction } from './instrument-economics-types';
 
 export type GatewayAction =
@@ -61,6 +61,8 @@ export type GatewayAction =
   | 'check_in'
   | 'record_lab_size'
   | 'record_lab_mix'
+  | 'record_lab_profile'
+  | 'add_lab_special_test'
   | 'confirm_lab_mix'
   | 'set_lab_mix_policy'
   | 'log_visit'
@@ -96,6 +98,14 @@ export type GatewayAction =
   | 'close_opportunity'
   | 'get_actions_due'
   | 'get_contract_windows'
+  | 'instrument_windows'
+  | 'instrument_lab'
+  | 'instrument_save'
+  | 'instrument_set_step'
+  | 'instrument_signals'
+  | 'instrument_resolve_signal'
+  | 'instrument_item_areas'
+  | 'instrument_set_item_area'
   | 'get_today'
   | 'get_customer_tiers'
   | 'get_map_pins'
@@ -114,6 +124,7 @@ export type GatewayAction =
   | 'create_action'
   | 'close_action'
   | 'get_my_actions'
+  | 'get_week_visits'
   | 'close_my_action'
   | 'confirm_customer_links'
   | 'recover_economic_command'
@@ -202,7 +213,7 @@ export async function callOrderGateway<T>(
     headers: {
       'content-type': 'application/json',
       'x-order-gateway-key': gatewayKey,
-      'x-region': SUPABASE_FUNCTION_REGION,
+      'x-region': supabaseFunctionRegion(),
     },
     body: JSON.stringify({
       actorEmail,

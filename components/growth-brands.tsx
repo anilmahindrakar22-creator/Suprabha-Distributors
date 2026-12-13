@@ -20,7 +20,7 @@ const cell = 'hidden text-right tabular-nums sm:block';
 const defaultShown = 10;
 const areaNames: Record<BrandAreaCode, string> = {
   HAEM: 'Haematology', BIOCHEM: 'Biochemistry', IMMUNO: 'Hormones / immunoassay', HBA1C: 'HbA1c',
-  URINE: 'Urine', COAG: 'Coagulation', RAPID: 'Rapid tests / serology', CULTURE: 'Culture',
+  URINE: 'Urine', COAG: 'Coagulation', RAPID: 'Rapid tests / serology', CULTURE: 'Culture', MOLECULAR: 'Molecular / PCR',
 };
 const pct = (n: number | null) => n === null ? '—' : `${n.toFixed(1)}%`;
 const change = (h1: number, h2: number) => {

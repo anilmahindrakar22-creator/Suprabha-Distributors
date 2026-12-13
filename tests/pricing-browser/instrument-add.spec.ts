@@ -38,7 +38,7 @@ test('Add an instrument registers a sold machine from readable invoices and open
     return route.fulfill({ json: { ok: true } });
   });
   await goToSetup(page);
-  const add = page.getByRole('region', { name: 'Add an instrument' });
+  const add = page.getByRole('region', { name: 'Add an instrument', exact: true });
   await expect(add.getByLabel('Search machines')).toBeVisible();
   await expect(add.getByRole('button', { name: /Sys 240 Biochemistry Analyzer.*bought 23 Jul 2026.*₹4,20,000.*Analyzer Supplies/ })).toBeVisible();
   await expect(add.getByRole('button', { name: 'Show cheaper items', exact: true })).toBeVisible();
@@ -63,9 +63,11 @@ test('Add an instrument registers a sold machine from readable invoices and open
     rental.evaluate(element => getComputedStyle(element).borderColor),
   ]);
   expect(selectedBorder).not.toBe(unselectedBorder);
+  await add.getByRole('button', { name: 'Continue to lab / site', exact: true }).click();
   const sale = add.getByRole('button', { name: /Sys 240.*sold 23 Jul 2026.*₹3,00,000.*Alpha Laboratory/ });
   await expect(sale).toBeVisible();
   await expect(sale).toHaveAttribute('aria-pressed', 'true');
+  await add.getByRole('button', { name: 'Continue to purchase and customer invoice', exact: true }).click();
   await add.getByLabel('Serial number').fill('SYS240-009');
   await expect(add.getByLabel('Installation date')).toHaveValue('2026-07-23');
   await expect(add).toContainText('Investment ₹1,20,000 = bought ₹4,20,000 − billed ₹3,00,000');
@@ -79,18 +81,18 @@ test('Add an instrument registers a sold machine from readable invoices and open
   await expect(add).toContainText('Added:');
   await expect(add).toContainText('Serial SYS240-009 · installed 2026-07-23');
   const firstRegisterKey = posts[0].payload.idempotencyKey;
-  // The approval sits at the top of Set up, outside Advanced, with the instrument's details.
-  const approvals = page.getByRole('region', { name: /^Waiting for approval/ });
-  await expect(approvals.getByRole('region', { name: 'Placement approval preview' })).toBeVisible();
-  await add.getByRole('button', { name: 'Review and approve', exact: true }).click();
-  await expect(approvals).toBeInViewport();
-  await add.getByRole('button', { name: 'Add another instrument', exact: true }).click();
+  await add.getByRole('button', { name: 'Done', exact: true }).click();
+  const panel = page.getByRole('region', { name: 'Selected target details', exact: true });
+  await expect(panel.getByRole('region', { name: 'Placement approval preview' })).toBeVisible();
+  await page.getByRole('button', { name: 'Add instrument', exact: true }).click();
   await expect(add.getByLabel('Search machines')).toHaveValue('');
   await expect(add.getByLabel('Serial number')).toHaveCount(0);
   await expect(add.getByRole('button', { name: /Sys 240 Biochemistry Analyzer.*bought/ })).toHaveAttribute('aria-pressed', 'false');
   await add.getByRole('button', { name: /Sys 240 Biochemistry Analyzer.*bought/ }).click();
   await add.getByRole('button', { name: 'Sold', exact: true }).click();
+  await add.getByRole('button', { name: 'Continue to lab / site', exact: true }).click();
   await add.getByRole('button', { name: /Sys 240.*sold 23 Jul 2026/ }).click();
+  await add.getByRole('button', { name: 'Continue to purchase and customer invoice', exact: true }).click();
   await add.getByRole('button', { name: 'Save', exact: true }).click();
   await expect.poll(() => posts.length).toBe(6);
   expect(posts[3].action).toBe('register_historical_instrument');
@@ -116,9 +118,10 @@ test('rental uses the purchase, bounded linked-lab search, and retries step two 
     return route.fulfill({ json: { ok: true, entityId: 'target-rental' } });
   });
   await goToSetup(page);
-  const add = page.getByRole('region', { name: 'Add an instrument' });
+  const add = page.getByRole('region', { name: 'Add an instrument', exact: true });
   await add.getByRole('button', { name: /Sys 240 Biochemistry Analyzer.*bought/ }).click();
   await add.getByRole('button', { name: 'Rental', exact: true }).click();
+  await add.getByRole('button', { name: 'Continue to lab / site', exact: true }).click();
   const labs = add.getByLabel('Search labs');
   await labs.fill('A');
   await expect(add.getByRole('button', { name: /Alpha Lab/ })).toHaveCount(0);
@@ -128,6 +131,7 @@ test('rental uses the purchase, bounded linked-lab search, and retries step two 
   await expect(add.getByText(/unlinked-lab|Alpha Unlinked/)).toHaveCount(0);
   await expect(add.getByRole('link', { name: 'Link to Tally first', exact: true })).toBeVisible();
   await add.getByRole('button', { name: /Alpha Lab 0.*City 0/ }).click();
+  await add.getByRole('button', { name: 'Continue to purchase and customer invoice', exact: true }).click();
   await expect(add.getByLabel('Serial number')).toHaveValue('SYS240-009');
   await expect(add.getByLabel('Installation date')).toHaveValue('2026-07-23');
   await expect(add).toContainText('Investment ₹4,20,000 = bought ₹4,20,000 − billed ₹0');
@@ -142,17 +146,14 @@ test('rental uses the purchase, bounded linked-lab search, and retries step two 
   expect(posts[0].payload).not.toHaveProperty('customerSourceId');
   expect(posts[1]).toMatchObject({ payload: { acquisitionPurchaseLineId: 'purchase-uuid-1', installationId: 'installation-rental' } });
   await expect(add).toContainText('Added:');
-  await expect(page.getByRole('region', { name: /^Waiting for approval/ }).getByRole('region', { name: 'Placement approval preview' })).toBeVisible();
+  await add.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Placement approval preview' })).toBeVisible();
 });
 
-test('old registration and correction forms stay inside Advanced', async ({ page }) => {
+test('Installed earlier opens the existing registration without a separate corrections screen', async ({ page }) => {
   await mockWorkspace(page, route => route.fulfill({ json: workspace() }));
   await goToSetup(page);
-  await expect(page.getByRole('heading', { name: 'Add an instrument' })).toBeVisible();
-  await expect(page.getByLabel('Action', { exact: true })).toHaveCount(0);
-  await expect(page.getByText('Advanced (corrections)', { exact: true })).toBeVisible();
-  await page.getByText('Advanced (corrections)', { exact: true }).click();
-  await page.getByText('Register an existing instrument', { exact: true }).click();
+  await page.getByRole('button', { name: 'Installed earlier', exact: true }).click();
   await expect(page.getByLabel('Instrument selling line')).toBeVisible();
   await expect(page.getByLabel('Action', { exact: true })).toHaveCount(0);
 });
@@ -161,13 +162,13 @@ test('Add an instrument has no horizontal overflow on a 375 pixel phone', async 
   await page.setViewportSize({ width: 375, height: 700 });
   await mockWorkspace(page, route => route.fulfill({ json: workspace() }));
   await goToSetup(page);
-  const add = page.getByRole('region', { name: 'Add an instrument' });
+  const add = page.getByRole('region', { name: 'Add an instrument', exact: true });
   await expect(add.getByLabel('Search machines')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
 async function goToSetup(page: Page) {
-  await page.getByRole('navigation', { name: 'Economics sections' }).getByRole('button', { name: 'Set up', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Economics sections' }).getByRole('button', { name: 'Add instrument', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Add an instrument' })).toBeVisible();
 }
 
@@ -178,7 +179,7 @@ async function mockWorkspace(page: Page, handler: (route: Route) => Promise<void
   const more = page.getByRole('button', { name: 'More' });
   if (await more.isVisible()) await more.click();
   await page.getByRole('button', { name: /^economics$/i }).click();
-  await expect(page.getByRole('heading', { name: 'Instrument economics' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Economics' })).toBeVisible();
 }
 
 const proposedTarget = {

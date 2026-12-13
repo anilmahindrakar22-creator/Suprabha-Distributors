@@ -21,6 +21,7 @@ test('shows one lab total for a customer with multiple approved instruments', as
   await page.route('**/api/instrument-economics', route => route.fulfill({ json: route.request().headers()['x-stockflow-economics-view'] === 'detail_slim' ? detail : summary }));
   await page.goto('/?view=instrument-economics');
 
+  await page.getByText(/^Lab totals ·/).click();
   const total = page.getByRole('article', { name: 'Lab total' });
   await expect(total).toHaveCount(1);
   await expect(total).toContainText('Test Lab A · lab total');
@@ -36,6 +37,7 @@ test('shows one lab total for a customer with multiple approved instruments', as
 test('portfolio search hides the lab total when its members do not match', async ({ page }) => {
   await page.route('**/api/instrument-economics', route => route.fulfill({ json: route.request().headers()['x-stockflow-economics-view'] === 'detail_slim' ? detail : summary }));
   await page.goto('/?view=instrument-economics');
+  await page.getByText(/^Lab totals ·/).click();
   await expect(page.getByRole('article', { name: 'Lab total' })).toHaveCount(1);
   await page.getByRole('searchbox', { name: 'Search instruments' }).fill('Test Lab B');
   await expect(page.getByRole('article', { name: 'Lab total' })).toHaveCount(0);
@@ -44,6 +46,7 @@ test('portfolio search hides the lab total when its members do not match', async
 test('lab total has no horizontal overflow', async ({ page }) => {
   await page.route('**/api/instrument-economics', route => route.fulfill({ json: route.request().headers()['x-stockflow-economics-view'] === 'detail_slim' ? detail : summary }));
   await page.goto('/?view=instrument-economics');
+  await page.getByText(/^Lab totals ·/).click();
   const total = page.getByRole('article', { name: 'Lab total' });
   await expect(total).toHaveCount(1);
   const { scrollWidth, clientWidth } = await total.evaluate(element => ({ scrollWidth: element.scrollWidth, clientWidth: element.clientWidth }));

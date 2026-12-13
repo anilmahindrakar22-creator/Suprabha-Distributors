@@ -11,7 +11,8 @@ describe('affected browser specs', () => {
     expect(result.all).toBe(false);
     expect(result.specs).toContain(spec('staff-auth'));
     expect(result.specs).toContain(spec('responsive-usability'));
-    expect(result.specs).not.toContain(spec('instrument-economics'));
+    // instrument-economics now opens the frame for the Item areas hand-off, so it is a legitimate dependent; economic-line-picker is not.
+    expect(result.specs).not.toContain(spec('economic-line-picker'));
   });
   it('selects price-book checks', () => {
     const result = select('components/customer-price-book.tsx');
