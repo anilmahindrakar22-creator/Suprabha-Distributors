@@ -57,7 +57,7 @@ function LoadedSalesCoverageCard({ compact, refreshVersion, onPendingChange }: {
     const coverage = state.coverage;
     const warning = state.error || (coverage && (!coverage.complete || coverage.rebuild.state === 'paused' || coverage.months.some(row => row.state !== 'matches')));
     const label = state.loading ? 'Loading sales coverage…' : !coverage ? 'Sales coverage unavailable' : coverage.rebuild.state === 'paused' ? 'Paused economics' : !coverage.complete ? 'Incomplete sales coverage' : coverage.months.some(row => row.state !== 'matches') ? 'Mismatch with Tally' : `Sales match Tally ${windowLabel(coverage.window)}`;
-    return <section aria-label="Sales coverage" className={`relative min-w-0 text-xs ${warning ? 'text-sf-warning' : 'text-sf-muted'}`}>
+    return <section aria-label="Sales coverage" className={`relative min-w-0 text-xs ${warning ? 'text-sf-warning max-lg:rounded-lg max-lg:border max-lg:border-sf-warning-line max-lg:bg-sf-warning-soft max-lg:px-2 max-lg:py-1 max-sm:w-full' : 'text-sf-muted'}`}>
       <details><summary title={label} className="min-h-11 cursor-pointer py-3 lg:min-h-8 lg:py-2">{label}</summary>
       <div className="fixed inset-x-3 top-24 z-20 max-h-[70dvh] overflow-y-auto border border-sf-line bg-white p-3 shadow-sm [overflow-wrap:anywhere] lg:absolute lg:inset-x-auto lg:right-0 lg:top-full lg:w-[330px]">
         <button type="button" aria-label="Refresh sales coverage" disabled={state.loading} onClick={refresh} className="min-h-11 border border-sf-line px-3 lg:min-h-8">{state.error ? 'Retry' : 'Refresh'}</button>

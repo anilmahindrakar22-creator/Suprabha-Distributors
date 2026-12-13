@@ -11,10 +11,11 @@ import { CustomerLinks } from './customer-links';
 type Lab = { id: string; name: string; city?: string | null; customerSourceId: string };
 /** `refresh` false skips the workspace reload when the next step does not need the new records. */
 export type InstrumentAddCommand = (action: EconomicAction, payload: Record<string, unknown>, key: string, refresh?: boolean) => Promise<{ entityId?: string } | null>;
-const inputClass = 'min-h-11 min-w-0 rounded-lg border border-sf-line bg-white px-3 text-sm';
-const buttonClass = 'min-h-11 rounded-lg border border-sf-line px-3 py-2 text-left text-sm break-words disabled:opacity-50';
+const inputClass = 'min-h-11 min-w-0 rounded-lg border border-sf-line-strong bg-white px-3 text-sm';
+const buttonClass = 'min-h-11 rounded-lg border border-sf-line-strong px-3 py-2 text-left text-sm break-words disabled:opacity-50';
+const continueClass = 'min-h-11 rounded-lg border border-sf-brand px-3 py-2 text-center text-sm font-semibold text-sf-brand break-words disabled:border-sf-line-strong disabled:text-sf-muted';
 const choiceBaseClass = 'min-h-11 rounded-lg border px-3 py-2 text-left text-sm break-words disabled:opacity-50';
-const choiceClass = (selected: boolean) => `${choiceBaseClass} ${selected ? 'border-sf-brand bg-sf-soft font-semibold' : 'border-sf-line'}`;
+const choiceClass = (selected: boolean) => `${choiceBaseClass} ${selected ? 'border-sf-brand bg-sf-soft font-semibold' : 'border-sf-line-strong'}`;
 
 export function InstrumentAdd({ data, disabled, runCommand, onRefresh, renderReagents }: {
   data: EconomicsWorkspaceData; disabled: boolean; runCommand: InstrumentAddCommand;
@@ -115,33 +116,39 @@ export function InstrumentAdd({ data, disabled, runCommand, onRefresh, renderRea
     <form onSubmit={event => void save(event)} className="mt-4 grid min-w-0 gap-4">
       <fieldset disabled={lock} className="grid min-w-0 gap-3">
         <legend className="sr-only">Instrument details</legend>
-        <button type="button" aria-expanded={openStep === 1} onClick={() => setOpenStep(1)} className="min-h-11 text-left font-medium">1. Choose the machine{purchase ? ` · ${purchase.productName || purchase.productId}` : ''}</button>
-        <div hidden={openStep !== 1} className="grid min-w-0 gap-2">
+        <div className={`min-w-0 rounded-lg border bg-white px-3 pb-1 ${openStep === 1 ? 'border-sf-brand' : 'border-sf-line-strong'}`}>
+        <button type="button" aria-expanded={openStep === 1} onClick={() => setOpenStep(1)} className="min-h-11 w-full text-left font-semibold disabled:text-sf-muted">1. Choose the machine{purchase ? ` · ${purchase.productName || purchase.productId}` : ''}</button>
+        <div hidden={openStep !== 1} className="grid min-w-0 gap-2 border-t border-sf-line-soft pt-3 pb-2">
         <label className="grid min-w-0 gap-1"><span className="sr-only">Search machines</span><input placeholder="Search machines" className={inputClass} value={search} onChange={e => setSearch(e.target.value)} /></label>
         <div aria-label="Equipment purchases" className="grid max-h-60 min-w-0 gap-1 overflow-y-auto">{purchases.rows.map(line => <button type="button" key={line.id} aria-pressed={purchase?.id === line.id} className={choiceClass(purchase?.id === line.id)} onClick={() => choosePurchase(line)}>{instrumentLineLabel(line)}</button>)}</div>
         {purchases.loading ? <output>Loading invoices…</output> : null}
         {purchases.error ? <p role="alert">Could not load invoices.<button type="button" className={buttonClass} onClick={purchases.retry}>Retry</button></p> : null}
         {!purchases.loading && !purchases.error && !purchases.rows.length ? <p>No matching invoices.</p> : null}
         {purchases.rows.length < purchases.total ? <button type="button" disabled={purchases.loading} className={buttonClass} onClick={purchases.loadMore}>Show more ({purchases.total - purchases.rows.length} left)</button> : null}
-        <button type="button" className="min-h-11 justify-self-start text-sm font-bold text-sf-brand" onClick={() => setCheaper(!cheaper)}>{cheaper ? 'Show equipment only' : 'Show cheaper items'}</button>
+        <button type="button" className={`${buttonClass} justify-self-start font-bold text-sf-brand`} onClick={() => setCheaper(!cheaper)}>{cheaper ? 'Show equipment only' : 'Show cheaper items'}</button>
         {purchase ? <p>{instrumentLineLabel(purchase)}</p> : null}
         <div className="grid grid-cols-2 gap-3">{(['sold','rental'] as const).map(value => <button type="button" key={value} aria-pressed={basis === value} className={choiceClass(basis === value)} onClick={() => chooseBasis(value)}>{value === 'sold' ? 'Sold' : 'Rental'}</button>)}</div>
-        <button type="button" disabled={!purchase} onClick={() => setOpenStep(2)} className={buttonClass}>Continue to lab / site</button>
+        <button type="button" disabled={!purchase} onClick={() => setOpenStep(2)} className={continueClass}>Continue to lab / site</button>
         </div>
-        <button type="button" disabled={!purchase} aria-expanded={openStep === 2} onClick={() => setOpenStep(2)} className="min-h-11 text-left font-medium">2. Lab / site{lab ? ` · ${lab.name}` : ''}</button>
-        <div hidden={openStep !== 2} className="grid min-w-0 gap-2">
-        {purchase && basis === 'sold' ? <div className="grid min-w-0 gap-2" aria-label="Matching sale invoices">{matching.loading ? <output>Loading invoices…</output> : null}{matching.error ? <p role="alert">Could not load invoices.<button type="button" className={buttonClass} onClick={matching.retry}>Retry</button></p> : null}{sales.map(line => <button type="button" key={line.id} aria-pressed={sale?.id === line.id} className={choiceClass(sale?.id === line.id)} onClick={() => { setSale(line); setSerial(line.batchId || purchase.batchId || ''); setDate(line.date); }}>{instrumentLineLabel(line)}</button>)}{sales.length < matching.total ? <button type="button" disabled={matching.loading} className={buttonClass} onClick={matching.loadMore}>Show more ({matching.total - sales.length} left)</button> : null}{sale ? <p>Lab: {sale.partyName || invoiceCustomer?.name || 'Link to Tally first'}</p> : <p>Select a matching sale invoice.</p>}{sale && !lab ? <Link href="/?view=accounts" onClick={event => { event.preventDefault(); setLinking(true); }}>Link to Tally first</Link> : null}</div> : null}
+        </div>
+        <div className={`min-w-0 rounded-lg border bg-white px-3 pb-1 ${openStep === 2 ? 'border-sf-brand' : 'border-sf-line-strong'}`}>
+        <button type="button" disabled={!purchase} aria-expanded={openStep === 2} onClick={() => setOpenStep(2)} className="min-h-11 w-full text-left font-semibold disabled:text-sf-muted">2. Lab / site{lab ? ` · ${lab.name}` : ''}</button>
+        <div hidden={openStep !== 2} className="grid min-w-0 gap-2 border-t border-sf-line-soft pt-3 pb-2">
+        {purchase && basis === 'sold' ? <div className="grid min-w-0 gap-2" aria-label="Matching sale invoices">{matching.loading ? <output>Loading invoices…</output> : null}{matching.error ? <p role="alert">Could not load invoices.<button type="button" className={buttonClass} onClick={matching.retry}>Retry</button></p> : null}{sales.map(line => <button type="button" key={line.id} aria-pressed={sale?.id === line.id} className={choiceClass(sale?.id === line.id)} onClick={() => { setSale(line); setSerial(line.batchId || purchase.batchId || ''); setDate(line.date); }}>{instrumentLineLabel(line)}</button>)}{sales.length < matching.total ? <button type="button" disabled={matching.loading} className={buttonClass} onClick={matching.loadMore}>Show more ({matching.total - sales.length} left)</button> : null}{sale ? <p>Lab: {sale.partyName || invoiceCustomer?.name || 'Link to Tally first'}</p> : <p>{!matching.loading && !matching.error && matching.total === 0 ? 'No sale invoice matches this machine. Choose Rental in step 1, or pick a different purchase invoice.' : 'Select a matching sale invoice.'}</p>}{sale && !lab ? <Link href="/?view=accounts" onClick={event => { event.preventDefault(); setLinking(true); }}>Link to Tally first</Link> : null}</div> : null}
         {purchase && basis === 'rental' ? <div className="grid min-w-0 gap-2">
           <label className="grid gap-1">Search labs<input className={inputClass} value={labQuery} onChange={e => { setLabQuery(e.target.value); setRentalLab(null); }} /></label>
           {labQuery.trim().length < 2 ? <p>Type at least 2 letters.</p> : <><div aria-label="Rental labs" className="grid max-h-72 gap-2 overflow-y-auto">{rentalLabs(data, labQuery, purchase.companyId).map(row => <button key={row.id} type="button" aria-pressed={rentalLab?.id === row.id} className={choiceClass(rentalLab?.id === row.id)} onClick={() => setRentalLab(row)}>{row.name} · {row.city || 'City unknown'}</button>)}</div>
             {data.customers.some(c => `${c.name} ${c.city || ''}`.toLowerCase().includes(labQuery.trim().toLowerCase()) && !identities.some(i => i.companyId === purchase.companyId && i.customerId === c.id)) ? <Link href="/?view=accounts" onClick={event => { event.preventDefault(); setLinking(true); }}>Link to Tally first</Link> : null}</>}
           {rentalLab ? <p>Lab: {rentalLab.name} · {rentalLab.city || 'City unknown'}</p> : null}
         </div> : null}
-        <button type="button" disabled={!lab} onClick={() => setOpenStep(3)} className={buttonClass}>Continue to purchase and customer invoice</button>
+        <button type="button" disabled={!lab} onClick={() => setOpenStep(3)} className={continueClass}>Continue to purchase and customer invoice</button>
         </div>
-        <button type="button" disabled={!lab} aria-expanded={openStep === 3} onClick={() => setOpenStep(3)} className="min-h-11 text-left font-medium">3. Purchase and customer invoice{step === 4 ? ' · Saved' : ''}</button>
-        <div hidden={openStep !== 3} className="grid min-w-0 gap-2">
+        </div>
+        <div className={`min-w-0 rounded-lg border bg-white px-3 pb-1 ${openStep === 3 ? 'border-sf-brand' : 'border-sf-line-strong'}`}>
+        <button type="button" disabled={!lab} aria-expanded={openStep === 3} onClick={() => setOpenStep(3)} className="min-h-11 w-full text-left font-semibold disabled:text-sf-muted">3. Purchase and customer invoice{step === 4 ? ' · Saved' : ''}</button>
+        <div hidden={openStep !== 3} className="grid min-w-0 gap-2 border-t border-sf-line-soft pt-3 pb-2">
         {purchase ? <><p>{instrumentLineLabel(purchase)}</p>{sale ? <p>{instrumentLineLabel(sale)}</p> : null}<label className="grid min-w-0 gap-1">Serial number<input required minLength={2} maxLength={100} className={inputClass} value={serial} onChange={e => setSerial(e.target.value)} /></label><label className="grid min-w-0 gap-1">Installation date<input required type="date" min={(basis === 'sold' ? sale?.date : null) || purchase.date} max={data.businessDate} className={inputClass} value={date} onChange={e => setDate(e.target.value)} /></label><p className="break-words">{investmentLine(purchase, basis === 'sold' ? sale : null)}</p></> : null}
+        </div>
         </div>
       </fieldset>
       {failed ? <p role="alert">Step {step} didn&apos;t save. Retry</p> : null}

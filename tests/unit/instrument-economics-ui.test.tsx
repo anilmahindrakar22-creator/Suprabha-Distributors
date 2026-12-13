@@ -120,10 +120,10 @@ function hookComponent(render: () => ReactNode) {
     effects() { for (const effect of effects) effect(); },
   };
 }
-async function detailScenario(background: boolean) {
+async function detailScenario(background: boolean, rowTarget: EconomicTarget = target) {
   const timers: (() => void)[] = [];
   vi.stubGlobal('window', { setTimeout: (callback: () => void) => { timers.push(callback); return timers.length; }, clearTimeout: vi.fn(), sessionStorage: { getItem: () => null } });
-  const summary = { actorEmail: 'manager@test.local', readView: 'summary', todoCount: 0, targets: [target], mappings: [], exceptions: [], leakage: [], cases: [], sourceLines: [], installations: [], customers: [], canManage: true, canApprove: true, canAct: true, generation: 'test-run', sourceLineCount: 0, unattributedPaise: '0', policy: { forecastWindowMonths: 3 } };
+  const summary = { actorEmail: 'manager@test.local', readView: 'summary', todoCount: 0, targets: [rowTarget], mappings: [], exceptions: [], leakage: [], cases: [], sourceLines: [], installations: [], customers: [], canManage: true, canApprove: true, canAct: true, generation: 'test-run', sourceLineCount: 0, unattributedPaise: '0', policy: { forecastWindowMonths: 3 } };
   let resolveRead: (response: Response) => void = () => undefined;
   const fetchMock = vi.fn((_url: string, options: RequestInit) => {
     if ((options.headers as Record<string, string>)['x-stockflow-economics-view'] === 'summary') return Promise.resolve(Response.json(summary));
@@ -158,6 +158,21 @@ async function detailScenario(background: boolean) {
 }
 
 describe('instrument economics presentation', () => {
+  it('marks surplus with missing purchase costs as unconfirmed only above capital', async () => {
+    for (const recoveryPaise of ['1350500', target.capitalPaise, '1200500']) {
+      const scenario = await detailScenario(false, { ...target, recoveryPaise, outstandingPaise: '0', missingCostLines: 2 });
+      try {
+        const html = renderToStaticMarkup(scenario.row());
+        if (recoveryPaise === '1350500') {
+          expect(html).toContain('Paid back · ₹1,000.00 surplus (unconfirmed)');
+          expect(html).toContain('Some sales have no purchase cost');
+        } else {
+          expect(html).not.toContain('surplus');
+          expect(html).not.toContain('(unconfirmed)');
+        }
+      } finally { scenario.cleanup(); }
+    }
+  });
   it.each(['create_target', 'set_allocation'] as const)('%s suggests existing sites and warns about a new spelling without blocking submit', action => {
     const data: EconomicsWorkspaceData = {
       actorEmail: 'manager@test.local', targets: [
