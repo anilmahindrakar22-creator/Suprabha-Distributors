@@ -121,6 +121,7 @@ const pricingReleaseFiles = new Set([
   '20270224100000_economic_item_class.sql',
   '20270225090000_lab_size_segments.sql',
   '20270226090000_growth_account_last_bought.sql',
+  '20270227090000_reconciliation_single_pass.sql',
   '20261102090000_po_tally_receipts.sql',
   '20261031140000_power_map_enhancement.sql',
   '20261030090000_instrument_register.sql',
@@ -353,6 +354,7 @@ export const pricingReleaseSqlTests = [
   'supabase/tests/economic_item_class.sql',
   'supabase/tests/lab_size_segments.sql',
   'supabase/tests/growth_account_last_bought.sql',
+  'supabase/tests/reconciliation_single_pass.sql',
   'supabase/tests/po_auto_link_concurrency.sql',
   'supabase/tests/role_money_sweep.sql',
 ];
