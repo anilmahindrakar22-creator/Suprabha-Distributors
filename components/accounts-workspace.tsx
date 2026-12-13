@@ -754,12 +754,13 @@ export function AccountsWorkspace({ defaultMode = 'mine', initialView, initialCu
       }} /> : null}
     </>}
   </AccountLabPage> : null;
+  const onMoreKeyDown = (event: { key: string }) => { if (moreOpen && event.key === 'Escape') { setMoreOpen(false); moreButton.current?.focus(); } };
   return <div className="h-full overflow-y-auto bg-sf-page"><section aria-label="Accounts" className="mx-auto max-w-7xl space-y-4 p-4 sm:p-6">
     <header className="flex flex-wrap items-center gap-3"><h2 className="text-xl font-bold text-sf-strong">Accounts</h2>
       {data && inAccounts && viewMode === 'list' && !showProspects ? <span className="text-xs text-sf-muted">{countLabel(data.page.total, 'account', 'accounts')}</span> : null}
       {data && inAccounts && !ratingFocus ? <>
         {viewMode === 'list' ? <button ref={addCustomerButton} type="button" className={`max-sm:hidden ${actionClass}`} disabled={busy || addingCustomer} aria-expanded={addingCustomer} onClick={() => { setAddingCustomer(true); setOpen(null); setNotice(''); }}><UserPlus aria-hidden="true" size={18} />Add customer</button> : null}
-        <div role="group" aria-label="Accounts layout" className="inline-flex rounded-xl border border-sf-line-soft bg-sf-soft-0 p-1">{([['list', 'List', List], ['map', 'Map', MapIcon]] as const).map(([value, label, Icon]) => <button key={value} type="button" disabled={busy || addingCustomer} aria-pressed={viewMode === value} onClick={() => setViewMode(value)} className={`${buttonClass} inline-flex items-center gap-1 ${viewMode === value ? 'bg-sf-brand text-sf-soft-0' : ''}`}><Icon aria-hidden="true" size={16} className="shrink-0" />{label}</button>)}</div>
+        <fieldset aria-label="Accounts layout" className="m-0 inline-flex min-w-0 rounded-xl border border-sf-line-soft bg-sf-soft-0 p-1">{([['list', 'List', List], ['map', 'Map', MapIcon]] as const).map(([value, label, Icon]) => <button key={value} type="button" disabled={busy || addingCustomer} aria-pressed={viewMode === value} onClick={() => setViewMode(value)} className={`${buttonClass} inline-flex items-center gap-1 ${viewMode === value ? 'bg-sf-brand text-sf-soft-0' : ''}`}><Icon aria-hidden="true" size={16} className="shrink-0" />{label}</button>)}</fieldset>
         {viewMode === 'list' ? <div className="relative">
           <button ref={filterButton} type="button" className={actionClass} disabled={busy || addingCustomer} aria-haspopup="dialog" aria-expanded={filterOpen} onClick={() => setFilterOpen(value => !value)}><ListFilter aria-hidden="true" size={18} className="shrink-0" />Filter{filterChips.length ? <span aria-hidden="true" className="rounded-full bg-sf-brand px-1.5 text-xs text-sf-soft-0">{filterChips.length}</span> : null}</button>
           {filterOpen ? <AccountFilterSheet idPrefix={`${prefix}-filter`} busy={busy} values={filterValues()} onChange={changeFilters} onClear={() => { changeFilters({ accountClass: '', powerAlert: '', owner: '', territory: '', notBuying: false }); }} onClose={closeFilter}
@@ -767,14 +768,14 @@ export function AccountsWorkspace({ defaultMode = 'mine', initialView, initialCu
             owners={data.owners.map(item => ({ value: item.email, label: item.name || item.email }))} territories={data.territories.map(item => ({ value: item.id, label: item.name }))}
             showOwnerTerritory={data.canAssign && allMode} showNotBuying={!!data.canSeeProspects} /> : null}
         </div> : null}
-        {data.canSeeMyActions || data.canAssign || viewMode === 'list' ? <div className={data.canSeeMyActions || data.canAssign ? 'relative' : 'relative sm:hidden'} onKeyDown={event => { if (moreOpen && event.key === 'Escape') { setMoreOpen(false); moreButton.current?.focus(); } }}>
-          <button ref={moreButton} type="button" className={actionClass} disabled={busy || addingCustomer} aria-label="More account views" aria-haspopup="true" aria-expanded={moreOpen} onClick={() => setMoreOpen(value => !value)}><Ellipsis aria-hidden="true" size={18} className="shrink-0" />More</button>
+        {data.canSeeMyActions || data.canAssign || viewMode === 'list' ? <div className={data.canSeeMyActions || data.canAssign ? 'relative' : 'relative sm:hidden'}>
+          <button ref={moreButton} type="button" className={actionClass} disabled={busy || addingCustomer} aria-label="More account views" aria-haspopup="true" aria-expanded={moreOpen} onKeyDown={onMoreKeyDown} onClick={() => setMoreOpen(value => !value)}><Ellipsis aria-hidden="true" size={18} className="shrink-0" />More</button>
           {moreOpen ? <>
             <div aria-hidden="true" className="fixed inset-0 z-40" onClick={() => setMoreOpen(false)} />
             <div className="absolute right-0 top-full z-50 mt-2 w-48 space-y-1 rounded-xl border border-sf-line-soft bg-sf-soft-0 p-2 shadow-lg">
-              {viewMode === 'list' ? <button type="button" className={`${buttonClass} w-full text-left sm:hidden`} disabled={busy || addingCustomer} onClick={() => { setMoreOpen(false); setAddingCustomer(true); setOpen(null); setNotice(''); }}>Add customer</button> : null}
-              {data.canSeeMyActions ? <button type="button" className={`${buttonClass} w-full text-left`} onClick={() => { setMoreOpen(false); setView('my-actions'); }}>My actions</button> : null}
-              {data.canAssign ? <button type="button" className={`${buttonClass} w-full text-left`} onClick={() => { setMoreOpen(false); setView('wallet'); }}>Wallet</button> : null}
+              {viewMode === 'list' ? <button type="button" className={`${buttonClass} w-full text-left sm:hidden`} disabled={busy || addingCustomer} onKeyDown={onMoreKeyDown} onClick={() => { setMoreOpen(false); setAddingCustomer(true); setOpen(null); setNotice(''); }}>Add customer</button> : null}
+              {data.canSeeMyActions ? <button type="button" className={`${buttonClass} w-full text-left`} onKeyDown={onMoreKeyDown} onClick={() => { setMoreOpen(false); setView('my-actions'); }}>My actions</button> : null}
+              {data.canAssign ? <button type="button" className={`${buttonClass} w-full text-left`} onKeyDown={onMoreKeyDown} onClick={() => { setMoreOpen(false); setView('wallet'); }}>Wallet</button> : null}
             </div>
           </> : null}
         </div> : null}
@@ -807,15 +808,15 @@ export function AccountsWorkspace({ defaultMode = 'mine', initialView, initialCu
       {!loading && !data.accounts.length ? <div className="rounded-xl border border-sf-line-soft bg-sf-soft-0 p-4 text-sm text-sf-body"><p>{mode === 'mine' ? 'No accounts are assigned to you yet.' : 'No accounts match.'}</p>{mode === 'mine' ? <button type="button" className={`${buttonClass} mt-3`} onClick={() => changeMode('all')}>Show all accounts</button> : null}</div> : null}
       <ul aria-label="Accounts" className="space-y-3">{data.accounts.map(row => {
         const line = accountRowLine(row, data.today);
-        return <li key={row.id} ref={element => { if (element) cards.current.set(row.id, element); else cards.current.delete(row.id); }} aria-current={labId === row.id ? 'true' : undefined} onClick={() => openLab(row.id)} className={`min-w-0 cursor-pointer rounded-xl border bg-sf-soft-0 p-4 ${labId === row.id ? 'border-sf-brand' : 'border-sf-line-soft'}`}>
+        return <li key={row.id} ref={element => { if (element) cards.current.set(row.id, element); else cards.current.delete(row.id); }} aria-current={labId === row.id ? 'true' : undefined} className={`relative min-w-0 cursor-pointer rounded-xl border bg-sf-soft-0 p-4 ${labId === row.id ? 'border-sf-brand' : 'border-sf-line-soft'}`}>
           <div className="flex items-center gap-3">
             <div className="min-w-0 flex-1">
-              <h3 tabIndex={-1} className="break-words font-bold text-sf-strong"><button type="button" className="min-h-11 max-w-full text-left [overflow-wrap:anywhere]">{row.name}</button></h3>
+              <h3 tabIndex={-1} className="break-words font-bold text-sf-strong"><button type="button" onClick={() => openLab(row.id)} className="min-h-11 max-w-full text-left after:absolute after:inset-0 [overflow-wrap:anywhere]">{row.name}</button></h3>
               <p className="break-words text-xs text-sf-muted">{line.lead}{line.lead && line.visit ? ' · ' : ''}{line.visit ? <span className={line.overdue ? 'font-semibold text-sf-danger' : undefined}>{line.visit}</span> : null}</p>
             </div>
             {canLogVisit
-              ? <button type="button" disabled={busy} aria-label={`Log visit for ${row.name} (${row.id})`} onClick={event => { event.stopPropagation(); openLab(row.id, 'overview', 'visit'); }} className={`inline-flex shrink-0 items-center justify-center gap-2 ${primaryClass}`}><CalendarCheck aria-hidden="true" size={18} className="shrink-0" />Log visit</button>
-              : <button type="button" disabled={busy} aria-label={`Open ${row.name} (${row.id})`} onClick={event => { event.stopPropagation(); openLab(row.id); }} className={`shrink-0 ${buttonClass}`}>Open</button>}
+              ? <button type="button" disabled={busy} aria-label={`Log visit for ${row.name} (${row.id})`} onClick={event => { event.stopPropagation(); openLab(row.id, 'overview', 'visit'); }} className={`relative z-10 inline-flex shrink-0 items-center justify-center gap-2 ${primaryClass}`}><CalendarCheck aria-hidden="true" size={18} className="shrink-0" />Log visit</button>
+              : <button type="button" disabled={busy} aria-label={`Open ${row.name} (${row.id})`} onClick={event => { event.stopPropagation(); openLab(row.id); }} className={`relative z-10 shrink-0 ${buttonClass}`}>Open</button>}
           </div>
         </li>;
       })}</ul>

@@ -112,20 +112,19 @@ export function StockFlowFrame({ actorEmail, actorRole, actorRoles, staffAuth = 
   const [deviceNotice, setDeviceNotice] = useState('');
   const [roleChangeMessage, setRoleChangeMessage] = useState('');
   const [readyEmail, setReadyEmail] = useState('');
-  const [visitedSurfaces, setVisitedSurfaces] = useState<ReadonlySet<Surface>>(() => new Set());
-  useEffect(() => { setVisitedSurfaces(new Set()); }, [actorEmail]);
-  const shownSurfaceRef = useRef<Surface | null>(null);
-  useEffect(() => {
-    if (readyEmail !== actorEmail) return;
-    setVisitedSurfaces(current => current.has(surface) ? current : new Set(current).add(surface));
-  }, [readyEmail, actorEmail, surface]);
+  const [visits, setVisits] = useState<{ actorEmail: string; surfaces: ReadonlySet<Surface> }>(() => ({ actorEmail, surfaces: new Set() }));
+  const visitedSurfaces = useMemo(() => visits.actorEmail === actorEmail ? visits.surfaces : new Set<Surface>(), [visits, actorEmail]);
+  if (visits.actorEmail !== actorEmail || (readyEmail === actorEmail && !visitedSurfaces.has(surface))) {
+    setVisits({ actorEmail, surfaces: readyEmail === actorEmail ? new Set(visitedSurfaces).add(surface) : visitedSurfaces });
+  }
+  const shownSurfaceRef = useRef<{ actorEmail: string; surface: Surface; visited: ReadonlySet<Surface> } | null>(null);
   // Tell a re-shown (already opened) section to refresh quietly; never on first open.
   useEffect(() => {
     if (readyEmail !== actorEmail) { shownSurfaceRef.current = null; return; }
     const previous = shownSurfaceRef.current;
-    shownSurfaceRef.current = surface;
-    if (previous !== null && previous !== surface && visitedSurfaces.has(surface)) window.dispatchEvent(new CustomEvent('stockflow-section-shown', { detail: { surface } }));
-  }, [readyEmail, actorEmail, surface]);
+    shownSurfaceRef.current = { actorEmail, surface, visited: visitedSurfaces };
+    if (previous?.actorEmail === actorEmail && previous.surface !== surface && previous.visited.has(surface)) window.dispatchEvent(new CustomEvent('stockflow-section-shown', { detail: { surface } }));
+  }, [readyEmail, actorEmail, surface, visitedSurfaces]);
   const signOutInFlight = useRef(false);
   const [signingOut, setSigningOut] = useState(false);
   const [roleGuideChoice, setRoleGuideChoice] = useState<'auto' | 'open' | 'closed'>('auto');
