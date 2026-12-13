@@ -123,6 +123,9 @@ function subscribeDesktopControlCenter(callback: () => void) {
 function desktopControlCenterSnapshot() {
   return window.matchMedia(desktopControlCenterQuery).matches;
 }
+function subscribeClientReady() { return () => {}; }
+function clientReadySnapshot() { return true; }
+function serverReadySnapshot() { return false; }
 const statusNames: Record<string, string> = {
   phone_order_received: 'Phone order received',
   awaiting_confirmation: 'Awaiting confirmation',
@@ -205,6 +208,20 @@ export function OrderWorkspace({ actorEmail, initialStatus = 'open', initialQuer
   const [deliveredToday, setDeliveredToday] = useState<OrderSummary[]>([]);
   const [deliveredRefresh, setDeliveredRefresh] = useState(0);
   const desktopControlCenter = useSyncExternalStore(subscribeDesktopControlCenter, desktopControlCenterSnapshot, () => false);
+  const clientReady = useSyncExternalStore(subscribeClientReady, clientReadySnapshot, serverReadySnapshot);
+  const [savedListInputs, setSavedListInputs] = useState<{ actorEmail: string; roleKey?: string; initialStatus: string; initialQuery: string; focusOrder: typeof focusOrder } | null>(null);
+  if (clientReady && (!savedListInputs || savedListInputs.actorEmail !== actorEmail || savedListInputs.roleKey !== roleKey || savedListInputs.initialStatus !== initialStatus || savedListInputs.initialQuery !== initialQuery || savedListInputs.focusOrder !== focusOrder)) {
+    setSavedListInputs({ actorEmail, roleKey, initialStatus, initialQuery, focusOrder });
+    const restoreOpen = initialStatus === 'open' && !initialQuery && !focusOrder;
+    const restoreBilling = !savedListInputs && initialStatus === 'billing' && status === 'billing' && page === 1 && !query && !captureDate && !captureDateTo && !initialQuery && !focusOrder;
+    const saved = roleKey && (restoreOpen || restoreBilling) ? readSavedOrderList(localStorage, actorEmail, roleKey, restoreOpen ? 'open' : 'billing') : null;
+    if (saved) {
+      const { savedAt: savedTime, ...savedList } = saved;
+      setData(savedList);
+      setLoading(false);
+      setSavedAt(savedTime);
+    }
+  }
   const workspaceRef = useRef<HTMLDivElement>(null);
   const orderPageRef = useRef<HTMLDialogElement>(null);
   const reviewTargetRef = useRef<{ id: string; number: string } | null>(null);
@@ -319,13 +336,6 @@ export function OrderWorkspace({ actorEmail, initialStatus = 'open', initialQuer
     const startedAt = performance.now();
     let active = true;
     const requestId = ++latestListRequestRef.current;
-    const saved = roleKey ? readSavedOrderList(localStorage, actorEmail, roleKey, 'open') : null;
-    if (saved) {
-      const { savedAt: savedTime, ...savedList } = saved;
-      setData(savedList);
-      setLoading(false);
-      setSavedAt(savedTime);
-    }
     loadOrderBootstrap(actorEmail)
       .then((result) => {
         if (active && requestId === latestListRequestRef.current) {
@@ -355,15 +365,6 @@ export function OrderWorkspace({ actorEmail, initialStatus = 'open', initialQuer
     if (firstFilterRun.current) {
       firstFilterRun.current = false;
       if (page === 1 && !query && !captureDate && !captureDateTo && status === 'open') return;
-      if (initialStatus === 'billing' && status === 'billing' && page === 1 && !query && !captureDate && !captureDateTo && !initialQuery && !focusOrder && roleKey) {
-        const saved = readSavedOrderList(localStorage, actorEmail, roleKey, 'billing');
-        if (saved) {
-          const { savedAt: savedTime, ...savedList } = saved;
-          setData(savedList);
-          setLoading(false);
-          setSavedAt(savedTime);
-        }
-      }
     }
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
@@ -888,7 +889,7 @@ export function OrderWorkspace({ actorEmail, initialStatus = 'open', initialQuer
         </div>
 
         {notice ? <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-sf-accent-line bg-sf-accent-soft px-4 py-3 text-sm font-semibold text-sf-success lg:shrink-0"><p>{notice}</p>{noticeOrderNumber ? <button type="button" onClick={reviewNoticeOrder} className="min-h-9 shrink-0 rounded-lg border border-sf-accent-line bg-white px-3 text-xs font-bold text-sf-accent">Review order</button> : null}</div> : null}
-        {savedAt ? <p role="status" className="mt-3 text-xs text-sf-muted lg:shrink-0">Saved list · updated {new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(savedAt))} · {error ? 'could not refresh' : 'refreshing…'}</p> : null}
+        {savedAt ? <output className="mt-3 block text-xs text-sf-muted lg:shrink-0">Saved list · updated {new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(savedAt))} · {error ? 'could not refresh' : 'refreshing…'}</output> : null}
         {error ? <p role="alert" className="mt-4 rounded-xl border border-sf-danger-line bg-sf-danger-soft px-4 py-3 text-sm text-sf-danger lg:shrink-0">{error}</p> : null}
         {focusNotice ? <p role="alert" className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sf-danger-line bg-sf-danger-soft px-4 py-3 text-sm text-sf-danger lg:shrink-0"><span>{focusNotice}</span><button type="button" onClick={() => setFocusNotice('')} className="min-h-9 shrink-0 rounded-lg border border-sf-danger-line bg-white px-3 text-xs font-bold">Dismiss</button></p> : null}
 

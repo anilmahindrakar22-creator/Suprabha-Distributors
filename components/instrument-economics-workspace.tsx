@@ -3,8 +3,8 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode, type SubmitEvent } from 'react';
 import Link from 'next/link';
 import { EconomicDocumentExclusions } from '@/components/economic-document-exclusions';
-import { buildLeakageClassification, leakageReasonLabels } from '@/lib/leakage-classification';
-import { Activity, AlertTriangle, CheckCircle2, ChevronDown, CircleDollarSign, CircleAlert, CircleCheck, Info, TriangleAlert, RefreshCw, ShieldAlert } from 'lucide-react';
+import { buildLeakageClassification } from '@/lib/leakage-classification';
+import { Activity, AlertTriangle, CheckCircle2, CircleDollarSign, CircleAlert, CircleCheck, Info, TriangleAlert, RefreshCw, ShieldAlert } from 'lucide-react';
 import type { EconomicAction, EconomicException, EconomicTarget, EconomicsWorkspaceData as BaseEconomicsWorkspaceData, LeakageCase } from '@/lib/instrument-economics-types';
 import { mergeDetail } from '@/lib/instrument-economics-detail-merge';
 import { buildAllocationShares, buildPurchaseAllocations, costVerificationSaleLines, purchaseMatchKind } from '@/lib/instrument-economics-forms';
@@ -91,16 +91,7 @@ function reagentAmount(target: EconomicTarget, amount: string | null | undefined
   return target.approval === 'proposed' ? 'Pending approval' : money(amount);
 }
 
-const economicCodeLabels: Record<string, string> = {
-  supply_proxy: 'Based on supplies billed', observed_test_workload: 'Based on observed test workload', inventory_reconciled: 'Based on reconciled stock',
-  observed_consumption: 'Based on observed consumption', commercial_expectation: 'Based on commercial expectation',
-  data_review_required: 'Data needs review', missing_cost: 'Cost missing', baseline_incomplete: 'Baseline incomplete',
-};
-function economicCodeLabel(code: string | null | undefined): string {
-  if (!code) return 'Unavailable';
-  const text = economicCodeLabels[code] ?? code.replaceAll('_', ' ');
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
+const economicInteger = (value: string | number) => BigInt(value);
 
 const displayDateFormat = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const monthFormat = new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -946,8 +937,8 @@ function InstrumentRow({ target, data, expanded, onToggle, disabled, busy, figur
   const button = 'min-h-11 rounded border border-sf-line px-2 text-xs font-medium disabled:opacity-50 lg:min-h-8';
   const cell = 'min-w-0 px-2 py-1 align-middle';
   return <>
-    <tr id={'economics-instrument-' + target.id} data-instrument-row={target.id} onClick={event => { if (!(event.target as HTMLElement).closest('button, a, input, select')) open('details'); }} className="mb-2 grid grid-cols-2 gap-x-2 border-b border-sf-line-soft bg-white py-2 lg:mb-0 lg:table-row lg:h-10 lg:py-0">
-      <td className={cell + ' col-span-2 lg:w-[25%]'}><button type="button" aria-expanded={expanded} onClick={() => { if (expanded) void onToggle(); else open('details'); }} className="min-h-11 w-full text-left lg:min-h-8"><span className="block truncate text-sf-muted">{target.customerName}</span><span className="font-semibold">{target.name}</span><span className={pending ? 'ml-2 text-sf-warning' : `ml-2 ${target.health === 'healthy' ? 'text-sf-success' : target.health === 'critical' ? 'text-sf-danger' : target.health === 'watch' ? 'text-sf-warning' : target.health === 'data_incomplete' ? 'text-sf-body' : 'text-sf-muted'}`}>{pending ? 'Waiting for approval' : healthLabel[target.health]}</span>{target.capitalEvidenceCurrent === false || target.instrumentBillingCurrent === false ? <span className="block text-sf-warning">Evidence review required</span> : null}</button></td>
+    <tr id={'economics-instrument-' + target.id} data-instrument-row={target.id} onClick={event => { if (!(event.target as HTMLElement).closest('button, a, input, select')) void open('details'); }} className="mb-2 grid grid-cols-2 gap-x-2 border-b border-sf-line-soft bg-white py-2 lg:mb-0 lg:table-row lg:h-10 lg:py-0">
+      <td className={cell + ' col-span-2 lg:w-[25%]'}><button type="button" aria-expanded={expanded} onClick={() => { if (expanded) void onToggle(); else void open('details'); }} className="min-h-11 w-full text-left lg:min-h-8"><span className="block truncate text-sf-muted">{target.customerName}</span><span className="font-semibold">{target.name}</span><span className={pending ? 'ml-2 text-sf-warning' : `ml-2 ${target.health === 'healthy' ? 'text-sf-success' : target.health === 'critical' ? 'text-sf-danger' : target.health === 'watch' ? 'text-sf-warning' : target.health === 'data_incomplete' ? 'text-sf-body' : 'text-sf-muted'}`}>{pending ? 'Waiting for approval' : healthLabel[target.health]}</span>{target.capitalEvidenceCurrent === false || target.instrumentBillingCurrent === false ? <span className="block text-sf-warning">Evidence review required</span> : null}</button></td>
       <td className={cell}><span className="lg:hidden">Recovered </span>{target.pooledIn ? 'Pooled in group' : pending ? 'Pending approval' : <>{compactMoney(recovered)} of {compactMoney(investment)}</>}{percent !== null && !target.pooledIn ? <div aria-label="Recovery progress" title={percent + '% recovered'} className="mt-1 h-1 w-full bg-sf-line-soft"><div className="h-1 bg-sf-brand" style={{ width: percent + '%' }} /></div> : null}</td>
       <td className={cell}><span className="lg:hidden">Latest reagent GP </span>{reagentAmount(target, target.knownGpPaise).replace(/\.00$/, '')}{target.missingCostLines && !pending ? <span className="block text-sf-warning">{salesWithoutPurchase(target.missingCostLines)}</span> : null}</td>
       <td className={cell + (warning ? ' text-sf-warning' : '')}><span className="lg:hidden">Payback </span>{forecastLabel(target)}{warning ? <span className="block">{review.status === 'limit_exceeded' ? 'Over limit' : review.status === 'non_positive_gp' ? 'Positive GP required' : 'Review required'}</span> : null}</td>
@@ -988,22 +979,22 @@ function AddInstrumentFlow({ data, disabled, busy, onSubmit, runCommand, onRefre
   const [step, setStep] = useState(1);
   const [targetId, setTargetId] = useState('');
   const [installationId, setInstallationId] = useState('');
-  const awaiting = useRef<EconomicAction | null>(null);
-  const observedReceipt = useRef(savedEntity?.key);
-  useEffect(() => {
-    if (!savedEntity || savedEntity.key === observedReceipt.current) return;
-    observedReceipt.current = savedEntity.key;
-    if (savedEntity.action !== awaiting.current) return;
-    awaiting.current = null;
-    if (savedEntity.action === 'register_historical_instrument') { setInstallationId(savedEntity.id); setStep(2); }
-    if (savedEntity.action === 'create_target') { setTargetId(savedEntity.id); setStep(4); }
-  }, [savedEntity]);
+  const [awaiting, setAwaiting] = useState<EconomicAction | null>(null);
+  const [observedReceipt, setObservedReceipt] = useState(savedEntity?.key);
+  if (savedEntity && savedEntity.key !== observedReceipt) {
+    setObservedReceipt(savedEntity.key);
+    if (savedEntity.action === awaiting) {
+      setAwaiting(null);
+      if (savedEntity.action === 'register_historical_instrument') { setInstallationId(savedEntity.id); setStep(2); }
+      if (savedEntity.action === 'create_target') { setTargetId(savedEntity.id); setStep(4); }
+    }
+  }
   const registered = data.installations.find(row => row.id === installationId);
   const target = data.targets.find(row => row.id === targetId);
-  const saveHistorical: SubmitCommand = async (event, action) => { awaiting.current = action; return onSubmit(event, action); };
+  const saveHistorical: SubmitCommand = async (event, action) => { setAwaiting(action); return onSubmit(event, action); };
   const reagentsFor = (target: EconomicTarget | undefined) => target ? <><RowReagents target={target} data={data} disabled={disabled} busy={busy} onSubmit={onSubmit} runCommand={runCommand} /><button type="button" disabled={disabled} onClick={() => void onDone(target.id)} className="min-h-11 rounded bg-sf-brand px-4 text-white">Done</button></> : <p>Save the instrument purchase first.</p>;
   return <section aria-label="Add instrument flow" className="min-w-0 space-y-2">
-    <div className="flex gap-2"><button type="button" aria-pressed={!historical} disabled={disabled} onClick={() => { awaiting.current = null; setHistorical(false); }} className="min-h-11 px-3">Choose machine</button><button type="button" aria-pressed={historical} disabled={disabled} onClick={() => { awaiting.current = null; setHistorical(true); }} className="min-h-11 px-3">Installed earlier</button></div>
+    <div className="flex gap-2"><button type="button" aria-pressed={!historical} disabled={disabled} onClick={() => { setAwaiting(null); setHistorical(false); }} className="min-h-11 px-3">Choose machine</button><button type="button" aria-pressed={historical} disabled={disabled} onClick={() => { setAwaiting(null); setHistorical(true); }} className="min-h-11 px-3">Installed earlier</button></div>
     {!historical ? <InstrumentAdd data={data} disabled={disabled} runCommand={runCommand} onRefresh={onRefresh} renderReagents={id => reagentsFor(data.targets.find(row => row.id === id))} /> : <>
       <button type="button" aria-expanded={step === 1} onClick={() => setStep(1)} className="min-h-11 w-full border-b border-sf-line-soft text-left font-medium">1. Choose the machine{registered ? ' · ' + registered.name : ''}</button>
       {step === 1 ? <>
@@ -1028,9 +1019,12 @@ export function InstrumentEconomicsWorkspace({ embedded = false, onOpenItemAreas
   useEffect(() => { if (!notice) return; const timer = window.setTimeout(() => setNotice(''), 5000); return () => window.clearTimeout(timer); }, [notice]);
   const retryKey = useRef<{ signature: string; key: string } | null>(null);
   const pendingCommand = useRef<{ action: EconomicAction; payload: Record<string, unknown>; key: string; form: HTMLFormElement | null } | null>(null);
-  const [unresolved, setUnresolved] = useState(false); const [busy, setBusy] = useState(false); const busyRef = useRef(false);
-  const unresolvedRef = useRef(unresolved);
-  unresolvedRef.current = unresolved;
+  const [unresolved, setUnresolvedState] = useState(false); const [busy, setBusy] = useState(false); const busyRef = useRef(false);
+  const unresolvedRef = useRef(false);
+  const setUnresolved = useCallback((value: boolean) => {
+    unresolvedRef.current = value;
+    setUnresolvedState(value);
+  }, []);
   const [savedCommandActor, setSavedCommandActor] = useState<string | null>(null);
   const recoveryReference = useRef<EconomicRecoveryReference | null>(null);
   const [hasSavedPayload, setHasSavedPayload] = useState(false);
@@ -1128,7 +1122,7 @@ export function InstrumentEconomicsWorkspace({ embedded = false, onOpenItemAreas
       if (reloadSummaryAfter !== null && !signal?.aborted && reloadSummaryAfter === readSequence.current) void loadRef.current(signal, 'summary', false);
     });
     return promise;
-  }, []);
+  }, [setUnresolved]);
   useEffect(() => { loadRef.current = load; }, [load]);
   const onCoveragePending = useCallback((pending: boolean, hasPendingSince: boolean) => {
     setFiguresUpdating(pending);
@@ -1322,8 +1316,8 @@ export function InstrumentEconomicsWorkspace({ embedded = false, onOpenItemAreas
   const withoutReagents = data?.targets.filter(row => !hasReagents(row, data)).length ?? 0;
   const todoCount = typeof data?.todoCount === 'number' ? data.todoCount : 0;
   const portfolio = (data?.targets ?? []).filter(row => !row.pooledIn && row.approval !== 'proposed');
-  const recovered = portfolio.reduce((sum, row) => sum + BigInt(recoveredInvestmentPaise(row) ?? '0'), BigInt(0)).toString();
-  const invested = portfolio.reduce((sum, row) => sum + BigInt(row.netInvestmentPaise ?? row.capitalPaise), BigInt(0)).toString();
+  const recovered = portfolio.reduce((sum, row) => sum + economicInteger(recoveredInvestmentPaise(row) ?? '0'), economicInteger(0)).toString();
+  const invested = portfolio.reduce((sum, row) => sum + economicInteger(row.netInvestmentPaise ?? row.capitalPaise), economicInteger(0)).toString();
   return <OpenItemAreasContext.Provider value={onOpenItemAreas}><CostReviewContext.Provider value={{ ...costReview, activate: activateCostReview }}><main ref={measurementElement} data-economics-workspace="" className={`${embedded ? 'h-full min-h-0' : 'h-dvh'} overflow-y-auto overflow-x-hidden bg-sf-page text-[13px] text-sf-strong [&_h2]:text-sm [&_h3]:text-sm [&_.text-sm]:text-[13px] [&_strong]:font-semibold [&_.text-lg]:text-sm [&_.text-base]:text-sm [&_.text-xl]:text-sm [&_section_section]:rounded-none [&_section_section]:border-0 [&_section_section]:bg-transparent [&_section_section]:shadow-none [&_section_section]:p-2 [&_section_section]:mt-2 [&_.font-bold]:font-semibold [&_.font-extrabold]:font-semibold [&_.font-black]:font-semibold`}><div className="mx-auto max-w-7xl space-y-2 p-2 lg:p-3">
     <header className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 border-b border-sf-line-soft">
       {embedded ? null : <Link href="/" aria-label="Back to workspace" className="inline-flex size-11 items-center justify-center text-sf-brand lg:size-8">←</Link>}<h1 className="text-sm font-semibold">Economics</h1>
