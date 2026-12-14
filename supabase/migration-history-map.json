@@ -1998,6 +1998,20 @@
     "remoteVersion": null,
     "remoteSha256": null,
     "status": "not_deployed"
+},
+{
+    "localFile": "20270228090000_stock_daily_history.sql",
+    "localSha256": "845f2ebb898dec0ecdaa1915eaedec52d043d86abdecc432c5e7c5ed31940a81",
+    "remoteVersion": null,
+    "remoteSha256": null,
+    "status": "not_deployed"
+},
+{
+    "localFile": "20270301090000_economic_results_compaction.sql",
+    "localSha256": "6d0153e41c0fbaaed715e5591efea41476c13f40669693d5b0c87e6c3bde5438",
+    "remoteVersion": null,
+    "remoteSha256": null,
+    "status": "not_deployed"
 }
                    ],
     "liveCheck":  {
