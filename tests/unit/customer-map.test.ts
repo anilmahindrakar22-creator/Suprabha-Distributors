@@ -212,3 +212,23 @@ describe('customer map helpers', () => {
   });
   it.each([{ south: NaN, west: 75, north: 18, east: 77 }, { south: 16, west: 75, north: 16, east: 77 }, { south: 16, west: 78, north: 18, east: 77 }, { south: -91, west: 75, north: -89, east: 77 }, { south: 14, west: 75, north: 18.01, east: 77 }, { south: 16, west: 74, north: 18, east: 78.01 }])('rejects invalid or oversized bounds %#', bounds => { expect(() => formatBoundingBox(bounds)).toThrow(); });
 });
+
+describe('optional map tiers', () => {
+  const list = { page: 1, pageSize: 20, total: 1, rows: [{ customerId: pin.customerId, name: pin.name, city: null, tone: 'red' }] };
+  it.each(['diamond', 'platinum', 'gold', 'silver', 'untiered', null])('preserves %s on every read', tier => {
+    expect(parseMapPins({ ...pins, tierMonth: '2026-10-01', pins: [{ ...pin, tier }] })).toMatchObject({ tierMonth: '2026-10-01', pins: [{ tier }] });
+    for (const parse of [parseNotOnMap, parsePinLabs]) expect(parse({ ...list, tierMonth: null, rows: [{ ...list.rows[0], tier }] })).toMatchObject({ tierMonth: null, rows: [{ tier }] });
+    expect(parseCustomerSheet({ ...empty, tier })).toMatchObject({ tier });
+  });
+  it('accepts missing tiers and rejects unknown values', () => {
+    expect(parseMapPins(pins).pins[0]).not.toHaveProperty('tier');
+    expect(parseCustomerSheet(empty)).not.toHaveProperty('tier');
+    for (const tier of ['Gold', 'A', '', 1, {}, []]) {
+      expect(() => parseMapPins({ ...pins, pins: [{ ...pin, tier }] })).toThrow();
+      for (const parse of [parseNotOnMap, parsePinLabs]) expect(() => parse({ ...list, rows: [{ ...list.rows[0], tier }] })).toThrow();
+      expect(() => parseCustomerSheet({ ...empty, tier })).toThrow();
+    }
+    expect(() => parseMapPins({ ...pins, tierMonth: '2026-02-30' })).toThrow();
+    expect(() => parseNotOnMap({ ...list, tierMonth: 'bad' })).toThrow();
+  });
+});

@@ -19,7 +19,7 @@ const problem = { sourceId: 'import-42', productId: '', date: '2026-10-10', netS
 for (const [device, viewport] of [['phone', { width: 390, height: 844 }], ['desktop', { width: 1440, height: 1000 }]] as const) {
   test.describe(device, () => {
     test.use({ viewport });
-    test('rapid Add reagents taps share the delayed detail read and show loading', async ({ page }) => {
+    test('rapid instrument taps share the delayed detail read and show loading', async ({ page }) => {
       let detailRequests = 0;
       await page.route('**/api/instrument-economics', async route => {
         const view = route.request().headers()['x-stockflow-economics-view'];
@@ -30,19 +30,20 @@ for (const [device, viewport] of [['phone', { width: 390, height: 844 }], ['desk
         await route.fulfill({ json: { ...summary, readView: 'detail', targets: [], targetExtras: summary.targets.map(({ id }) => ({ id, itemBreakdown: [] })) } });
       });
       await page.goto('/?view=instrument-economics');
-      const add = page.getByRole('button', { name: /^(Add|Hide) reagents/ });
+      const add = page.locator('[data-instrument-row]').getByRole('button').first();
       await add.evaluate(button => { for (let i = 0; i < 3; i++) (button as HTMLButtonElement).click(); });
       await expect(add).toBeDisabled();
       await expect(add).toHaveAttribute('aria-busy', 'true');
       await expect(add).toContainText('Loading…');
       await expect.poll(() => detailRequests).toBe(1);
+      await page.getByRole('region', { name: 'Selected target details' }).getByRole('button', { name: 'Add reagents', exact: true }).click();
       await page.getByText('Add a Tally item group', { exact: true }).click();
       await expect(page.getByRole('form', { name: 'Add group for an instrument' })).toBeVisible();
       await expect(add).toBeEnabled();
       await expect(add).toHaveAttribute('aria-busy', 'false');
       expect(detailRequests).toBe(1);
     });
-    test('Add reagents shows its open state and closes only on Hide reagents', async ({ page }) => {
+    test('instrument details retain their open state until Close details', async ({ page }) => {
       let detailRequests = 0;
       await page.route('**/api/instrument-economics', async route => {
         const view = route.request().headers()['x-stockflow-economics-view'];
@@ -52,19 +53,20 @@ for (const [device, viewport] of [['phone', { width: 390, height: 844 }], ['desk
         await route.fulfill({ json: { ...summary, readView: 'detail', targets: [], targetExtras: summary.targets.map(({ id }) => ({ id, itemBreakdown: [] })) } });
       });
       await page.goto('/?view=instrument-economics');
-      const add = page.getByRole('button', { name: /^Add reagents/ });
+      const add = page.locator('[data-instrument-row]').getByRole('button').first();
       await add.click();
+      await page.getByRole('region', { name: 'Selected target details' }).getByRole('button', { name: 'Add reagents', exact: true }).click();
       await page.getByText('Add a Tally item group', { exact: true }).click();
       await expect(page.getByRole('form', { name: 'Add group for an instrument' })).toBeVisible();
       const hide = page.getByRole('button', { name: 'Close details', exact: true });
       await expect(add).toHaveAttribute('aria-expanded', 'true');
       await hide.click();
       await expect(page.getByRole('form', { name: 'Add group for an instrument' })).toBeHidden();
-      const closed = page.getByRole('button', { name: /^Add reagents/ });
+      const closed = page.locator('[data-instrument-row]').getByRole('button').first();
       await expect(closed).toHaveAttribute('aria-expanded', 'false');
       expect(detailRequests).toBe(1);
     });
-    test('failed Add reagents read has an inline alert and Retry opens the form', async ({ page }) => {
+    test('failed instrument detail read has an inline alert and Retry opens the form', async ({ page }) => {
       let detailRequests = 0;
       await page.route('**/api/instrument-economics', async route => {
         const view = route.request().headers()['x-stockflow-economics-view'];
@@ -79,11 +81,12 @@ for (const [device, viewport] of [['phone', { width: 390, height: 844 }], ['desk
       });
       await page.goto('/?view=instrument-economics');
       const card = page.getByRole('region', { name: 'Economic targets', exact: true });
-      await card.getByRole('button', { name: /^Add reagents/ }).click();
+      await card.locator('[data-instrument-row]').first().getByRole('button').first().click();
       await expect(card.getByRole('alert')).toContainText("Couldn't load the instrument details.");
       const retry = card.getByRole('button', { name: 'Retry loading instrument details', exact: true });
       await expect(retry).toHaveText('Retry');
       await retry.click();
+      await page.getByRole('region', { name: 'Selected target details' }).getByRole('button', { name: 'Add reagents', exact: true }).click();
       await page.getByText('Add a Tally item group', { exact: true }).click();
       await expect(card.getByRole('form', { name: 'Add group for an instrument' })).toBeVisible();
       await expect(card.getByRole('alert')).toHaveCount(0);
@@ -123,12 +126,12 @@ for (const [device, viewport] of [['phone', { width: 390, height: 844 }], ['desk
       await expect(page.getByText('Sales invoice IMPORT-42', { exact: false })).toBeVisible();
       expect(exceptionLimits.sort((a, b) => a - b)).toEqual([1, 200]);
       await page.getByRole('button', { name: 'Back to instruments', exact: true }).click();
-      await page.locator('[data-instrument-row]').getByRole('button', { name: 'More', exact: true }).click();
+      await openDetailAction(page, page.locator('[data-instrument-row]'), 'More');
       await expect(page.getByLabel('Action', { exact: true })).toBeVisible();
       await page.getByRole('button', { name: /^Instruments / }).click();
-      await page.locator('[data-instrument-row]').getByRole('button', { name: 'More', exact: true }).click();
+      await openDetailAction(page, page.locator('[data-instrument-row]'), 'More');
       await expect(page.getByLabel('Action', { exact: true })).toBeVisible();
-      await page.getByRole('region', { name: 'Selected target details' }).locator(':scope > details > summary').filter({ hasText: /^Evidence and history$/ }).click();
+      await page.getByRole('region', { name: 'Sales coverage', exact: true }).locator(':scope > details > summary').click();
       expect(offsets).toEqual([]);
       const evidence = page.locator('details').filter({ has: page.locator(':scope > summary').filter({ hasText: 'Current source line evidence' }) });
       await evidence.locator('summary').click();
@@ -143,4 +146,13 @@ for (const [device, viewport] of [['phone', { width: 390, height: 844 }], ['desk
       expect(views).not.toContain('full');
     });
   });
+}
+
+async function openDetailAction(page: import('@playwright/test').Page, row: import('@playwright/test').Locator, name: string | RegExp) {
+  const toggle = row.getByRole('button').first();
+  if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+  const panel = page.getByRole('region', { name: 'Selected target details', exact: true });
+  await expect(panel).toBeVisible();
+  await expect(row.getByRole('button', { name: /^(More|Add reagents|Reagents \d+)$/ })).toHaveCount(0);
+  await panel.getByRole('button', { name, exact: true }).click();
 }

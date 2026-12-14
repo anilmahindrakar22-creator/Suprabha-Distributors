@@ -269,3 +269,12 @@ describe('Power Map account types', () => {
     expect(walletRoleLabels.coach).toBe('Coach');
   });
 });
+
+describe('tier payload validation', () => {
+  it.each(['diamond', 'platinum', 'gold', 'silver', 'untiered'])('accepts %s', tier => {
+    expect(validateGetAccountsPayload({ search: '', scope: 'all', page: 1, tier })).toMatchObject({ tier });
+  });
+  it.each(['', 'Gold', 'A', 'unknown', null, 1, {}, []])('rejects %j', tier => {
+    expect(validateGetAccountsPayload({ search: '', scope: 'all', page: 1, tier })).toBeNull();
+  });
+});

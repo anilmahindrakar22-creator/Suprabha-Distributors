@@ -52,3 +52,63 @@ test('lab total has no horizontal overflow', async ({ page }) => {
   const { scrollWidth, clientWidth } = await total.evaluate(element => ({ scrollWidth: element.scrollWidth, clientWidth: element.clientWidth }));
   expect(scrollWidth).toBeLessThanOrEqual(clientWidth + 1);
 });
+
+for (const width of [360, 412, 1280]) {
+  test(`calm recovery list preserves balances, trend and actions at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const surplus = { ...targets[0], name: 'Coag analyser · Test Lab A', capitalPaise: '100000', netInvestmentPaise: '100000', recoveryPaise: '150000', outstandingPaise: '0', monthlyGp: [{ month: '2026-08', gpPaise: '1000', complete: true }, { month: '2026-09', gpPaise: '2000', complete: false }], provisionalPaybackMonths: 3 };
+    const owing = { ...targets[1], name: 'Haematology analyser · Test Lab A', capitalPaise: '200000', netInvestmentPaise: '200000', recoveryPaise: '50000', outstandingPaise: '150000', missingCostLines: 0, health: 'healthy', forecastMonths: 2.1 };
+    const proposal = { ...owing, id: 'pending', name: 'Pending analyser', approval: 'proposed', health: 'proposed', outstandingPaise: '1', forecastMonths: null };
+    const data = { ...summary, targets: [surplus, owing, proposal] };
+    await page.route('**/api/instrument-economics', route => route.fulfill({ json: route.request().headers()['x-stockflow-economics-view'] === 'detail_slim' ? { ...data, readView: 'detail', targets: [], targetExtras: data.targets.map(({ id }) => ({ id, itemBreakdown: [] })) } : data }));
+    await page.goto('/?view=instrument-economics');
+    // Use its aria-label directly: dl has no implicit ARIA role across browsers.
+    const tiles = page.locator('dl[aria-label="Portfolio totals"]');
+    for (const [label, value] of [['Invested', '₹3,000*'], ['Recovered', '₹2,000*'], ['Still to recover', '₹1,000*'], ['Surplus', '₹0']]) {
+      await expect(tiles.locator('div').filter({ has: page.locator('dt', { hasText: new RegExp(`^${label}$`) }) }).locator('dd')).toHaveText(value);
+    }
+    const rows = page.locator('[data-instrument-row]');
+    await expect(rows).toHaveCount(3);
+    await expect(rows.nth(0)).toHaveAttribute('data-instrument-row', 'pending');
+    await expect(rows.nth(1)).toHaveAttribute('data-instrument-row', owing.id);
+    await expect(rows.nth(2)).toHaveAttribute('data-instrument-row', surplus.id);
+    const surplusRow = rows.nth(2);
+    await expect(surplusRow).toContainText('Paid back*');
+    await expect(surplusRow).toContainText('Surplus ₹500*');
+    await expect(surplusRow.getByRole('button').first()).toHaveText('Test Lab ACoag analyser');
+    await expect(surplusRow.getByRole('figure')).toHaveAttribute('aria-label', '2026-08: ₹10; 2026-09: ₹20 (incomplete)');
+    await expect(surplusRow.getByRole('figure').locator('span').last()).toHaveClass(/bg-sf-success.*opacity-50/);
+    await expect(rows.nth(1)).toContainText('Jan 2027');
+    await expect(rows.nth(1)).toContainText('3 months');
+    await expect(rows.nth(0).getByRole('button', { name: 'Approve', exact: true })).toBeEnabled();
+    await expect(surplusRow.getByRole('progressbar')).toHaveAttribute('value', '100');
+    await surplusRow.getByRole('button').first().click();
+    const panel = page.getByRole('region', { name: 'Selected target details', exact: true });
+    await expect(panel).toContainText('1 sale needs a purchase cost');
+    await expect(panel.getByRole('button', { name: 'Add reagents', exact: true })).toBeVisible();
+    await panel.getByRole('button', { name: 'More', exact: true }).click();
+    await expect(panel.getByRole('region', { name: 'Instrument commands', exact: true })).toBeVisible();
+    for (const button of await panel.locator(':scope > div').first().getByRole('button').all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    expect(await page.locator('[data-economics-workspace]').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.getByText(/^Lab totals ·/).click();
+    const lab = page.getByRole('article', { name: 'Lab total' });
+    await expect(lab.getByText('Still to recover', { exact: true }).locator('..')).toContainText('₹1,000.00');
+    await expect(lab).not.toContainText('Surplus');
+  });
+}
+
+ test('one lab surplus cannot reduce another lab debt', async ({ page }) => {
+  const surplus = { ...targets[0], capitalPaise: '100000', netInvestmentPaise: '100000', recoveryPaise: '150000', outstandingPaise: '0' };
+  const owing = { ...targets[3], capitalPaise: '200000', netInvestmentPaise: '200000', recoveryPaise: '50000', outstandingPaise: '150000' };
+  const data = { ...summary, targets: [surplus, owing] };
+  await page.route('**/api/instrument-economics', route => route.fulfill({ json: route.request().headers()['x-stockflow-economics-view'] === 'detail_slim' ? { ...data, readView: 'detail', targets: [], targetExtras: data.targets.map(({ id }) => ({ id, itemBreakdown: [] })) } : data }));
+  await page.goto('/?view=instrument-economics');
+  const tiles = page.locator('dl[aria-label="Portfolio totals"]');
+  for (const [label, value] of [['Invested', '₹3,000*'], ['Recovered', '₹1,500*'], ['Still to recover', '₹1,500*'], ['Surplus', '₹500 · to confirm*']]) {
+    await expect(tiles.locator('div').filter({ has: page.locator('dt', { hasText: new RegExp(`^${label}$`) }) }).locator('dd')).toHaveText(value);
+  }
+  const owingRow = page.locator('[data-instrument-row="lab-b-single"]');
+  await expect(owingRow).toContainText('₹1,500*');
+  await expect(owingRow).not.toContainText('Covered by lab surplus');
+});

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { fetchSalesCoverage, formatPaise, type SalesCoverage } from '@/lib/sales-coverage';
 import { hasAnyStockFlowRole } from '@/lib/user-types';
 
@@ -19,11 +19,13 @@ function windowLabel(window: SalesCoverage['window']) {
 }
 
 type CoverageStatusProps = { refreshVersion?: number; onPendingChange?: (pending: boolean, hasPendingSince: boolean) => void };
-export function SalesCoverageCard({ roles, compact = false, ...status }: { roles: unknown; compact?: boolean } & CoverageStatusProps) {
+type CompactDisclosureProps = { extra?: ReactNode; onOpen?: () => void };
+export function SalesCoverageCard({ roles, compact = false, ...status }: { roles: unknown; compact?: boolean } & CoverageStatusProps & CompactDisclosureProps) {
   return hasAnyStockFlowRole(roles, ['administrator', 'management', 'accounts']) ? <LoadedSalesCoverageCard compact={compact} {...status} /> : null;
 }
 
-function LoadedSalesCoverageCard({ compact, refreshVersion, onPendingChange }: { compact: boolean } & CoverageStatusProps) {
+function LoadedSalesCoverageCard({ compact, refreshVersion, onPendingChange, extra, onOpen }: { compact: boolean } & CoverageStatusProps & CompactDisclosureProps) {
+  const [opened, setOpened] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const pendingStatus = useRef(false);
   const [state, setState] = useState<{ loading: boolean; coverage: SalesCoverage | null; error: boolean }>({ loading: true, coverage: null, error: false });
@@ -58,10 +60,15 @@ function LoadedSalesCoverageCard({ compact, refreshVersion, onPendingChange }: {
     const warning = state.error || (coverage && (!coverage.complete || coverage.rebuild.state === 'paused' || coverage.months.some(row => row.state !== 'matches')));
     const label = state.loading ? 'Loading sales coverage…' : !coverage ? 'Sales coverage unavailable' : coverage.rebuild.state === 'paused' ? 'Paused economics' : !coverage.complete ? 'Incomplete sales coverage' : coverage.months.some(row => row.state !== 'matches') ? 'Mismatch with Tally' : `Sales match Tally ${windowLabel(coverage.window)}`;
     return <section aria-label="Sales coverage" className={`relative min-w-0 text-xs ${warning ? 'text-sf-warning max-lg:rounded-lg max-lg:border max-lg:border-sf-warning-line max-lg:bg-sf-warning-soft max-lg:px-2 max-lg:py-1 max-sm:w-full' : 'text-sf-muted'}`}>
-      <details><summary title={label} className="min-h-11 cursor-pointer py-3 lg:min-h-8 lg:py-2">{label}</summary>
+      <details onToggle={event => {
+        const open = event.currentTarget.open;
+        setOpened(open);
+        if (open) onOpen?.();
+      }}><summary title={label} className="min-h-11 cursor-pointer py-3 lg:min-h-8 lg:py-2">{label}</summary>
       <div className="fixed inset-x-3 top-24 z-20 max-h-[70dvh] overflow-y-auto border border-sf-line bg-white p-3 shadow-sm [overflow-wrap:anywhere] lg:absolute lg:inset-x-auto lg:right-0 lg:top-full lg:w-[330px]">
         <button type="button" aria-label="Refresh sales coverage" disabled={state.loading} onClick={refresh} className="min-h-11 border border-sf-line px-3 lg:min-h-8">{state.error ? 'Retry' : 'Refresh'}</button>
         {coverage ? <SalesCoverageContents coverage={coverage} showPause={false} /> : <output>{label}</output>}
+        {opened ? extra : null}
       </div>
     </details>
       {coverage && !coverage.complete ? <p>{windowLabel(coverage.window)} · incomplete · {coverage.blockingCount} blocking {coverage.blockingCount === 1 ? 'item' : 'items'}</p> : null}

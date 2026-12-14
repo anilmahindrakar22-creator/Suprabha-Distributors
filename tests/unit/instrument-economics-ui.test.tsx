@@ -37,7 +37,8 @@ vi.mock('react', async importOriginal => {
 vi.mock('next/link', () => ({ default: 'a' }));
 import { renderToStaticMarkup } from 'react-dom/server';
 import { isValidElement, type ReactElement, type ReactNode } from 'react';
-import { AccountsDocumentReview, CumulativeFinancialBreakdown, importProblemText, ImportProblemItem } from '@/components/instrument-economics-workspace';
+import { SalesCoverageCard } from '@/components/sales-coverage-card';
+import { CompanyEvidence, EvidenceHistory, MonthlyGpTrend, AccountsDocumentReview, CumulativeFinancialBreakdown, importProblemText, ImportProblemItem } from '@/components/instrument-economics-workspace';
 import { SetupAddGroup, EconomicActionOptions, ProposedTargetReview, EconomicApprovalPreview, EconomicHealthBadge, EconomicTargetAdvancedDetails, EconomicTargetCard, InstrumentEconomicsWorkspace, economicCommandNotice, friendlyEconomicError, ItemGpBreakdown, reagentLifetime, reportingPeriodLabel, CommandForm } from '@/components/instrument-economics-workspace';
 import { capitalBeyondManagementReview, capitalPreviewPaise, CostReviewContext, PurchaseCostVerificationFields } from '@/components/instrument-economics-evidence-forms';
 import type { EconomicTarget, EconomicsWorkspaceData } from '@/lib/instrument-economics-types';
@@ -140,11 +141,14 @@ async function detailScenario(background: boolean, rowTarget: EconomicTarget = t
   const button = () => findElement(placement.render(), element => element.type === 'button' && 'aria-busy' in element.props)!;
   return {
     tap: () => button().props.onClick() as Promise<void>, button,
+    coverage: () => findElement(workspace.render(), element => element.type === SalesCoverageCard)!,
     salesTap: () => findElement(placement.render(), element => element.type === 'button' && 'aria-expanded' in element.props)!.props.onClick() as Promise<void>,
     detailRequests: () => fetchMock.mock.calls.filter(([, options]) => (options.headers as Record<string, string>)['x-stockflow-economics-view'] === 'detail_slim'),
     finish: (success: boolean) => resolveRead(Response.json(success ? { ...summary, readView: 'detail', targets: [], targetExtras: summary.targets.map(({ id }) => ({ id, itemBreakdown: [] })) } : { error: 'Detail unavailable' }, { status: success ? 200 : 502 })),
     form: () => {
       placementElement = findElement(workspace.render(), element => typeof element.type === 'function' && element.type.name === 'InstrumentRow')!;
+      const reagents = findElement(placement.render(), element => element.type === 'details' && element.props.children?.[0]?.props?.children === 'Reagents');
+      if (reagents) reagents.props.onToggle({ currentTarget: { open: true } });
       return findElement(placement.render(), element => typeof element.type === 'function' && element.type.name === 'RowReagents');
     },
     failure: () => {
@@ -158,14 +162,45 @@ async function detailScenario(background: boolean, rowTarget: EconomicTarget = t
 }
 
 describe('instrument economics presentation', () => {
+  it('shows company evidence only while sales coverage is open and requests detail once per open', async () => {
+    const scenario = await detailScenario(false);
+    try {
+      const coverage = scenario.coverage();
+      expect(coverage.props.extra.type).toBe(CompanyEvidence);
+      const onOpen = vi.fn<() => void>(() => { coverage.props.onOpen(); });
+      const loaded = SalesCoverageCard({ ...coverage.props, roles: ['management'], onOpen })!;
+      const card = hookComponent(() => (loaded.type as (props: Record<string, unknown>) => ReactNode)(loaded.props));
+      const evidence = () => findElement(card.render(), element => element.type === CompanyEvidence);
+      const toggle = (open: boolean) => findElement(card.render(), element => element.type === 'details')!.props.onToggle({ currentTarget: { open } });
+      expect(evidence()).toBeNull();
+      expect(onOpen).not.toHaveBeenCalled();
+      toggle(true);
+      expect(evidence()?.props.data).toBe(coverage.props.extra.props.data);
+      expect(onOpen).toHaveBeenCalledTimes(1);
+      expect(scenario.detailRequests()).toHaveLength(1);
+      void card.render();
+      expect(onOpen).toHaveBeenCalledTimes(1);
+      toggle(false);
+      expect(evidence()).toBeNull();
+      expect(onOpen).toHaveBeenCalledTimes(1);
+      toggle(true);
+      expect(evidence()).not.toBeNull();
+      expect(onOpen).toHaveBeenCalledTimes(2);
+      // Reopening shares the workspace's pending detail read.
+      expect(scenario.detailRequests()).toHaveLength(1);
+      toggle(false);
+      expect(evidence()).toBeNull();
+      scenario.finish(true);
+    } finally { scenario.cleanup(); }
+  });
   it('marks surplus with missing purchase costs as unconfirmed only above capital', async () => {
     for (const recoveryPaise of ['1350500', target.capitalPaise, '1200500']) {
       const scenario = await detailScenario(false, { ...target, recoveryPaise, outstandingPaise: '0', missingCostLines: 2 });
       try {
         const html = renderToStaticMarkup(scenario.row());
         if (recoveryPaise === '1350500') {
-          expect(html).toContain('Paid back · ₹1,000.00 surplus (unconfirmed)');
-          expect(html).toContain('Some sales have no purchase cost');
+          expect(html).toContain('Surplus ₹1,000*');
+          expect(html).toContain('Paid back*');
         } else {
           expect(html).not.toContain('surplus');
           expect(html).not.toContain('(unconfirmed)');
@@ -222,7 +257,7 @@ describe('instrument economics presentation', () => {
       expect(namedItem).toHaveBeenLastCalledWith('customerSourceId');
     } finally { vi.unstubAllGlobals(); }
   });
-  it.each([false, true])('three Add reagents taps share one pending detail read (background=%s)', async background => {
+  it.each([false, true])('three instrument detail taps share one pending detail read (background=%s)', async background => {
     const scenario = await detailScenario(background);
     try {
       const taps = [scenario.tap(), scenario.tap(), scenario.tap(), scenario.salesTap()];
@@ -242,7 +277,7 @@ describe('instrument economics presentation', () => {
       expect(scenario.detailRequests()).toHaveLength(1);
     } finally { scenario.cleanup(); }
   });
-  it('shows a failed detail read beside Add reagents and Retry opens the form', async () => {
+  it('shows a failed instrument detail read and Retry retains access to reagents', async () => {
     const scenario = await detailScenario(false);
     try {
       const tap = scenario.tap();
@@ -670,4 +705,62 @@ describe('instrument economics presentation', () => {
     expect(stalled).not.toContain('Infinity');
     expect(renderToStaticMarkup(<EconomicTargetAdvancedDetails target={{ ...target, forecastReview, pooledIn: 'group-1' } as EconomicTarget} />)).not.toContain('Actual recovery forecast needs review');
   });
+});
+
+it('renders exact monthly GP values and incomplete trend bars accessibly', () => {
+  const html = renderToStaticMarkup(<MonthlyGpTrend target={{ ...target, monthlyGp: [
+    { month: '2026-08', gpPaise: '9007199254740993', complete: true },
+    { month: '2026-09', gpPaise: '-100', complete: false },
+  ] }} />);
+  expect(html).toContain('2026-08: ₹9,00,71,99,25,47,409.93; 2026-09: −₹1 (incomplete)');
+  expect(html).toContain('bg-sf-danger opacity-50');
+  expect(renderToStaticMarkup(<MonthlyGpTrend target={target} />)).toContain('No data yet');
+});
+
+ it('keeps company reconciliation out of instrument history and hides empty histories', () => {
+  const data = { targets: [target], sourceLineCount: 42, unattributedPaise: '100', sourceImportedAt: null,
+    ledger: [{ id: 'event', target_id: target.id, kind: 'capital', amount_paise: '100', effective_date: '2026-01-01', reason: 'Purchase' }],
+    reportingSummary: { netSalesPaise: '100', attributedSalesPaise: '0', unattributedSalesPaise: '100', excludedSalesPaise: '0', verifiedCostPaise: '0', knownGpPaise: '0', missingCostSalesPaise: '0', missingCostLines: 0 },
+  } as unknown as EconomicsWorkspaceData;
+  const history = renderToStaticMarkup(<EvidenceHistory data={data} />);
+  expect(history).toContain('History');
+  expect(history).toContain('Money history (1)');
+  expect(history).toContain('Purchase');
+  for (const text of ['Tally lines imported', 'Monthly sales reconciliation', 'latest 500', 'Readable source', 'Usage observations (0)', 'Instrument selling invoices (0)']) expect(history).not.toContain(text);
+  expect(renderToStaticMarkup(<EvidenceHistory data={{ ...data, ledger: [] }} />)).toBe('');
+  const company = renderToStaticMarkup(<CompanyEvidence data={data} />);
+  expect(company).toContain('Tally lines imported');
+  expect(company).toContain('42');
+  expect(company).toContain('Sales not linked to an instrument');
+  expect(company).toContain('Last Tally import');
+  expect(company).toContain('Monthly sales reconciliation');
+  expect(company).not.toContain('Instruments tracked');
+  expect(company).not.toContain('Money history');
+ });
+
+it('lets users expand long group membership histories', () => {
+  const data = { targets: [target], groupMemberships: Array.from({ length: 11 }, (_, index) => ({
+    id: 'membership-' + index, groupId: target.id, placementId: 'placement-' + index, effectiveFrom: '2026-01-01', effectiveTo: null,
+  })) } as unknown as EconomicsWorkspaceData;
+  const history = hookComponent(() => EvidenceHistory({ data }));
+  expect(renderToStaticMarkup(history.render())).not.toContain('includes placement-10');
+  findElement(history.render(), element => element.type === 'button')!.props.onClick();
+  expect(renderToStaticMarkup(history.render())).toContain('includes placement-10');
+});
+
+it.each([true, false])('renders profit, middle loss and latest fall with matching colours (complete=%s)', complete => {
+  const html = renderToStaticMarkup(<MonthlyGpTrend target={{ ...target, monthlyGp: [
+    { month: '2026-06', gpPaise: '10000', complete },
+    { month: '2026-07', gpPaise: '-5000', complete },
+    { month: '2026-08', gpPaise: '8000', complete },
+    { month: '2026-09', gpPaise: '4000', complete },
+  ] }} />);
+  const bars = html.match(/<span[^>]*>/g) ?? [];
+  expect(bars).toHaveLength(4);
+  ['bg-sf-success', 'bg-sf-danger', 'bg-sf-success', 'bg-sf-warning'].forEach((colour, index) => {
+    expect(bars[index]).toContain(colour);
+    expect(bars[index].includes('opacity-50')).toBe(!complete);
+  });
+  expect(bars[1]).toContain('title="2026-07: −₹50"');
+  expect(html).toContain('2026-07: −₹50');
 });

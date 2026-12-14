@@ -138,7 +138,7 @@ begin
  for old_target in select value from jsonb_array_elements(old_read->'targets') loop
   select value into strict summary_target from jsonb_array_elements(summary_read->'targets') where value->>'id'=old_target->>'id';
   select value into strict extra from jsonb_array_elements(new_read->'targetExtras') where value->>'id'=old_target->>'id';
-  perform pg_temp.detail_slim_assert(old_target=summary_target||jsonb_build_object('itemBreakdown',extra->'itemBreakdown'),label||': exact reconstructed target '||(old_target->>'id'));
+  perform pg_temp.detail_slim_assert(old_target=(summary_target-'monthlyGp'-'provisionalPaybackMonths')||jsonb_build_object('itemBreakdown',extra->'itemBreakdown'),label||': exact reconstructed target '||(old_target->>'id'));
   perform pg_temp.detail_slim_assert(extra-'id'-'itemBreakdown'='{}'::jsonb,label||': extras contain only id and itemBreakdown');
  end loop;
 end $$;

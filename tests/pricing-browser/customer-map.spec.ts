@@ -19,14 +19,14 @@ const transparentPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ
 const tones = ['red', 'amber', 'green', 'grey'] as const;
 const meanings = ['Overdue action or stuck order', 'Needs a plan, diagnosis or decider', 'Share on target', 'No data yet'];
 const ids = tones.map((_, i) => `66111111-1111-4111-8111-11111111111${i + 1}`);
-const mapPins = tones.map((tone, index) => ({ customerId: ids[index], name: index === 0 ? name : `${tone} Lab`, lat: 17.3 + index * 0.12, lng: 76.8 + index * 0.12, tone, focus: index === 0, openOrders: index === 0 ? 2 : 0 }));
+const mapPins = tones.map((tone, index) => ({ customerId: ids[index], name: index === 0 ? name : `${tone} Lab`, lat: 17.3 + index * 0.12, lng: 76.8 + index * 0.12, tone, tier: index === 0 ? 'gold' : 'untiered', focus: index === 0, openOrders: index === 0 ? 2 : 0 }));
 const approxGroups = [
   { pinCode: '585102', lat: 17.1, lng: 76.6, count: 77, tone: 'red', openOrders: 3 },
   { pinCode: '585103', lat: 17.6, lng: 76.6, count: 10, tone: 'green', openOrders: 0 },
   { pinCode: '585104', lat: 17.9, lng: 76.6, count: 9, tone: 'grey', openOrders: 0 },
 ];
 const groupLabel = `PIN 585102, approx, 77 labs, ${meanings[0]}`;
-const base = { customerId, name, labAccess: true, town: 'Bidar', owner: { email: 'manager@example.test' }, class: 'A', decisionMaker: { label: 'No decider known', canAddContact: true }, actions: { pin: 'place', orderCustomerId: customerId, call: 'tel:+919876543210' } };
+const base = { customerId, name, labAccess: true, town: 'Bidar', owner: { email: 'manager@example.test' }, tier: 'gold', decisionMaker: { label: 'No decider known', canAddContact: true }, actions: { pin: 'place', orderCustomerId: customerId, call: 'tel:+919876543210' } };
 function fullSheet(sales = false) {
   return { ...base, ...(sales ? {} : { sharePermille: 200, certified: true, wallet: { confidence: 'medium', asOf: '2026-10-12' } }),
     tiles: { ...(sales ? { openOrders: 2, nextActionDue: '2026-11-01', overdue: 1 } : { walletPaise: 10000000, salesPaise: 2000000, gapPaise: 6000000 }), lastVisit: { visitedOn: '2026-10-29', outcome: 'met' } },
@@ -39,7 +39,7 @@ function fullSheet(sales = false) {
     recentOrders: [{ orderId: '88111111-1111-4111-8111-111111111113', number: 'SF-099', stage: 'delivered', date: '2026-10-28T00:00:00Z', ...(sales ? {} : { valuePaise: 150000 }) }], contacts: { total: 3, champions: 1 },
   };
 }
-async function fixture(page: Page, options: { labAccess?: boolean; frame?: boolean; sales?: boolean; empty?: boolean; located?: boolean; approximate?: boolean; uncertified?: boolean; townOnly?: boolean; groupsOnly?: typeof approxGroups; dueOn?: string; contacts?: { total: number; champions: number }; labSize?: { testsPerDay: number; specialTestsPerMonth?: number; basis: 'lab_said' | 'observed'; reportedBy: string; reportedOn: string; statedMonthlySpendPaise?: number; spendReportedOn?: string } } = {}) {
+async function fixture(page: Page, options: { tier?: 'gold' | 'untiered' | null; labAccess?: boolean; frame?: boolean; sales?: boolean; empty?: boolean; located?: boolean; approximate?: boolean; uncertified?: boolean; townOnly?: boolean; groupsOnly?: typeof approxGroups; dueOn?: string; contacts?: { total: number; champions: number }; labSize?: { testsPerDay: number; specialTestsPerMonth?: number; basis: 'lab_said' | 'observed'; reportedBy: string; reportedOn: string; statedMonthlySpendPaise?: number; spendReportedOn?: string } } = {}) {
   const posts: Record<string, unknown>[] = []; const reads: URL[] = [];
   let saved = false; let labSizeSaved = false;
   await page.clock.setFixedTime(new Date('2026-10-30T06:00:00Z'));
@@ -60,10 +60,10 @@ async function fixture(page: Page, options: { labAccess?: boolean; frame?: boole
   await page.route('**/api/customer-map**', route => {
     const url = new URL(route.request().url()); reads.push(url);
     if (url.searchParams.has('customer') && options.labAccess === false) return route.fulfill({ json: { ...base, labAccess: false } });
-    if (url.searchParams.has('customer')) return route.fulfill({ json: { ...(options.empty ? base : fullSheet(options.sales)), ...(labSizeSaved ? { labSize: { testsPerDay: 80, ...(posts.findLast(post => post.action === 'record_lab_size')?.specialTestsPerMonth !== undefined ? { specialTestsPerMonth: posts.findLast(post => post.action === 'record_lab_size')!.specialTestsPerMonth } : {}), basis: 'lab_said', reportedBy: options.sales ? 'sales@example.test' : 'manager@example.test', reportedOn: new Date().toISOString().slice(0, 10), ...(options.sales ? {} : { statedMonthlySpendPaise: 5000000, spendReportedOn: new Date().toISOString().slice(0, 10) }) } } : options.labSize ? { labSize: options.labSize } : {}), ...(options.dueOn ? { tiles: { ...fullSheet(options.sales).tiles, nextActionDue: options.dueOn } } : {}), ...(options.contacts ? { contacts: options.contacts } : {}), ...(options.located || saved ? { location: { precision: 'pin', lat: saved ? Number(posts.at(-1)?.latitude) : 17.3, lng: saved ? Number(posts.at(-1)?.longitude) : 76.8, version: saved ? 3 : 2 } } : options.approximate ? { location: { approximate: { pinCode: '585102' } } } : {}) } });
-    if (url.searchParams.has('pin')) return route.fulfill({ json: { page: Number(url.searchParams.get('page')), pageSize: 20, total: 77, rows: Array.from({ length: Number(url.searchParams.get('page')) === 4 ? 17 : 20 }, (_, i) => ({ customerId: i === 0 ? customerId : `pin-lab-${i}`, name: i === 0 ? url.searchParams.get('q') ? 'PIN search match Lab' : name : `PIN Lab ${i}`, city: 'Kalaburagi', tone: 'red' })) } });
-    if (url.searchParams.has('notOnMap')) return route.fulfill({ json: { page: Number(url.searchParams.get('page')), pageSize: 20, total: 21, rows: [{ customerId, name: url.searchParams.get('q') ? 'Search match Lab' : name, city: 'Bidar' }] } });
-    return route.fulfill({ json: { coverage: { placed: 4, approx: 96, total: 121 }, pins: options.groupsOnly ? [] : mapPins, approxGroups: options.groupsOnly ?? approxGroups, notOnMapCount: 21, freshness: { calculatedAt: '2026-10-30T05:12:00Z', certified: !options.uncertified, ...(options.sales ? {} : { walletAsOf: '2026-10-12' }) } } });
+    if (url.searchParams.has('customer')) return route.fulfill({ json: { ...(options.empty ? base : fullSheet(options.sales)), ...(options.tier === undefined ? {} : { tier: options.tier }), ...(labSizeSaved ? { labSize: { testsPerDay: 80, ...(posts.findLast(post => post.action === 'record_lab_size')?.specialTestsPerMonth !== undefined ? { specialTestsPerMonth: posts.findLast(post => post.action === 'record_lab_size')!.specialTestsPerMonth } : {}), basis: 'lab_said', reportedBy: options.sales ? 'sales@example.test' : 'manager@example.test', reportedOn: new Date().toISOString().slice(0, 10), ...(options.sales ? {} : { statedMonthlySpendPaise: 5000000, spendReportedOn: new Date().toISOString().slice(0, 10) }) } } : options.labSize ? { labSize: options.labSize } : {}), ...(options.dueOn ? { tiles: { ...fullSheet(options.sales).tiles, nextActionDue: options.dueOn } } : {}), ...(options.contacts ? { contacts: options.contacts } : {}), ...(options.located || saved ? { location: { precision: 'pin', lat: saved ? Number(posts.at(-1)?.latitude) : 17.3, lng: saved ? Number(posts.at(-1)?.longitude) : 76.8, version: saved ? 3 : 2 } } : options.approximate ? { location: { approximate: { pinCode: '585102' } } } : {}) } });
+    if (url.searchParams.has('pin')) return route.fulfill({ json: { page: Number(url.searchParams.get('page')), tierMonth: '2026-10-01', pageSize: 20, total: 77, rows: Array.from({ length: Number(url.searchParams.get('page')) === 4 ? 17 : 20 }, (_, i) => ({ customerId: i === 0 ? customerId : `pin-lab-${i}`, name: i === 0 ? url.searchParams.get('q') ? 'PIN search match Lab' : name : `PIN Lab ${i}`, city: 'Kalaburagi', tier: i === 0 ? 'gold' : 'untiered', tone: 'red' })) } });
+    if (url.searchParams.has('notOnMap')) return route.fulfill({ json: { page: Number(url.searchParams.get('page')), tierMonth: '2026-10-01', pageSize: 20, total: 21, rows: [{ customerId, name: url.searchParams.get('q') ? 'Search match Lab' : name, city: 'Bidar', tier: 'untiered' }] } });
+    return route.fulfill({ json: { tierMonth: '2026-10-01', coverage: { placed: 4, approx: 96, total: 121 }, pins: options.groupsOnly ? [] : mapPins, approxGroups: options.groupsOnly ?? approxGroups, notOnMapCount: 21, freshness: { calculatedAt: '2026-10-30T05:12:00Z', certified: !options.uncertified, ...(options.sales ? {} : { walletAsOf: '2026-10-12' }) } } });
   });
   if (options.frame) {
     // Same frame startup mocks as today.spec.ts.
@@ -252,6 +252,8 @@ for (const width of [375, 1280]) test.describe(`Customer map at ${width}px`, () 
     const list = page.getByRole('region', { name: 'PIN 585102 · approx · 77 labs', exact: true });
     await expect(list.getByRole('heading', { name: 'PIN 585102 · approx · 77 labs' })).toBeVisible();
     await expect(list.getByRole('listitem')).toHaveCount(20);
+    await expect(list.locator('[data-tier=gold]')).toHaveCount(1);
+    await expect(list.getByRole('listitem').nth(1).locator('[data-tier]')).toHaveCount(0);
     expect(reads.filter(url => url.searchParams.has('pin')).at(-1)?.search).toBe('?pin=585102&page=1&q=');
     await list.getByLabel('Search PIN customers').fill('Bidar & Lab');
     await expect.poll(() => reads.filter(url => url.searchParams.has('pin')).at(-1)?.search).toBe('?pin=585102&page=1&q=Bidar+%26+Lab');
@@ -436,6 +438,8 @@ for (const width of [375, 1280]) test.describe(`Customer map at ${width}px`, () 
   });
   test('pin tap opens every sheet section in order and the sheet scrolls without horizontal overflow', async ({ page }) => {
     await fixture(page); const sheet = await openSheet(page);
+    await expect(sheet.locator('[data-tier=gold]')).toBeVisible();
+    await expect(sheet.getByText(/Class/)).toHaveCount(0);
     await expect(sheet.getByText('20% share', { exact: true })).toBeVisible();
     await expect(sheet.getByText('Held back by: Price (not proven)', { exact: true })).toBeVisible();
     for (const label of ['Wallet / month', 'Sales / month', 'Gap / month', 'Last visit']) await expect(sheet.getByText(label, { exact: true })).toBeVisible();
@@ -689,6 +693,8 @@ for (const width of [375, 1280]) test.describe(`Customer map at ${width}px`, () 
     const { reads } = await fixture(page);
     await page.getByRole('button', { name: '21 not on map', exact: true }).click();
     const list = page.getByRole('region', { name: 'Not on map', exact: true });
+    await expect(list.getByRole('listitem')).toHaveCount(1);
+    await expect(list.locator('[data-tier]')).toHaveCount(0);
     await list.getByRole('button', { name: 'Next', exact: true }).click();
     await expect.poll(() => reads.filter(url => url.searchParams.has('notOnMap')).at(-1)?.searchParams.get('page')).toBe('2');
     await list.getByLabel('Search unplaced customers').fill('Bidar');
@@ -698,3 +704,12 @@ for (const width of [375, 1280]) test.describe(`Customer map at ${width}px`, () 
     await expect(page.getByRole('dialog').getByRole('heading', { name, exact: true })).toBeVisible();
   });
 });
+
+for (const tier of ['untiered', null] as const) {
+  test(`customer sheet omits the badge for ${tier}`, async ({ page }) => {
+    await fixture(page, { tier });
+    const sheet = await openSheet(page);
+    await expect(sheet.locator('[data-tier]')).toHaveCount(0);
+    await expect(sheet.getByText(/Class/)).toHaveCount(0);
+  });
+}

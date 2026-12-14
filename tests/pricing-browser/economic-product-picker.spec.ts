@@ -21,7 +21,7 @@ async function openAction(page: Page, action: string, posts: Record<string, unkn
     return route.fulfill({ json: { ok: true } });
   });
   await page.goto('/?view=instrument-economics');
-  await page.locator('[data-instrument-row]').first().getByRole('button', { name: 'More', exact: true }).click();
+  await openDetailAction(page, page.locator('[data-instrument-row]').first(), 'More');
   await page.getByLabel('Action', { exact: true }).selectOption(action);
 }
 
@@ -93,4 +93,13 @@ for (const width of [375, 1280]) {
     await expect(page.getByRole('option', { name: /Reagent with a long/ })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
+}
+
+async function openDetailAction(page: import('@playwright/test').Page, row: import('@playwright/test').Locator, name: string | RegExp) {
+  const toggle = row.getByRole('button').first();
+  if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+  const panel = page.getByRole('region', { name: 'Selected target details', exact: true });
+  await expect(panel).toBeVisible();
+  await expect(row.getByRole('button', { name: /^(More|Add reagents|Reagents \d+)$/ })).toHaveCount(0);
+  await panel.getByRole('button', { name, exact: true }).click();
 }

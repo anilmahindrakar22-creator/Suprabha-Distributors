@@ -52,7 +52,9 @@ for (const width of [375, 1280]) {
   test(`focused cost and line reads supply economics consumers at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     const { posts } = await mockReads(page);
-    await page.locator('[data-instrument-row]').first().getByRole('button', { name: /^Reagents \d+$/ }).click();
+    const rowToggle = page.locator('[data-instrument-row]').first().getByRole('button').first();
+    if (await rowToggle.getAttribute('aria-expanded') !== 'true') await rowToggle.click();
+    await page.getByRole('region', { name: 'Selected target details', exact: true }).getByRole('button', { name: /^Reagents \d+$/ }).click();
     await page.getByText('Sales & items', { exact: true }).click();
     const salesTable = page.getByRole('region', { name: 'Instrument sales', exact: true });
     await expect(salesTable).toContainText('REFS/0042');

@@ -48,7 +48,7 @@ test('all tabs and action forms stay on the lighter detail view', async ({ page 
   await expect(page.getByRole('button', { name: /^Accounts review / }).first()).toHaveAttribute('aria-expanded', 'true');
   await expect.poll(() => views).toEqual(['summary', 'detail_slim']);
   await page.getByRole('button', { name: 'Back to instruments', exact: true }).click();
-  await page.locator('[data-instrument-row]').getByRole('button', { name: 'More', exact: true }).click();
+  await openDetailAction(page, page.locator('[data-instrument-row]'), 'More');
   await expect(page.getByLabel('Action', { exact: true })).toBeVisible();
   expect(views).toEqual(['summary', 'detail_slim']);
   await page.getByRole('button', { name: 'Add instrument', exact: true }).click();
@@ -91,3 +91,12 @@ test('background detail read makes the first click instant', async ({ page }) =>
   await expect(page.getByRole('region', { name: 'Instrument items' })).toBeVisible();
   expect(views.filter(view => view === 'detail_slim')).toHaveLength(1);
 });
+
+async function openDetailAction(page: import('@playwright/test').Page, row: import('@playwright/test').Locator, name: string | RegExp) {
+  const toggle = row.getByRole('button').first();
+  if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+  const panel = page.getByRole('region', { name: 'Selected target details', exact: true });
+  await expect(panel).toBeVisible();
+  await expect(row.getByRole('button', { name: /^(More|Add reagents|Reagents \d+)$/ })).toHaveCount(0);
+  await panel.getByRole('button', { name, exact: true }).click();
+}

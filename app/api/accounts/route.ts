@@ -4,7 +4,7 @@ import { hasAnyStockFlowRole } from '@/lib/user-types';
 import { BoundedJsonRequestError, readBoundedJsonRequest } from '@/lib/bounded-json-request';
 import { callOrderGateway, OrderGatewayError } from '@/lib/order-gateway';
 import { measuredJsonResponse } from '@/lib/measured-json-response';
-import { accountUuidPattern, maskAccountMoney, parseAccountClass, parseAccountCommand, powerAlerts, validateGetAccountsPayload, withAccountContacts, type PowerAlert, type AccountsGatewayResponse } from '@/lib/account-types';
+import { accountUuidPattern, maskAccountMoney, parseAccountTier, parseAccountClass, parseAccountCommand, powerAlerts, validateGetAccountsPayload, withAccountContacts, type PowerAlert, type AccountsGatewayResponse } from '@/lib/account-types';
 
 const headers = { 'cache-control': 'private, no-store' };
 const failure = (error: string, status: number) => Response.json({ error }, { status, headers });
@@ -32,18 +32,21 @@ export async function GET(request: Request) {
     const territoryId = query.get('territory');
     const unassignedTerritory = territoryId === 'none';
     const classFilter = query.get('class');
+    const tier = query.get('tier');
     const alert = query.get('alert');
     if (search.length > 120 || !/^[0-9]+$/.test(rawPage) || !Number.isInteger(page) || page < 1 || page > 2_147_483_647
       || (scope !== 'all' && scope !== 'mine')
       || (ownerEmail !== null && (ownerEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail.trim())))
       || (territoryId !== null && !unassignedTerritory && !accountUuidPattern.test(territoryId))
       || (classFilter !== null && parseAccountClass(classFilter) === null)
+      || (tier !== null && parseAccountTier(tier) === null)
       || (alert !== null && !powerAlerts.includes(alert as PowerAlert))) return failure('Invalid accounts request', 400);
     const payload = validateGetAccountsPayload({
       search, scope, page,
       ...(ownerEmail === null ? {} : { ownerEmail: ownerEmail.trim().toLowerCase() }),
       ...(unassignedTerritory ? { unassignedTerritory: true } : territoryId === null ? {} : { territoryId }),
       ...(classFilter === null ? {} : { class: classFilter }),
+      ...(tier === null ? {} : { tier }),
       ...(alert === null ? {} : { alert: alert as PowerAlert }),
     });
     if (!payload) return failure('Invalid accounts request', 400);

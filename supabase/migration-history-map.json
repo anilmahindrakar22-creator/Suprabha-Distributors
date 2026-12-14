@@ -2012,6 +2012,20 @@
     "remoteVersion": null,
     "remoteSha256": null,
     "status": "not_deployed"
+},
+{
+    "localFile": "20270302090000_economic_payback_trend.sql",
+    "localSha256": "f2abfc74f12008a38bcc449f276d692dd37138965203f4ac1110225b52c6868e",
+    "remoteVersion": null,
+    "remoteSha256": null,
+    "status": "not_deployed"
+},
+{
+    "localFile": "20270303090000_account_tiers.sql",
+    "localSha256": "7ffaa080aae3bca88d2bff22019bc924f0abf4d48d21ee9b7d9f45994dca7774",
+    "remoteVersion": null,
+    "remoteSha256": null,
+    "status": "not_deployed"
 }
                    ],
     "liveCheck":  {

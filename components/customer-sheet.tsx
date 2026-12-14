@@ -1,4 +1,5 @@
 'use client';
+import { CustomerTierBadge } from '@/components/customer-tier-badge';
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { VisitReasonPicker, emptyVisitReason, visitReasonMissingSource, visitReasonPayload, type VisitReasonPickerValue } from '@/components/visit-reason-picker';
@@ -178,7 +179,7 @@ export function CustomerSheet({ customerId, financial, prospect, onClose, onOpen
       <div data-testid="customer-sheet-scroll" className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-4 text-xs">
         {error ? <p role="alert" className="text-sf-warm">{error}</p> : null}{notice ? <output className="block text-sf-muted">{notice}</output> : null}
         {!data ? <p>{error ? <button className={button} onClick={() => setRevision(n => n + 1)}>Retry</button> : 'Loading customer…'}</p> : <>
-          <header className="space-y-2"><h3 className="text-xl font-semibold">{data.name}</h3><p className="text-sf-muted">{[data.city, data.owner ? `Owner: ${data.owner}` : null, data.accountClass ? `Class ${data.accountClass}` : null].filter(Boolean).join(' · ')}</p>
+          <header className="space-y-2"><h3 className="text-xl font-semibold">{data.name}</h3>{data.tier !== 'untiered' ? <CustomerTierBadge tier={data.tier} /> : null}<p className="text-sf-muted">{[data.city, data.owner ? `Owner: ${data.owner}` : null].filter(Boolean).join(' · ')}</p>
             {financial && share !== undefined ? <><StatusChip icon={Wallet} tone={shareTone}><span className="text-base">{share === null ? 'Share unknown' : `${share / 10}% share`}</span></StatusChip><MeterBar value={share === null ? null : share / 1000} target={0.8} tone={shareTone} label="Wallet share" /></> : null}
           </header>
           {checkinNotice ? <output className="block text-xs text-sf-muted">{checkinNotice}</output> : checkin ? <div className="text-xs"><output className={`block ${checkin.result.verified ? 'text-sf-success' : 'text-sf-warm'}`}>{checkinMessage(checkin.result, checkin.reading.accuracy)}</output>{!checkin.result.hasPin && canPlacePin ? <button className={button} disabled={busy} onClick={() => { setPinChooser(false); setManual(false); setGps(checkin.reading); }}>Pin lab here too?</button> : null}</div> : null}

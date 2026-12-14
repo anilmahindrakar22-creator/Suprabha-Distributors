@@ -19,6 +19,14 @@ beforeEach(() => {
   mocks.gateway.mockResolvedValue(workspace);
 });
 describe('accounts API', () => {
+  it.each(['diamond', 'platinum', 'gold', 'silver', 'untiered'])('forwards tier=%s alongside legacy class', async tier => {
+    expect((await get(`?tier=${tier}&class=A`)).status).toBe(200);
+    expect(mocks.gateway).toHaveBeenCalledWith('manager@example.test', 'get_accounts', { search: '', scope: 'all', page: 1, tier, class: 'A' });
+  });
+  it.each(['', 'Gold', 'A', 'unknown'])('rejects invalid tier=%s', async tier => {
+    expect((await get(`?tier=${tier}`)).status).toBe(400);
+    expect(mocks.gateway).not.toHaveBeenCalled();
+  });
   it.each(['sales', 'operations', 'management', 'administrator'])('forwards ledger-free customer creation for current %s access', async role => {
     mocks.session.mockResolvedValue({ email: 'staff@example.test', roles: [role] });
     const payload = { name: 'New visit customer', city: null, phone: null, idempotencyKey: 'accounts-create-customer-001' };
@@ -49,8 +57,8 @@ describe('accounts API', () => {
   });
   it('masks account money for Operations only and preserves class details', async () => {
     mocks.session.mockResolvedValue({ email: 'ops@example.test', roles: ['operations'] });
-    const seeded = { ...workspace, accounts: [
-      { id, class: { state: 'A', monthlyPaise: '42000000', window: { from: '2026-07-01', to: '2026-09-30' } } },
+    const seeded = { ...workspace, tierMonth: '2026-10-01', accounts: [
+      { id, tier: 'gold', class: { state: 'A', monthlyPaise: '42000000', window: { from: '2026-07-01', to: '2026-09-30' } } },
       { id: 'other', class: { state: 'B', monthlyPaise: '21000000', window: { from: '2026-04-01', to: '2026-06-30' } } },
     ] };
     mocks.gateway.mockResolvedValue(seeded);
@@ -58,6 +66,7 @@ describe('accounts API', () => {
     const body = await response.json() as { accounts: { class: { monthlyPaise: string | null; state: string; window: unknown } }[]; classPolicy: unknown };
     expect(body.accounts.map((row: { class: { monthlyPaise: string | null } }) => row.class.monthlyPaise)).toEqual([null, null]);
     expect(body.classPolicy).toBeNull();
+    expect(body).toMatchObject({ tierMonth: '2026-10-01', accounts: [{ tier: 'gold' }, {}] });
     expect(body.accounts[0].class.state).toBe('A');
     expect(body.accounts[0].class.window).toEqual(seeded.accounts[0].class.window);
     expect(JSON.stringify(body)).not.toContain('42000000');

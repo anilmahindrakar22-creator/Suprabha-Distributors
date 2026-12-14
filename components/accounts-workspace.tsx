@@ -1,4 +1,5 @@
 'use client';
+import { CustomerTierBadge } from '@/components/customer-tier-badge';
 import { useSearchUsage } from '@/lib/usage-client';
 
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useId, useRef, useState, useSyncExternalStore, type ReactNode, type SubmitEvent } from 'react';
@@ -282,33 +283,6 @@ function PowerMapSummary({ contact }: { contact: AppContact }) {
     <span className="inline-flex items-center gap-1 text-xs text-sf-muted"><CalendarCheck aria-hidden="true" size={16} className="shrink-0" />{contact.lastMetOn ? `Last met ${accountDate(contact.lastMetOn)}` : 'Not met yet'}</span>
   </div>;
 }
-export function classChip(row: AccountRow) {
-  const value = row.class;
-  if (!value || !['A', 'B', 'below_b'].includes(value.state) || value.monthlyPaise === null || !/^-?\d+$/.test(value.monthlyPaise)) return null;
-  const from = new Date(`${value.window?.from}T00:00:00Z`);
-  const to = new Date(`${value.window?.to}T00:00:00Z`);
-  if (!Number.isFinite(from.getTime()) || !Number.isFinite(to.getTime()) || from.toISOString().slice(0, 10) !== value.window.from || to.toISOString().slice(0, 10) !== value.window.to || from > to) return null;
-  const paise = BigInt(value.monthlyPaise);
-  const zero = BigInt(0), ten = BigInt(10), lakhPaise = BigInt(10000000), thousandPaise = BigInt(100000);
-  const magnitude = paise < zero ? -paise : paise;
-  const divisor = magnitude >= lakhPaise ? lakhPaise : magnitude >= thousandPaise ? thousandPaise : BigInt(100);
-  const suffix = divisor === lakhPaise ? ' L' : divisor === thousandPaise ? ' K' : '';
-  // Round the display to one decimal with integer arithmetic; keep the source paise exact.
-  const tenths = (magnitude * ten + divisor / BigInt(2)) / divisor;
-  const formatted = `${paise < zero ? '-' : ''}${new Intl.NumberFormat('en-IN').format(tenths / ten)}${tenths % ten ? `.${tenths % ten}` : ''}${suffix}`;
-  const month = (date: Date) => date.toLocaleDateString('en-IN', { month: 'short', timeZone: 'UTC' }).replace(/^Sept$/, 'Sep');
-  const title = `${value.state} · ₹${formatted} a month, ${month(from)}–${month(to)}`;
-  return {
-    text: value.state === 'below_b' ? 'Below B' : value.state, title,
-    className: value.state === 'A' ? 'rounded-full bg-sf-brand px-2 py-1 font-semibold text-sf-soft-0' : value.state === 'B' ? 'rounded-full border border-sf-brand px-2 py-1 font-semibold text-sf-brand' : 'rounded-full bg-sf-soft-0 px-2 py-1 text-sf-muted',
-  };
-}
-export function accountClassesNote(rows: AccountRow[]) {
-  const value = rows.find(row => row.class?.state === 'not_available')?.class;
-  if (!value) return null;
-  const month = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-IN', { month: 'short', timeZone: 'UTC' }).replace(/^Sept$/, 'Sep');
-  return `Account classes appear once full Tally sales for ${month(value.window.from)}–${month(value.window.to)} are imported.`;
-}
 export function accountMetaLine(row: AccountRow, mode: Mode) {
   return [row.city, row.owner?.territoryName, mode === 'all' ? row.owner?.email : null,
     row.lastVisit ? `Last visit ${accountDate(row.lastVisit.visitedOn)} · ${outcomes[row.lastVisit.outcome]}${row.lastVisit.metContacts?.length ? ` · with ${row.lastVisit.metContacts.slice(0, 2).map(contact => contact.name).join(', ')}${row.lastVisit.metContacts.length > 2 ? ` +${row.lastVisit.metContacts.length - 2}` : ''}` : ''}` : null,
@@ -470,11 +444,10 @@ function LocationLine({ row }: { row: AccountRow }) {
 
 export function AccountDetails({ row, mode, today, renderActions, ratingContactId, canSeePowerMap = false, canEraseContacts, ...contactCallbacks }: { row: AccountRow; mode: Mode; today: string } & ContactCallbacks & ContactActions) {
   const chip = visitChip(row, today);
-  const accountClass = classChip(row);
   return <>
     <div className="flex flex-wrap items-start justify-between gap-2">
       <h3 tabIndex={-1} className="min-w-0 flex-1 break-words font-bold text-sf-strong">{row.name}</h3>
-      {!ratingContactId && accountClass ? <span title={accountClass.title} aria-label={accountClass.title} className={`max-w-full shrink-0 text-xs ${accountClass.className}`}>{accountClass.text}</span> : null}
+      {!ratingContactId && row.tier !== 'untiered' ? <CustomerTierBadge tier={row.tier} /> : null}
       {!ratingContactId && chip ? <span className={`inline-flex items-center gap-1 max-w-full shrink-0 rounded-full px-2 py-1 text-xs font-semibold ${chip.className}`}><chip.icon aria-hidden="true" size={16} className="shrink-0" />{chip.text}</span> : null}
     </div>
     <p className="mt-2 break-words text-xs text-sf-muted">{accountMetaLine(row, mode)}</p>
@@ -490,7 +463,7 @@ export function AccountDetails({ row, mode, today, renderActions, ratingContactI
 }
 
 type AccountsView = 'accounts' | 'links' | 'wallet' | 'my-actions' | 'instrument-signals';
-const classFilterLabels: Record<string, string> = { A: 'A', B: 'B', below_b: 'Below B', not_available: 'Not available', not_linked: 'Not linked' };
+const tierFilterLabels: Record<string, string> = { diamond: 'Diamond', platinum: 'Platinum', gold: 'Gold', silver: 'Silver', untiered: 'Untiered' };
 
 /** True from 1024 px, where the lab page is a side panel instead of a full-screen page. */
 function useWideScreen() {
@@ -506,9 +479,9 @@ function useWideScreen() {
   );
 }
 
-/** One compact line for a list row: town, class, then the next or last visit. */
+/** One compact line for a list row: town, then the next or last visit. */
 export function accountRowLine(row: AccountRow, today: string) {
-  const lead = [row.city ?? row.location?.town ?? null, classChip(row) ? `Class ${classChip(row)?.text}` : null].filter(Boolean).join(' · ');
+  const lead = row.city ?? row.location?.town ?? '';
   const visit = visitChip(row, today)?.text ?? (row.lastVisit ? `Last visit ${accountDate(row.lastVisit.visitedOn)}` : null);
   return { lead, visit, overdue: !!row.nextVisitOn && row.nextVisitOn <= today };
 }
@@ -567,7 +540,7 @@ export function AccountsWorkspace({ defaultMode = 'mine', initialView, initialCu
   const [search, setSearch] = useState('');
   const [owner, setOwner] = useState('');
   const [territory, setTerritory] = useState('');
-  const [accountClass, setAccountClass] = useState('');
+  const [tier, setTier] = useState<AccountFilterValues['tier']>('');
   const [powerAlert, setPowerAlert] = useState('');
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
@@ -624,7 +597,7 @@ export function AccountsWorkspace({ defaultMode = 'mine', initialView, initialCu
     try {
       const params = new URLSearchParams({ scope: mode, page: String(page) });
       if (search) params.set('search', search);
-      if (accountClass) params.set('class', accountClass);
+      if (tier) params.set('tier', tier);
       if (powerAlert) params.set('alert', powerAlert);
       if (mode === 'all') {
         if (owner) params.set('owner', owner);
@@ -641,7 +614,7 @@ export function AccountsWorkspace({ defaultMode = 'mine', initialView, initialCu
       if (current === request.current && !signal?.aborted) setError(cause instanceof Error ? cause.message : 'Accounts could not be loaded. Please try again.');
       return null;
     } finally { if (current === request.current && !signal?.aborted) setLoading(false); }
-  }, [mode, page, search, owner, territory, accountClass, powerAlert]);
+  }, [mode, page, search, owner, territory, tier, powerAlert]);
   useEffect(() => {
     if (query === search) return;
     const timer = setTimeout(() => { setSearch(query); setPage(1); setOpen(null); }, 300);
@@ -674,9 +647,9 @@ export function AccountsWorkspace({ defaultMode = 'mine', initialView, initialCu
     // The list stayed mounted, so its scroll position is intact; hand focus back to the row that opened the lab.
     requestAnimationFrame(() => { if (id) cards.current.get(id)?.querySelector<HTMLElement>('h3 button')?.focus({ preventScroll: true }); });
   }
-  function filterValues(): AccountFilterValues { return { accountClass, powerAlert, owner, territory, notBuying }; }
+  function filterValues(): AccountFilterValues { return { tier, powerAlert, owner, territory, notBuying }; }
   function changeFilters(patch: Partial<AccountFilterValues>) {
-    if (patch.accountClass !== undefined) setAccountClass(patch.accountClass);
+    if (patch.tier !== undefined) setTier(patch.tier);
     if (patch.powerAlert !== undefined) setPowerAlert(patch.powerAlert);
     if (patch.owner !== undefined) setOwner(patch.owner);
     if (patch.territory !== undefined) setTerritory(patch.territory);
@@ -685,17 +658,16 @@ export function AccountsWorkspace({ defaultMode = 'mine', initialView, initialCu
   }
   function closeFilter() { setFilterOpen(false); filterButton.current?.focus(); }
   function showAccountByName(name: string) {
-    setQuery(name); setSearch(name); setPage(1); setMode('all'); setOwner(''); setTerritory(''); setAccountClass(''); setPowerAlert(''); setNotBuying(false); setViewMode('list'); setView('accounts');
+    setQuery(name); setSearch(name); setPage(1); setMode('all'); setOwner(''); setTerritory(''); setTier(''); setPowerAlert(''); setNotBuying(false); setViewMode('list'); setView('accounts');
   }
   const from = data && data.accounts.length ? (data.page.page - 1) * data.page.pageSize + 1 : 0;
   const to = data ? Math.min(data.page.total, from ? from + data.accounts.length - 1 : 0) : 0;
-  const classesNote = accountClassesNote(data?.accounts ?? []);
   // Today every role that opens Accounts can log a visit; roles that cannot would get an "Open" button instead.
   const canLogVisit = data?.canSeeMyActions !== false;
   const showProspects = notBuying && !!data?.canSeeProspects;
   const allMode = mode === 'all';
   const filterChips = !data ? [] : [
-    accountClass ? { key: 'class', text: `Class: ${classFilterLabels[accountClass] ?? accountClass}`, clear: () => changeFilters({ accountClass: '' }) } : null,
+    tier ? { key: 'tier', text: `Tier: ${tierFilterLabels[tier] ?? tier}`, clear: () => changeFilters({ tier: '' }) } : null,
     data.canSeePowerMap && powerAlert ? { key: 'power', text: `Power Map: ${alertLabel(powerAlert as PowerAlert)}`, clear: () => changeFilters({ powerAlert: '' }) } : null,
     data.canAssign && allMode && owner ? { key: 'owner', text: `Owner: ${data.owners.find(item => item.email === owner)?.name || owner}`, clear: () => changeFilters({ owner: '' }) } : null,
     data.canAssign && allMode && territory ? { key: 'territory', text: `Territory: ${territory === 'none' ? 'No territory' : data.territories.find(item => item.id === territory)?.name ?? territory}`, clear: () => changeFilters({ territory: '' }) } : null,
@@ -715,7 +687,6 @@ export function AccountsWorkspace({ defaultMode = 'mine', initialView, initialCu
   useEffect(() => { if (focusNewLab.current && labRow) { focusNewLab.current = false; labRef.current?.querySelector<HTMLElement>('h3')?.focus({ preventScroll: true }); } });
   const labTabs: LabTabId[] = labRow && data ? ['overview', 'people', ...(data.canSeeInstruments ? ['instruments' as const] : []), 'visits', ...(data.canAssign ? ['wallet' as const] : [])] : data?.canSeeInstruments && labTab === 'instruments' ? ['instruments'] : [];
   const activeLabTab: LabTabId = labTabs.includes(labTab) ? labTab : labTabs[0] ?? 'overview';
-  const labClass = labRow ? classChip(labRow) : null;
   const labChip = labRow && data ? visitChip(labRow, data.today) : null;
   const prompting = !!(labId && visitPrompts[labId]?.contacts.length);
   const labOpen = !!(inAccounts && data && labId && viewMode === 'list' && !showProspects);
@@ -735,7 +706,7 @@ export function AccountsWorkspace({ defaultMode = 'mine', initialView, initialCu
     : activeLabTab === 'visits' ? <AccountVisits row={labRow} />
     : activeLabTab === 'wallet' && data.canAssign ? <Suspense fallback={<p className="text-sm text-sf-muted">Loading growth…</p>}><AccountGrowth key={labRow.id} customerId={labRow.id} customerName={labRow.name} onClose={() => setLabTab('overview')} onLink={() => { closeLab(); setView('links'); }} /></Suspense>
     : <>
-      <div className="flex flex-wrap items-center gap-2">{labClass ? <span title={labClass.title} aria-label={labClass.title} className={`max-w-full shrink-0 text-xs ${labClass.className}`}>{labClass.text}</span> : null}{labChip ? <span className={`inline-flex max-w-full shrink-0 items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold ${labChip.className}`}><labChip.icon aria-hidden="true" size={16} className="shrink-0" />{labChip.text}</span> : null}</div>
+      <div className="flex flex-wrap items-center gap-2">{labRow.tier !== 'untiered' ? <CustomerTierBadge tier={labRow.tier} /> : null}{labChip ? <span className={`inline-flex max-w-full shrink-0 items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold ${labChip.className}`}><labChip.icon aria-hidden="true" size={16} className="shrink-0" />{labChip.text}</span> : null}</div>
       <p className="break-words text-xs text-sf-muted">{accountMetaLine(labRow, mode)}</p>
       {labRow.tallyLedgerState === 'no_ledger' ? <p className="inline-flex items-center gap-1 rounded-lg bg-sf-info-soft px-2 py-1 text-xs text-sf-info"><Info aria-hidden="true" size={16} />Not yet linked to Tally · visits available</p> : null}
       <LocationLine row={labRow} />
@@ -763,7 +734,7 @@ export function AccountsWorkspace({ defaultMode = 'mine', initialView, initialCu
         <fieldset aria-label="Accounts layout" className="m-0 inline-flex min-w-0 rounded-xl border border-sf-line-soft bg-sf-soft-0 p-1">{([['list', 'List', List], ['map', 'Map', MapIcon]] as const).map(([value, label, Icon]) => <button key={value} type="button" disabled={busy || addingCustomer} aria-pressed={viewMode === value} onClick={() => setViewMode(value)} className={`${buttonClass} inline-flex items-center gap-1 ${viewMode === value ? 'bg-sf-brand text-sf-soft-0' : ''}`}><Icon aria-hidden="true" size={16} className="shrink-0" />{label}</button>)}</fieldset>
         {viewMode === 'list' ? <div className="relative">
           <button ref={filterButton} type="button" className={actionClass} disabled={busy || addingCustomer} aria-haspopup="dialog" aria-expanded={filterOpen} onClick={() => setFilterOpen(value => !value)}><ListFilter aria-hidden="true" size={18} className="shrink-0" />Filter{filterChips.length ? <span aria-hidden="true" className="rounded-full bg-sf-brand px-1.5 text-xs text-sf-soft-0">{filterChips.length}</span> : null}</button>
-          {filterOpen ? <AccountFilterSheet idPrefix={`${prefix}-filter`} busy={busy} values={filterValues()} onChange={changeFilters} onClear={() => { changeFilters({ accountClass: '', powerAlert: '', owner: '', territory: '', notBuying: false }); }} onClose={closeFilter}
+          {filterOpen ? <AccountFilterSheet idPrefix={`${prefix}-filter`} busy={busy} tierMonth={data?.tierMonth} values={filterValues()} onChange={changeFilters} onClear={() => { changeFilters({ tier: '', powerAlert: '', owner: '', territory: '', notBuying: false }); }} onClose={closeFilter}
             powerOptions={data.canSeePowerMap ? powerAlerts.map(alert => ({ value: alert, label: alertLabel(alert) })) : undefined}
             owners={data.owners.map(item => ({ value: item.email, label: item.name || item.email }))} territories={data.territories.map(item => ({ value: item.id, label: item.name }))}
             showOwnerTerritory={data.canAssign && allMode} showNotBuying={!!data.canSeeProspects} /> : null}
@@ -789,7 +760,7 @@ export function AccountsWorkspace({ defaultMode = 'mine', initialView, initialCu
       else openLab(week.customerId, 'instruments');
     }} /></Suspense> : null}
     {addingCustomer ? <NewVisitCustomer onBusy={setBusy} onCancel={() => { restoreAddCustomerFocus.current = true; setAddingCustomer(false); }} onCreated={customer => {
-      setAddingCustomer(false); setMode('all'); setQuery(customer.name); setSearch(customer.name); setPage(1); setOwner(''); setTerritory(''); setAccountClass(''); setPowerAlert(''); setNotBuying(false);
+      setAddingCustomer(false); setMode('all'); setQuery(customer.name); setSearch(customer.name); setPage(1); setOwner(''); setTerritory(''); setTier(''); setPowerAlert(''); setNotBuying(false);
       focusNewLab.current = true; setLabSnapshot(null); setLabId(customer.customerId); setLabTab('overview'); setOpen({ id: customer.customerId, kind: 'visit' }); setNotice('Customer saved. Log the visit below.');
     }} /> : null}
     <div hidden={!!ratingFocus}>
@@ -798,7 +769,6 @@ export function AccountsWorkspace({ defaultMode = 'mine', initialView, initialCu
       <div className="min-w-0 flex-1 basis-44"><label htmlFor={`${prefix}-search`} className="text-xs text-sf-muted">Search accounts</label><input id={`${prefix}-search`} value={query} disabled={busy} onChange={event => setQuery(event.target.value)} maxLength={120} placeholder="Name or town" className={inputClass} /></div>
     </div>
     {filterChips.length ? <ul aria-label="Active filters" className="mt-2 flex flex-wrap gap-2">{filterChips.map(chip => <li key={chip.key}><button type="button" disabled={busy} aria-label={`Clear ${chip.text}`} onClick={chip.clear} className={chipClass}>{chip.text}<X aria-hidden="true" size={16} className="shrink-0" /></button></li>)}</ul> : null}
-    {classesNote && !showProspects ? <p className="mt-2 text-xs text-sf-muted">{classesNote}</p> : null}
     </div>
     {!labOpen ? <output aria-live="polite" className={notice ? 'inline-flex items-center gap-2 rounded-lg border border-sf-success-line bg-sf-success-soft px-3 py-2 text-sm text-sf-success' : 'block text-sm text-sf-body'}>{notice ? <CircleCheck aria-hidden="true" size={16} className="shrink-0" /> : null}{notice}</output> : null}
     {showProspects && data ? <Suspense fallback={<p className="text-sm text-sf-muted">Loading prospects…</p>}><ProspectsView financial={data.canAssign} onBack={() => setNotBuying(false)} onOpenOrder={onOpenOrder} onOrder={onNewOrder} onPlan={id => { setMapWalletCustomerId(id); setNotBuying(false); setView('wallet'); }} onContacts={(_id, name) => showAccountByName(name)} /></Suspense> : <>
@@ -812,7 +782,7 @@ export function AccountsWorkspace({ defaultMode = 'mine', initialView, initialCu
           <div className="flex items-center gap-3">
             <div className="min-w-0 flex-1">
               <h3 tabIndex={-1} className="break-words font-bold text-sf-strong"><button type="button" onClick={() => openLab(row.id)} className="min-h-11 max-w-full text-left after:absolute after:inset-0 [overflow-wrap:anywhere]">{row.name}</button></h3>
-              <p className="break-words text-xs text-sf-muted">{line.lead}{line.lead && line.visit ? ' · ' : ''}{line.visit ? <span className={line.overdue ? 'font-semibold text-sf-danger' : undefined}>{line.visit}</span> : null}</p>
+              <p className="break-words text-xs text-sf-muted">{line.lead}{row.tier && row.tier !== 'untiered' ? <>{line.lead ? ' · ' : ''}<CustomerTierBadge tier={row.tier} /></> : null}{(line.lead || (row.tier && row.tier !== 'untiered')) && line.visit ? ' · ' : ''}{line.visit ? <span className={line.overdue ? 'font-semibold text-sf-danger' : undefined}>{line.visit}</span> : null}</p>
             </div>
             {canLogVisit
               ? <button type="button" disabled={busy} aria-label={`Log visit for ${row.name} (${row.id})`} onClick={event => { event.stopPropagation(); openLab(row.id, 'overview', 'visit'); }} className={`relative z-10 inline-flex shrink-0 items-center justify-center gap-2 ${primaryClass}`}><CalendarCheck aria-hidden="true" size={18} className="shrink-0" />Log visit</button>

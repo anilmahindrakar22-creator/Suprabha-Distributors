@@ -71,6 +71,8 @@ export type EconomicTarget = {
   health: 'healthy' | 'watch' | 'critical' | 'data_incomplete' | 'inactive' | 'proposed';
   forecastReview?: null | { status: 'within_limit' | 'review_required' | 'limit_exceeded' | 'non_positive_gp' | 'not_available'; policyId: string; reviewMonths: number; exceptionMonths: number };
   forecastMonths: number | null;
+  monthlyGp?: { month: string; gpPaise: string; complete: boolean }[];
+  provisionalPaybackMonths?: number | null;
   expectation: null | { id: string; monthlyRevenuePaise: string; monthlyGpPaise: string; effectiveFrom: string; reason: string };
 };
 export type EconomicMapping = { id: string; companyId: string; modelId: string; productId: string; targetId: string | null; effect: 'include' | 'exclude'; effectiveFrom: string; effectiveTo: string | null; reason: string };

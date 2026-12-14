@@ -223,6 +223,8 @@ const pricingReleaseFiles = new Set([
   '20261001061531_customer_demand_requirements.sql',
   '20261001070000_requirement_waiting_orders.sql',
   '20261001073000_reported_stock_increase_alerts.sql',
+  '20270302090000_economic_payback_trend.sql',
+  '20270303090000_account_tiers.sql',
 ]);
 const sha = (sql) => createHash('sha256').update(sql.replace(/\r/g, '').trim(), 'utf8').digest('hex');
 const hashPattern = /^[a-f0-9]{64}$/;
@@ -361,6 +363,8 @@ export const pricingReleaseSqlTests = [
   'supabase/tests/economic_results_compaction.sql',
   'supabase/tests/po_auto_link_concurrency.sql',
   'supabase/tests/role_money_sweep.sql',
+  'supabase/tests/economic_payback_trend.sql',
+  'supabase/tests/account_tiers.sql',
 ];
 
 export function pricingReleasePreflight(evidence, files) {

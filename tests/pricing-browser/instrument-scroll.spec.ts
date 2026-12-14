@@ -33,7 +33,7 @@ for (const surface of ['service', 'instrument-economics', 'embedded-economics'])
     if (surface === 'service') await expect(page.getByRole('region', { name: 'Service overview' })).toBeVisible();
     if (surface !== 'service') {
       await page.locator('[data-instrument-row]').last().getByRole('button').first().click();
-      await page.getByRole('region', { name: 'Selected target details' }).locator(':scope > details > summary').filter({ hasText: /^Evidence and history$/ }).click();
+      // This fixture has no history; its financial breakdown remains below the rows.
       await page.getByRole('main').last().evaluate(element => { element.scrollTop = 0; });
     }
     const scrollArea = surface === 'service' ? page.getByRole('main').locator(':scope > div').first() : page.getByRole('main').last();
@@ -42,7 +42,7 @@ for (const surface of ['service', 'instrument-economics', 'embedded-economics'])
     expect(await scrollArea.evaluate(element => element.getBoundingClientRect().bottom <= innerHeight + 1)).toBe(true);
     const lowerEvidence = surface === 'service'
       ? page.getByRole('region', { name: 'Installed equipment register' }).getByText('Installation details', { exact: true }).last()
-      : page.getByText(/^Current source line evidence/);
+      : page.getByRole('region', { name: 'Selected target details' }).getByText('Full financial breakdown', { exact: true });
     await expect(lowerEvidence).not.toBeInViewport();
     const box = (await scrollArea.boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height - 30);

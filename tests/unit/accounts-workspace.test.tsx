@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { CalendarClock, CalendarPlus, CalendarX } from 'lucide-react';
 import type { AccountRow, ContactStyle } from '@/lib/account-types';
 import { walletCurrentRoleLabels } from '@/lib/wallet-labels';
-import { AccountDetails, accountClassesNote, accountDate, accountMetaLine, addAccountDays, alertLabel, assessmentSummary, classChip, ratingChoice, visitChip, stanceTone, styleLine, styleTip, whoDecidesLine } from '@/components/accounts-workspace';
+import { AccountFilterSheet } from '@/components/account-filter-sheet';
+import { AccountDetails, accountDate, accountMetaLine, addAccountDays, alertLabel, assessmentSummary, ratingChoice, visitChip, stanceTone, styleLine, styleTip, whoDecidesLine } from '@/components/accounts-workspace';
 
 const row: AccountRow = {
   id: '11111111-1111-4111-8111-111111111111', name: 'Care Lab', city: 'Pune',
@@ -196,39 +197,20 @@ describe('Accounts pure presentation', () => {
     expect(html).not.toContain('No contacts yet');
     expect(html).not.toContain('more contacts for');
   });
-  it.each([
-    ['A', '21000000', 'A', 'A · ₹2.1 L a month, Jul–Sep'],
-    ['B', '7500000', 'B', 'B · ₹75 K a month, Jul–Sep'],
-    ['below_b', '5000000', 'Below B', 'below_b · ₹50 K a month, Jul–Sep'],
-    ['below_b', '-150000', 'Below B', 'below_b · ₹-1.5 K a month, Jul–Sep'],
-    ['below_b', '0', 'Below B', 'below_b · ₹0 a month, Jul–Sep'],
-  ] as const)('formats complete %s class inputs', (state, monthlyPaise, text, title) => {
-    expect(classChip({ ...row, class: { ...row.class, state, monthlyPaise } })).toMatchObject({ text, title });
+  it.each(['diamond', 'platinum', 'gold', 'silver'] as const)('renders the %s badge without legacy money', tier => {
+    const html = renderToStaticMarkup(<AccountDetails row={{ ...row, tier, class: { ...row.class, state: 'A', monthlyPaise: '21000000' } }} mode="mine" today="2026-10-14" />);
+    expect(html).toContain(`data-tier="${tier}"`);
+    expect(html).not.toContain('a month');
+    expect(html).not.toContain('Class');
   });
-  it('keeps link and coverage gates ahead of any monetary input', () => {
-    expect(classChip({ ...row, class: { ...row.class, state: 'not_linked', monthlyPaise: '999999999' } })).toBeNull();
-    expect(classChip({ ...row, class: { ...row.class, state: 'not_available', monthlyPaise: '999999999' } })).toBeNull();
-    for (const monthlyPaise of [null, '', 'NaN', '2.1e7']) {
-      expect(classChip({ ...row, class: { ...row.class, state: 'A', monthlyPaise } })).toBeNull();
-    }
-    expect(classChip({ ...row, class: { state: 'A', monthlyPaise: '21000000', window: { from: '2026-02-30', to: '2026-09-30' } } })).toBeNull();
-    expect(classChip({ ...row, class: { state: 'B', monthlyPaise: '7500000', window: { from: '2026-10-01', to: '2026-09-30' } } })).toBeNull();
+  it.each(['untiered', null, undefined] as const)('omits the badge for %s', tier => {
+    expect(renderToStaticMarkup(<AccountDetails row={{ ...row, tier }} mode="mine" today="2026-10-14" />)).not.toContain('data-tier');
   });
-  it('uses the first unavailable row window for the shared import note', () => {
-    const linked: AccountRow = { ...row, class: { ...row.class, state: 'not_linked' } };
-    const later: AccountRow = { ...row, class: { ...row.class, window: { from: '2026-10-01', to: '2026-12-31' } } };
-    expect(accountClassesNote([linked, row, later])).toBe('Account classes appear once full Tally sales for Jul–Sep are imported.');
-    expect(accountClassesNote([later])).toBe('Account classes appear once full Tally sales for Oct–Dec are imported.');
-    expect(accountClassesNote([linked])).toBeNull();
-    expect(accountClassesNote([])).toBeNull();
-  });
-  it('renders a class before the visit chip with accessible monthly context', () => {
-    const html = renderToStaticMarkup(<AccountDetails row={{ ...row, class: { ...row.class, state: 'A', monthlyPaise: '21000000' }, nextVisitOn: '2026-10-03' }} mode="mine" today="2026-10-14" />);
-    expect(html).toContain('title="A · ₹2.1 L a month, Jul–Sep"');
-    expect(html).toContain('aria-label="A · ₹2.1 L a month, Jul–Sep"');
-    expect(html.indexOf('A · ₹2.1 L')).toBeLessThan(html.indexOf('Visit overdue'));
-    expect(html).toContain('min-w-0 flex-1');
-    expect(html).toContain('inline-flex items-center gap-1 max-w-full shrink-0');
+  it.each([['2026-10-01', 'Oct 2026'], ['2026-09-01', 'Sep 2026'], [null, null]] as const)('shows tier filter freshness for %s', (tierMonth, label) => {
+    const html = renderToStaticMarkup(<AccountFilterSheet values={{ tier: 'gold', owner: '', territory: '', powerAlert: '', notBuying: false }} tierMonth={tierMonth} onChange={() => {}} onClear={() => {}} onClose={() => {}} busy={false} idPrefix="test" owners={[]} territories={[]} showOwnerTerritory={false} showNotBuying={false} />);
+    for (const tier of ['Diamond', 'Platinum', 'Gold', 'Silver', 'Untiered']) expect(html).toContain(tier);
+    expect(html).not.toContain('Below B');
+    if (label) expect(html).toContain(label); else expect(html).not.toContain('Tiers as of');
   });
   it('uses date-only arithmetic across month and year boundaries', () => {
     expect(accountDate('2026-10-03')).toBe('3 Oct');

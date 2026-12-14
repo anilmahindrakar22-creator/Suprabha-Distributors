@@ -5,15 +5,15 @@ import type { GrowthAccount } from '../../lib/growth-account';
 const customerId = '11111111-1111-4111-8111-111111111111';
 const territoryId = '22222222-2222-4222-8222-222222222222';
 const visitId = '88888888-8888-4888-8888-888888888888';
-const base: AccountRow = { id: customerId, name: 'Care Lab', city: 'Pune', appContacts: [], owner: { email: 'sales@example.test', territoryId, territoryName: 'West', since: '2026-10-01', version: 3 }, location: null, lastVisit: null, nextVisitOn: '2026-10-03', lastOrderOn: null, class: { state: 'not_available', monthlyPaise: null, window: { from: '2026-07-01', to: '2026-09-30' } } };
+const base: AccountRow = { id: customerId, name: 'Care Lab', city: 'Pune', tier: 'gold', appContacts: [], owner: { email: 'sales@example.test', territoryId, territoryName: 'West', since: '2026-10-01', version: 3 }, location: null, lastVisit: null, nextVisitOn: '2026-10-03', lastOrderOn: null, class: { state: 'not_available', monthlyPaise: null, window: { from: '2026-07-01', to: '2026-09-30' } } };
 const fixture: AccountsResponse = {
   accounts: [{ ...base }, { ...base, id: '33333333-3333-4333-8333-333333333333', name: 'City Lab', nextVisitOn: '2026-10-21' }, { ...base, id: '44444444-4444-4444-8444-444444444444', name: 'New Lab', nextVisitOn: null }],
   page: { page: 1, pageSize: 50, total: 3 }, owners: [{ email: 'sales@example.test', name: 'Salesperson' }, { email: 'other@example.test', name: 'Other salesperson' }],
   territories: [{ id: territoryId, name: 'West' }], canAssign: false, canEraseContacts: false, canSeePowerMap: false, actorEmail: 'sales@example.test', today: '2026-10-14',
-  classPolicy: { aMinPaise: '20000000', bMinPaise: '7500000' },
+  tierMonth: '2026-10-01', classPolicy: { aMinPaise: '20000000', bMinPaise: '7500000' },
 };
 type Command = Record<string, unknown>;
-async function mockAccounts(page: Page, options: { location?: AccountRow['location']; actorEmail?: string; canSeeStyle?: boolean; canSeeProspects?: boolean; canAssign?: boolean; canEraseContacts?: boolean; canSeePowerMap?: boolean; powerAlerts?: AccountRow['powerAlerts']; lastVisit?: AccountRow['lastVisit']; emptyMine?: boolean; status?: number; networkOnce?: boolean; paginate?: boolean; classes?: boolean; appContacts?: AccountRow['appContacts']; duplicatePhone?: boolean } = {}) {
+async function mockAccounts(page: Page, options: { location?: AccountRow['location']; actorEmail?: string; canSeeStyle?: boolean; canSeeProspects?: boolean; canAssign?: boolean; canEraseContacts?: boolean; canSeePowerMap?: boolean; powerAlerts?: AccountRow['powerAlerts']; lastVisit?: AccountRow['lastVisit']; emptyMine?: boolean; status?: number; networkOnce?: boolean; paginate?: boolean; tiers?: boolean; appContacts?: AccountRow['appContacts']; duplicatePhone?: boolean } = {}) {
   const gets: string[] = [];
   const posts: Command[] = [];
   const territories = [...fixture.territories];
@@ -29,8 +29,8 @@ async function mockAccounts(page: Page, options: { location?: AccountRow['locati
     } else {
       gets.push(route.request().url());
       const query = new URL(route.request().url()).searchParams;
-      const classRows: AccountRow[] = (['A', 'B', 'below_b', 'not_available', 'not_linked'] as const).map((state, index) => ({ ...base, id: `class-${index}`, name: `Class ${state} Lab`, class: { ...base.class, state, monthlyPaise: index < 3 ? ['21000000', '7500000', '5000000'][index] : null } }));
-      const accounts = options.classes ? classRows.filter(row => !query.get('class') || row.class.state === query.get('class')) : options.emptyMine && query.get('scope') === 'mine' ? [] : options.paginate ? [fixture.accounts[Number(query.get('page')) - 1]] : fixture.accounts;
+      const tierRows: AccountRow[] = (['diamond', 'platinum', 'gold', 'silver', 'untiered'] as const).map((tier, index) => ({ ...base, tier, id: `tier-${index}`, name: `Tier ${tier} Lab` }));
+      const accounts = options.tiers ? tierRows.filter(row => !query.get('tier') || row.tier === query.get('tier')) : options.emptyMine && query.get('scope') === 'mine' ? [] : options.paginate ? [fixture.accounts[Number(query.get('page')) - 1]] : fixture.accounts;
       await route.fulfill({ json: { ...fixture, actorEmail: options.actorEmail ?? fixture.actorEmail, accounts: accounts.map(row => ({ ...row, ...(row.id === customerId && options.location ? { location: options.location } : {}), canSeeStyle: options.canSeeStyle ?? false, appContacts: row.id === customerId ? options.appContacts ?? [] : [], ...(row.id === customerId && options.powerAlerts ? { powerAlerts: options.powerAlerts } : {}), ...(row.id === customerId && options.lastVisit ? { lastVisit: options.lastVisit } : {}) })), territories, canSeeProspects: options.canSeeProspects ?? false, canAssign: options.canAssign ?? false, canEraseContacts: options.canEraseContacts ?? false, canSeePowerMap: options.canSeePowerMap ?? false, page: { page: Number(query.get('page')), pageSize: options.paginate ? 1 : 50, total: options.paginate ? 3 : accounts.length } } });
     }
   });
@@ -884,36 +884,27 @@ test("3 app contacts show 2 + '+1 more'", async ({ page }) => {
   await expect((await openLab(page, 'People')).getByText('No contacts yet', { exact: true })).toBeVisible();
 });
 
-test('all class states render and the Class filter applies in Mine and All', async ({ page }) => {
-  const { gets } = await mockAccounts(page, { classes: true });
+test('tier badges and Tier filter apply in Mine and All', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const { gets } = await mockAccounts(page, { tiers: true });
   const cards = page.getByRole('list', { name: 'Accounts' });
-  await expect(cards.getByText('Pune · Class A · Visit overdue · due 3 Oct')).toBeVisible();
-  await expect(cards.getByText('Pune · Class B · Visit overdue · due 3 Oct')).toBeVisible();
-  await expect(cards.getByText('Pune · Class Below B · Visit overdue · due 3 Oct')).toBeVisible();
-  // The class titles (with the monthly amount) now live on the lab Overview.
-  await cards.getByRole('listitem').filter({ hasText: 'Class A Lab' }).locator('h3 button').click();
-  const classLab = page.getByRole('region', { name: /lab page$/ });
-  await expect(classLab.getByText('A', { exact: true })).toHaveAttribute('title', 'A · ₹2.1 L a month, Jul–Sep');
-  await classLab.getByRole('button', { name: 'Back to accounts', exact: true }).click();
-  await expect(cards.getByText('Class not available yet', { exact: true })).toHaveCount(0);
-  const unlinkedCard = cards.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Class not_linked Lab', exact: true }) });
-  await expect(unlinkedCard.locator('p').first()).toHaveText('Pune · Visit overdue · due 3 Oct');
-  const note = page.getByText('Account classes appear once full Tally sales for Jul–Sep are imported.', { exact: true });
-  await expect(note).toHaveCount(1);
-  await expect(note).toBeVisible();
-  await setFilter(page, 'Class', 'A');
-  await expect.poll(() => new URL(gets.at(-1)!).searchParams.get('class')).toBe('A');
+  for (const tier of ['diamond', 'platinum', 'gold', 'silver']) await expect(cards.locator(`[data-tier="${tier}"]`)).toBeVisible();
+  await expect(cards.getByRole('listitem').filter({ hasText: 'Tier untiered Lab' }).locator('[data-tier]')).toHaveCount(0);
+  expect(await cards.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await cards.getByRole('listitem').filter({ hasText: 'Tier gold Lab' }).locator('h3 button').click();
+  const lab = page.getByRole('region', { name: /lab page$/ });
+  await expect(lab.locator('[data-tier="gold"]')).toBeVisible();
+  await lab.getByRole('button', { name: 'Back to accounts', exact: true }).click();
+  await setFilter(page, 'Tier', 'gold');
+  await expect.poll(() => new URL(gets.at(-1)!).searchParams.get('tier')).toBe('gold');
   await expect(cards.getByRole('listitem')).toHaveCount(1);
-  await expect(note).toHaveCount(0);
   await page.getByRole('button', { name: 'All', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Clear Class: A', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Clear Tier: Gold', exact: true })).toBeVisible();
   await expect.poll(() => new URL(gets.at(-1)!).searchParams.get('scope')).toBe('all');
-  expect(new URL(gets.at(-1)!).searchParams.get('class')).toBe('A');
-  await setFilter(page, 'Class', 'not_available');
-  await expect.poll(() => new URL(gets.at(-1)!).searchParams.get('class')).toBe('not_available');
-  await expect(cards.getByRole('heading')).toHaveText(['Class not_available Lab']);
-  await expect(note).toHaveCount(1);
-  await expect(cards.getByText('Class not available yet', { exact: true })).toHaveCount(0);
+  expect(new URL(gets.at(-1)!).searchParams.get('tier')).toBe('gold');
+  await setFilter(page, 'Tier', 'untiered');
+  await expect(cards.getByRole('heading')).toHaveText(['Tier untiered Lab']);
+  await expect(cards.locator('[data-tier]')).toHaveCount(0);
 });
 
 // The pricing browser configuration runs this suite on pricing-desktop and pricing-mobile.

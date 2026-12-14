@@ -6,13 +6,13 @@ import { openDataHealth } from './data-health-helpers';
 const territoryId = '22222222-2222-4222-8222-222222222222';
 const idOf = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const rows: AccountRow[] = Array.from({ length: 30 }, (_, index) => ({
-  id: idOf(index + 1), name: `Lab ${String(index + 1).padStart(2, '0')}`, city: 'Pune', appContacts: [],
+  id: idOf(index + 1), name: `Lab ${String(index + 1).padStart(2, '0')}`, city: 'Pune', tier: index === 1 ? 'untiered' : 'gold', appContacts: [],
   owner: { email: 'sales@example.test', territoryId, territoryName: 'West', since: '2026-10-01', version: 1 },
   location: null, lastVisit: null, nextVisitOn: '2026-10-21', lastOrderOn: null,
   class: { state: 'not_available', monthlyPaise: null, window: { from: '2026-07-01', to: '2026-09-30' } },
 }));
 const response = (flags: Partial<AccountsResponse>): AccountsResponse => ({
-  accounts: rows, page: { page: 1, pageSize: 50, total: rows.length },
+  tierMonth: '2026-10-01', accounts: rows, page: { page: 1, pageSize: 50, total: rows.length },
   owners: [{ email: 'sales@example.test', name: 'Salesperson' }], territories: [{ id: territoryId, name: 'West' }],
   canAssign: false, canEraseContacts: false, canSeePowerMap: false, actorEmail: 'sales@example.test', today: '2026-10-14',
   classPolicy: { aMinPaise: '20000000', bMinPaise: '7500000' }, ...flags,
@@ -38,6 +38,8 @@ const rowButton = (page: Page, name: string) => page.getByRole('list', { name: '
 test('phone: a row opens a full-screen lab page with five tabs and Back keeps the list scroll position', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await openAccounts(page, management);
+  await expect(page.getByRole('list', { name: 'Accounts', exact: true }).locator('[data-tier=gold]').first()).toBeVisible();
+  await expect(page.getByRole('listitem').filter({ hasText: 'Lab 02' }).locator('[data-tier]')).toHaveCount(0);
   await rowButton(page, 'Lab 20').scrollIntoViewIfNeeded();
   const before = await scroller(page).evaluate(element => element.scrollTop);
   expect(before).toBeGreaterThan(0);
@@ -75,7 +77,9 @@ test('a row shows one line and one button; the button opens the lab with the vis
   await page.setViewportSize({ width: 375, height: 812 });
   await openAccounts(page, sales);
   const row = page.getByRole('list', { name: 'Accounts', exact: true }).getByRole('listitem').first();
-  await expect(row.getByText('Pune · Next visit 21 Oct', { exact: false })).toBeVisible();
+  await expect(row.locator('p')).toHaveText('Pune · Gold · Next visit 21 Oct');
+  await expect(row.getByText('Gold', { exact: true })).toBeVisible();
+  await expect(row.getByText('Next visit 21 Oct', { exact: true })).toBeVisible();
   await expect(row.getByRole('button')).toHaveCount(2); // the name (opens the lab) and the one action
   await row.getByRole('button', { name: 'Log visit for Lab 01', exact: false }).click();
   await expect(lab(page).getByRole('form', { name: 'Log visit', exact: true })).toBeVisible();
@@ -94,15 +98,18 @@ test('list and map switch, and Not yet buying lives in the Filter sheet', async 
   await page.getByRole('button', { name: 'All', exact: true }).click();
   await page.getByRole('button', { name: 'Filter', exact: true }).click();
   const sheet = page.getByRole('dialog', { name: 'Refine accounts' });
-  await expect(sheet.getByLabel('Class', { exact: true })).toBeVisible();
+  await expect(sheet.getByLabel('Tier', { exact: true })).toBeVisible();
   await expect(sheet.getByLabel('Power Map', { exact: true })).toBeVisible();
   await expect(sheet.getByLabel('Owner', { exact: true })).toBeVisible();
   await expect(sheet.getByLabel('Territory', { exact: true })).toBeVisible();
-  await sheet.getByLabel('Class', { exact: true }).selectOption('A');
+  await expect(sheet.getByText('Tiers as of Oct 2026')).toBeVisible();
+  const tierRequest = page.waitForRequest(request => request.url().includes('/api/accounts?') && new URL(request.url()).searchParams.get('tier') === 'gold');
+  await sheet.getByLabel('Tier', { exact: true }).selectOption('gold');
+  await tierRequest;
   await sheet.getByRole('button', { name: 'Done', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Clear Class: A', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Clear Class: A', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Clear Class: A', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Clear Tier: Gold', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Clear Tier: Gold', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Clear Tier: Gold', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Map', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Map', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('list', { name: 'Accounts', exact: true })).toHaveCount(0);
@@ -141,7 +148,7 @@ test('Sales: the Filter sheet has no Owner or Territory', async ({ page }) => {
   await page.getByRole('button', { name: 'All', exact: true }).click();
   await page.getByRole('button', { name: 'Filter', exact: true }).click();
   const sheet = page.getByRole('dialog', { name: 'Refine accounts' });
-  await expect(sheet.getByLabel('Class', { exact: true })).toBeVisible();
+  await expect(sheet.getByLabel('Tier', { exact: true })).toBeVisible();
   await expect(sheet.getByLabel('Owner', { exact: true })).toHaveCount(0);
   await expect(sheet.getByLabel('Territory', { exact: true })).toHaveCount(0);
   await expect(sheet.getByLabel('Not yet buying')).toBeVisible();

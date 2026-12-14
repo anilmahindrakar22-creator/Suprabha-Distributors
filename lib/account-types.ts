@@ -1,4 +1,5 @@
 import { parseAddLabTestInput, parseLabMixInput, parseLabProfileInput, type AddLabTestInput, type LabMixInput, type LabProfileInput } from '@/lib/lab-mix';
+import { isGrowthTier, type GrowthTier } from '@/lib/growth-tier-types';
 import type { VisitReason } from '@/lib/my-actions-types';
 
 // D-19 (owner, 14 Oct 2026); bounding box with margin; used only to warn
@@ -41,7 +42,10 @@ export type AccountClassState = typeof accountClassStates[number];
 export function parseAccountClass(value: string | null): AccountClassState | null {
   return accountClassStates.includes(value as AccountClassState) ? value as AccountClassState : null;
 }
+export type AccountTier = GrowthTier;
+export const parseAccountTier = (value: unknown): AccountTier | null => isGrowthTier(value) ? value : null;
 export type AccountRow = {
+  tier?: AccountTier | null;
   id: string; name: string; city: string | null;
   tallyLedgerState?: 'no_ledger' | 'unlinked' | 'linked';
   appContacts: AppContact[];
@@ -54,6 +58,7 @@ export type AccountRow = {
   nextVisitOn: string | null; lastOrderOn: string | null;
 };
 export type AccountsResponse = {
+  tierMonth?: string | null;
   classPolicy: { aMinPaise: string; bMinPaise: string } | null;
   accounts: AccountRow[];
   page: { page: number; pageSize: number; total: number };
@@ -83,15 +88,16 @@ export function maskAccountMoney<T>(body: T, roles: readonly string[]): T {
   return copy(body) as T;
 }
 
-export type GetAccountsPayload = { search: string; scope: 'all' | 'mine'; page: number; ownerEmail?: string; territoryId?: string; unassignedTerritory?: true; class?: string; alert?: PowerAlert };
+export type GetAccountsPayload = { search: string; scope: 'all' | 'mine'; page: number; ownerEmail?: string; territoryId?: string; unassignedTerritory?: true; class?: string; tier?: AccountTier; alert?: PowerAlert };
 export function validateGetAccountsPayload(input: unknown): GetAccountsPayload | null {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
   const p = input as Record<string, unknown>;
-  const allowed = ['search', 'scope', 'page', 'ownerEmail', 'territoryId', 'unassignedTerritory', 'class', 'alert'];
+  const allowed = ['search', 'scope', 'page', 'ownerEmail', 'territoryId', 'unassignedTerritory', 'class', 'tier', 'alert'];
   if (Object.keys(p).some(key => !allowed.includes(key)) || typeof p.search !== 'string' || p.search.length > 120
     || (p.scope !== 'all' && p.scope !== 'mine') || !Number.isInteger(p.page) || (p.page as number) < 1 || (p.page as number) > 2_147_483_647
     || (p.ownerEmail !== undefined && (typeof p.ownerEmail !== 'string' || p.ownerEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(p.ownerEmail)))
     || (p.class !== undefined && !accountClassStates.includes(p.class as AccountClassState))
+    || (p.tier !== undefined && !isGrowthTier(p.tier))
     || (p.alert !== undefined && !powerAlerts.includes(p.alert as PowerAlert))
     || (p.unassignedTerritory !== undefined && p.unassignedTerritory !== true)
     || (p.unassignedTerritory === true && p.territoryId !== undefined)
