@@ -6,6 +6,11 @@ function full(): OrderKpiReport {
   data.cohort.orders = 12;
   data.cohort.completeStandardOrders = 12;
   data.orderToFirstDispatch = { sample: 10, medianHours: 5.5, p90Hours: 55.2, overnight: 3, missingEvidence: 2 };
+  data.sameDayDispatch = { numerator: 7, denominator: 10, percent: 70 };
+  data.perDay = [{ day: '2026-12-16', placed: 7, dispatched: 5 }, { day: '2026-12-17', placed: 5, dispatched: 5 }];
+  data.reworkByStep = [{ step: 'packed', orders: 1 }];
+  data.orderFill = { lines: { numerator: 19, denominator: 20, percent: 95 }, averageLinePercent: 97.5,
+    orders: { numerator: 9, denominator: 10, percent: 90 }, evidenceMissing: 2 };
   data.handoffs = data.handoffs.map(row => ({ ...row, sample: 10, medianHours: 2, p90Hours: 4 }));
   data.openOrderAgeing = [{ status: 'packed', orders: 2, oldestHours: null, missingAge: 2 }];
   data.orderRework = { numerator: 1, denominator: 2, percent: 50, unreviewed: 10 };
@@ -31,7 +36,20 @@ async function fixture(page: Page, data = full(), role = 'administrator', fails 
   return { recover: () => { fails = false; }, reads: () => reads };
 }
 test.beforeEach(async ({ page }) => { await page.setViewportSize({ width: 375, height: 812 }); });
-for (const width of [375, 1440]) test(`full report at ${width}`, async ({ page }) => {
+for (const width of [375, 1280]) test(`target states at ${width}`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 900 });
+  const data = full();
+  data.sameDayDispatch = { numerator: 6, denominator: 10, percent: 60 };
+  await fixture(page, data, 'operations');
+  const dashboard = page.locator('[data-surface="kpis"]');
+  await expect(dashboard.getByRole('region', { name: 'Order fill rate', exact: true })).toContainText('Target 95% or more');
+  for (const label of ['On target', 'Below target', 'Too early to judge']) await expect(dashboard.getByText(label, { exact: true })).toHaveCount(1);
+  await expect(dashboard.getByRole('region', { name: 'Corrections', exact: true })).toContainText('based on 2 reviewed orders');
+  await expect(dashboard.getByRole('region', { name: 'Tally check', exact: true }).locator('[data-target-status]')).toHaveCount(0);
+  await expect(dashboard.locator('[data-target-tick]')).toHaveCount(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+});
+for (const width of [375, 1280]) test(`full report at ${width}`, async ({ page }) => {
   await page.setViewportSize({ width, height: 900 });
   const state = await fixture(page);
   const dashboard = page.locator('[data-surface="kpis"]');
@@ -40,9 +58,11 @@ for (const width of [375, 1440]) test(`full report at ${width}`, async ({ page }
   await expect(dashboard).toContainText('5.5 h'); await expect(dashboard).toContainText('2.3 days');
   await expect(dashboard).toContainText('age unknown'); await expect(dashboard).toContainText('2 missing evidence');
   await expect(dashboard).not.toContainText('\u20b9');
-  for (const title of ['Orders', 'Order to first dispatch', 'Waiting between steps', 'Open orders by status', 'Corrections', 'Stock shortages', 'Tally check']) {
+  for (const title of ['Orders', 'Order to first dispatch', 'Orders per day', 'Waiting between steps', 'Open orders by status', 'Tally check']) {
     await expect(dashboard.getByRole('region', { name: title, exact: true }).locator('[data-graphic]')).toHaveCount(1);
   }
+  for (const title of ['Corrections', 'Order fill rate']) await expect(dashboard.getByRole('region', { name: title, exact: true }).locator('[data-graphic]')).toHaveCount(2);
+  for (const text of ['Lines packed in full: 19 of 20', 'Average line fill 97.5%', 'Orders packed in full: 9 of 10', 'Dispatched the same day: 7 of 10 (70%)', 'Today: 5 placed, 5 dispatched', 'Corrections by step']) await expect(dashboard).toContainText(text);
   await expect(dashboard).toContainText('Test item: 1 order');
   await expect(dashboard).not.toContainText('1 orders');
   await expect(dashboard).toContainText('Packed: 2 orders');
@@ -63,6 +83,8 @@ test('no orders', async ({ page }) => {
 });
 test('missing samples and percents', async ({ page }) => {
   const data = full(); data.orderToFirstDispatch.sample = 0; data.orderRework.denominator = 0; data.stockShortage.denominator = 0;
+  data.sameDayDispatch = { numerator: 0, denominator: 0, percent: null };
+  data.orderFill.lines = { numerator: 0, denominator: 0, percent: null };
   await fixture(page, data);
   const dashboard = page.locator('[data-surface="kpis"]');
   for (const text of ['No dispatched orders yet', 'No orders reviewed yet', 'No packed orders yet']) await expect(dashboard.getByText(text, { exact: true })).toBeVisible();

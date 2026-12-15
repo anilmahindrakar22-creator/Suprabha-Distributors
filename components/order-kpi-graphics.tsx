@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { orderKpiTargets, targetStatus, targetText } from '@/lib/order-kpi-targets';
 import { orderKpiLabels, type OrderKpiReport } from '@/lib/order-kpi';
 
 export const orderNoun = (count: number) => count === 1 ? 'order' : 'orders';
@@ -6,6 +7,7 @@ export const orderCount = (count: number) => `${count} ${orderNoun(count)}`;
 export const kpiHours = (value: number | null) => value === null ? '—' : value < 48 ? `${+value.toFixed(1)} h` : `${+(value / 24).toFixed(1)} days`;
 export const kpiLabel = (value: string) => orderKpiLabels[value as keyof typeof orderKpiLabels] ?? value.replaceAll('_', ' ');
 export function statusLabel(value: string) {
+  if (value in orderKpiLabels) return kpiLabel(value);
   const words = value.replaceAll('_', ' ').replace(/\btally\b/gi, 'Tally');
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
@@ -16,16 +18,24 @@ function Graphic({ name, summary, children }: { name: string; summary: string; c
   // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
   return <div data-graphic={name} role="img" aria-label={summary} className="min-w-0 space-y-2 text-xs">{children}</div>;
 }
-function Bar({ value, total }: { value: number; total: number }) {
-  return total > 0 ? <div data-bar className="h-2 overflow-hidden rounded bg-sf-line"><div className="h-full bg-sf-brand" style={{ width: width(value, total) }} /></div> : null;
+export function TargetIndicator({ rate, target, reviewed = false }: { rate: { numerator: number; denominator: number; percent: number | null }; target: { percent: number; direction: 'min' | 'max' }; reviewed?: boolean }) {
+  const status = targetStatus(rate, target);
+  const tone = status === 'met' ? 'bg-sf-success-soft text-sf-success' : status === 'missed' ? 'bg-sf-warning-soft text-sf-warning' : 'bg-sf-line text-sf-muted';
+  return <div className="space-y-1 text-xs"><p className="text-sf-muted">{targetText(target)}</p>{status !== 'no_data' ? <div className="flex flex-wrap items-center gap-1"><span data-target-status={status} className={`rounded-full px-2 py-0.5 ${tone}`}>{status === 'met' ? 'On target' : status === 'missed' ? 'Below target' : 'Too early to judge'}</span>{reviewed || status === 'too_early' ? <span className="text-sf-muted">based on {rate.denominator} {reviewed ? 'reviewed ' : ''}{orderNoun(rate.denominator)}</span> : null}</div> : null}</div>;
+}
+function TargetTick({ percent }: { percent: number }) {
+  return <span data-target-tick aria-hidden="true" className="absolute inset-y-0 border-l-2 border-sf-body" style={{ left: `${percent}%` }} />;
+}
+function Bar({ value, total, target }: { value: number; total: number; target?: number }) {
+  return total > 0 ? <div data-bar className="relative h-2 overflow-hidden rounded bg-sf-line"><div className="h-full bg-sf-brand" style={{ width: width(value, total) }} />{target !== undefined ? <TargetTick percent={target} /> : null}</div> : null;
 }
 type Segment = { label: string; count: number; tone?: 'warning' | 'muted' };
-function Segments({ rows, total }: { rows: Segment[]; total: number }) {
-  return <>{total > 0 ? <div data-bar className="flex h-2 overflow-hidden rounded bg-sf-line">{rows.map((row, index) => {
+function Segments({ rows, total, target }: { rows: Segment[]; total: number; target?: number }) {
+  return <>{total > 0 ? <div data-bar className="relative flex h-2 overflow-hidden rounded bg-sf-line">{rows.map((row, index) => {
     const remaining = Math.max(0, 100 - rows.slice(0, index).reduce((sum, previous) => sum + Number.parseFloat(width(previous.count, total)), 0));
     const size = Math.min(remaining, Number.parseFloat(width(row.count, total)));
     return <div key={row.label} className={row.tone === 'warning' ? 'bg-sf-warning' : row.tone === 'muted' ? 'bg-sf-brand/20' : 'bg-sf-brand'} style={{ width: `${size}%` }} />;
-  })}</div> : null}<div className="flex flex-wrap gap-x-3 gap-y-1">{rows.map(row => <span key={row.label}>{row.label}: {row.count}</span>)}</div></>;
+  })}{target !== undefined ? <TargetTick percent={target} /> : null}</div> : null}<div className="flex flex-wrap gap-x-3 gap-y-1">{rows.map(row => <span key={row.label}>{row.label}: {row.count}</span>)}</div></>;
 }
 export function OrdersGraphic({ complete }: { complete: number }) {
   return <Graphic name="orders" summary={`${orderCount(complete)} with every step recorded toward 30 orders`}><Bar value={complete} total={complete > 0 ? 30 : 0} /></Graphic>;
@@ -54,6 +64,55 @@ export function CorrectionsGraphic({ data }: { data: OrderKpiReport['orderRework
   const rows: Segment[] = [{ label: 'Corrected', count: data.numerator, tone: 'warning' }, { label: 'Reviewed and clear', count: Math.max(0, data.denominator - data.numerator) }, { label: 'Not reviewed', count: data.unreviewed, tone: 'muted' }];
   return <Graphic name="corrections" summary={rows.map(row => `${row.label}: ${row.count}`).join('; ')}><Segments rows={rows} total={data.denominator > 0 ? data.denominator + data.unreviewed : 0} /></Graphic>;
 }
+export function ReworkByStepGraphic({ rows }: { rows: OrderKpiReport['reworkByStep'] }) {
+  const steps = rows.slice(0, 5);
+  const max = Math.max(0, ...steps.map(row => safe(row.orders)));
+  if (!max) return null;
+  return <Graphic name="rework-by-step" summary={steps.map(row => `${statusLabel(row.step)}: ${orderCount(row.orders)}`).join('; ')}>
+    <p className="font-semibold">Corrections by step</p>
+    {steps.map(row => <div key={row.step}><div className="flex justify-between gap-2"><span>{statusLabel(row.step)}</span><span>{row.orders}</span></div><Bar value={row.orders} total={max} /></div>)}
+  </Graphic>;
+}
+export function OrderFillGraphic({ data }: { data: OrderKpiReport['orderFill'] }) {
+  if (!data.lines.denominator) return <p>No packed orders yet</p>;
+  const summary = `Lines packed in full: ${data.lines.numerator} of ${data.lines.denominator}; ${data.lines.percent}%` +
+    (data.averageLinePercent === null ? '' : `; Average line fill ${data.averageLinePercent}%`) +
+    `; Orders packed in full: ${data.orders.numerator} of ${data.orders.denominator}`;
+  return <>
+    <p className="text-2xl font-bold">{data.lines.percent}%</p>
+    <TargetIndicator rate={data.lines} target={orderKpiTargets.orderFill} />
+    <Graphic name="order-fill" summary={summary}>
+    <p>Lines packed in full: {data.lines.numerator} of {data.lines.denominator}</p>
+    <Bar value={data.lines.numerator} total={data.lines.denominator} target={orderKpiTargets.orderFill.percent} />
+    {data.averageLinePercent !== null ? <p>Average line fill {data.averageLinePercent}%</p> : null}
+    <p>Orders packed in full: {data.orders.numerator} of {data.orders.denominator}</p>
+  </Graphic></>;
+}
+export function PerDayGraphic({ rows }: { rows: OrderKpiReport['perDay'] }) {
+  const placed = rows.reduce((sum, row) => sum + row.placed, 0);
+  const dispatched = rows.reduce((sum, row) => sum + row.dispatched, 0);
+  const max = Math.max(1, ...rows.flatMap(row => [safe(row.placed), safe(row.dispatched)]));
+  const dateLabel = (day: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' }).format(new Date(day + 'T00:00:00Z'));
+  const today = rows.at(-1);
+  return <>
+    <Graphic name="per-day" summary={`Last ${rows.length} days: ${placed} placed, ${dispatched} dispatched`}>
+      <svg viewBox="0 0 280 90" aria-hidden="true" className="w-full">
+        {rows.map((row, index) => {
+          const slot = 280 / rows.length;
+          const x = index * slot + slot / 2;
+          return <g key={row.day}>
+            <rect x={x - 6} y={80 - safe(row.placed) / max * 72} width="12" height={safe(row.placed) / max * 72} fill="#0d9488" />
+            <circle cx={x} cy={80 - safe(row.dispatched) / max * 72} r="3" fill="#134e4a" />
+          </g>;
+        })}
+      </svg>
+      <p><span className="text-teal-600">Placed</span> / <span className="text-teal-900">Dispatched</span></p>
+      {today ? <div className="flex justify-between"><span>{dateLabel(rows[0].day)}</span><span>{dateLabel(today.day)}</span></div> : null}
+    </Graphic>
+    {!placed ? <p>No orders yet</p> : null}
+    <p>Today: {today?.placed ?? 0} placed, {today?.dispatched ?? 0} dispatched</p>
+  </>;
+}
 export function ShortagesGraphic({ data }: { data: OrderKpiReport['stockShortage'] }) {
   const items = data.items.slice(0, 5);
   const max = Math.max(0, ...items.map(row => safe(row.orders)));
@@ -62,5 +121,5 @@ export function ShortagesGraphic({ data }: { data: OrderKpiReport['stockShortage
 }
 export function TallyGraphic({ data }: { data: OrderKpiReport['tallyInvoiceVerification'] }) {
   const rows: Segment[] = [{ label: kpiLabel('verified'), count: data.invoiceStates.verified ?? data.numerator }, ...Object.entries(data.invoiceStates).filter(([state]) => state !== 'verified').map(([state, count]) => ({ label: kpiLabel(state), count, tone: 'warning' as const }))];
-  return <Graphic name="tally" summary={rows.map(row => `${row.label}: ${row.count}`).join('; ')}><Segments rows={rows} total={data.denominator} /></Graphic>;
+  return <Graphic name="tally" summary={rows.map(row => `${row.label}: ${row.count}`).join('; ')}><Segments rows={rows} total={data.denominator} target={orderKpiTargets.tallyVerified.percent} /></Graphic>;
 }

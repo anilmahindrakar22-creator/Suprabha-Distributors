@@ -19,6 +19,12 @@ describe('KPI route', () => {
     const body = await response.text();
     for (const privateValue of ['customerName', 'orderNumber', 'tallyInvoiceNumber', 'Private customer', 'PRIVATE-ORDER', 'PRIVATE-INVOICE']) expect(body).not.toContain(privateValue);
     expect(JSON.parse(body).cohort.orders).toBe(1);
+    expect(JSON.parse(body)).toMatchObject({
+      orderFill: { evidenceMissing: 1, lines: { denominator: 0 }, averageLinePercent: null },
+      sameDayDispatch: { denominator: 0, percent: null }, reworkByStep: [],
+      perDay: [{ day: '2026-12-16', placed: 1, dispatched: 0 }, { day: '2026-12-17', placed: 0, dispatched: 0 }],
+    });
+    expect(body).not.toMatch(/"[^"\n]*(?:price|cost|amount|margin|gp)[^"\n]*"\s*:/i);
     expect(mocks.gateway).toHaveBeenCalledWith('actor@example.test', 'get_order_kpi_report', {}, 15_000);
   });
   it.each([400, 403, 409, 429, 502, 503])('hides gateway details with status %s', async status => { mocks.gateway.mockRejectedValue(new OrderGatewayError('Private customer PRIVATE-INVOICE', status)); const response = await GET(); expect(response.status).toBe(status); expect(await response.json()).toEqual({ error: 'KPIs could not be loaded.' }); });

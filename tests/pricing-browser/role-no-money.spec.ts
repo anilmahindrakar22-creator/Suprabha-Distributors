@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { report } from '../../lib/order-kpi';
+import { report, type OrderKpiReport } from '../../lib/order-kpi';
 import { stockFlowSurfaces } from '../../lib/stockflow-surfaces';
 import { billingSheet, orderBootstrap, orderLine, orderSummary, purchaseOrder, purchaseOrderLine, toOrderItem, toOrderResponse } from '../fixtures/api-builders';
 import { BILLING_MONEY_KEY, nullMoney, OPERATIONS_MONEY_KEY } from './fixtures/role-no-money';
@@ -26,7 +26,7 @@ const screens: Record<string, { label: string; marker: string }> = {
   kpis: { label: 'KPIs', marker: 'Real orders from 16 Dec 2026' },
 };
 
-async function mockReads(page: Page, role: Role, screen: string, unmocked: string[]) {
+async function mockReads(page: Page, role: Role, screen: string, unmocked: string[], configureKpis?: (data: OrderKpiReport) => void) {
   const key = role === 'operations' ? OPERATIONS_MONEY_KEY : BILLING_MONEY_KEY;
   const now = new Date().toISOString();
   const orders = [141, 142].map((number, index) => ({
@@ -83,10 +83,16 @@ async function mockReads(page: Page, role: Role, screen: string, unmocked: strin
     data.cohort.orders = 12;
     data.cohort.completeStandardOrders = 12;
     data.orderToFirstDispatch = { sample: 10, medianHours: 5.5, p90Hours: 55.2, overnight: 3, missingEvidence: 2 };
+    data.sameDayDispatch = { numerator: 7, denominator: 10, percent: 70 };
+    data.perDay = [{ day: '2026-12-16', placed: 7, dispatched: 5 }, { day: '2026-12-17', placed: 5, dispatched: 5 }];
+    data.reworkByStep = [{ step: 'packed', orders: 1 }];
+    data.orderFill = { lines: { numerator: 19, denominator: 20, percent: 95 }, averageLinePercent: 97.5,
+      orders: { numerator: 9, denominator: 10, percent: 90 }, evidenceMissing: 2 };
     data.handoffs = data.handoffs.map(row => ({ ...row, sample: 10, medianHours: 2, p90Hours: 4 }));
     data.openOrderAgeing = [{ status: 'packed', orders: 2, oldestHours: null, missingAge: 2 }];
     data.orderRework = { numerator: 1, denominator: 2, percent: 50, unreviewed: 10 };
     data.stockShortage = { numerator: 1, denominator: 10, percent: 10, packingEvidenceMissing: 2, items: [{ item: 'Test item', orders: 1 }] };
+    configureKpis?.(data);
     await read('order-kpi', data);
   }
   await read('orders**', (url: URL) => {
@@ -219,8 +225,11 @@ test.describe('Operations never sees money; Billing never sees cost, margin or G
         const target = screens[screen];
         expect(target, `Missing coverage for ${screen}`).toBeDefined();
         if (info.project.name.includes('mobile')) await page.setViewportSize({ width: 375, height: 812 });
+        else if (screen === 'kpis') await page.setViewportSize({ width: 1280, height: 900 });
         const unmocked: string[] = [];
-        const orders = await mockReads(page, role, screen, unmocked);
+        const orders = await mockReads(page, role, screen, unmocked, data => {
+          data.sameDayDispatch = { numerator: 6, denominator: 10, percent: 60 };
+        });
         try {
           await page.goto(`/?view=frame&role=${role}&roles=${role}`);
           const stock = page.frameLocator('iframe[title="Suprabha stock dashboard"]');
@@ -246,6 +255,12 @@ test.describe('Operations never sees money; Billing never sees cost, margin or G
             await expect(main.getByText(target.marker, { exact: false }).filter({ visible: true }).first()).toBeVisible();
           }
           await expandDetails(page, main);
+          if (screen === 'kpis') {
+            await expect(main).toContainText('Target 95% or more');
+            for (const label of ['On target', 'Below target', 'Too early to judge']) await expect(main.getByText(label, { exact: true })).toHaveCount(1);
+            await expect(main.getByRole('region', { name: 'Tally check', exact: true }).locator('[data-target-status]')).toHaveCount(0);
+            for (const text of ['Order fill rate', 'Lines packed in full: 19 of 20', 'Dispatched the same day: 6 of 10 (60%)', 'Orders per day', 'Today: 5 placed, 5 dispatched', 'Corrections by step']) await expect(main).toContainText(text);
+          }
           noMoney(await main.innerText(), role, `${screen} main`);
           if (screen === 'requests' && role === 'operations') await expect(main.getByText(poNumber, { exact: true })).toBeVisible();
           if (screen === 'orders') {

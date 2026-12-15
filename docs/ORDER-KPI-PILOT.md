@@ -2,6 +2,17 @@
 
 The pilot starts on 16 December 2026 at 00:00 IST, assuming the office opens that day. The query selects new, unarchived real orders from that cutoff and excludes the audited test-order archives. Keep test activity in acceptance. If the office is closed on 16 December, use the next working day's cutoff in the report SQL before collecting the baseline.
 
+## New daily measures
+
+- **Order fill rate:** the share of requested lines packed in full, plus the average percentage packed per line. Each line has equal weight because units differ. Orders packed in full use only orders with a complete, consistent packing record; missing records appear separately. These use the same evidence as stock shortages.
+- **Dispatched the same day:** the share of orders with a recorded first dispatch that were placed and first dispatched on the same India calendar day.
+- **Orders per day:** non-cancelled cohort orders placed and first dispatched on each of the last 14 India days, ending today and starting no earlier than the pilot. Empty days show zero.
+- **Corrections by step:** each corrected order counts once, at its first recorded correcting step. Tally corrections and corrections established only by a review are counted under Billing review; edits without a recorded step use Step not recorded.
+
+## Targets
+
+Owner decision, 15 December 2026: lines packed in full at least 95%, same-day dispatch at least 70%, corrections at most 5% of reviewed orders, and Tally verified at least 95%. Status needs a minimum sample of 10 in the measure's denominator (lines for fill, orders for the others). Smaller samples are too early to judge; missing rates have no status. Targets live in code and changing them needs a release.
+
 ## Run the report
 
 From this checkout, use PowerShell 7.4 or later and Node.js 24. The connection below uses the office PostgreSQL client and production certificate. Enter the database owner password at the private PostgreSQL prompt.

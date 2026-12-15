@@ -138,5 +138,78 @@ test('strict aggregate parser rejects private keys, unknown fields and invalid v
   assert.throws(() => parseOrderKpiReport({ ...result, cohort: { ...result.cohort, orders: NaN } }));
   assert.throws(() => parseOrderKpiReport({ ...result, cohort: { ...result.cohort, orders: Infinity } }));
   assert.throws(() => parseOrderKpiReport({ ...result, started: 'true' }));
+  const { orderFill: omitted, ...missingFill } = result;
+  assert.ok(omitted);
+  assert.throws(() => parseOrderKpiReport(missingFill));
+  assert.throws(() => parseOrderKpiReport({ ...result, orderFill: { ...result.orderFill, averageLinePercent: Infinity } }));
+});
+
+test('fill uses equally weighted lines and excludes missing packing evidence', () => {
+  const packed = order('full');
+  packed.events[1].afterLines![0].fulfilledQuantity = 2;
+  const full = report({ ...inputs, orders: [packed] });
+  assert.deepEqual(full.orderFill, { lines: { numerator: 1, denominator: 1, percent: 100 },
+    averageLinePercent: 100, orders: { numerator: 1, denominator: 1, percent: 100 }, evidenceMissing: 0 });
+  const short = order('short');
+  short.lines = [{ tallyKey: 'kit', quantity: 2 }, { tallyKey: 'box', quantity: 10 }, { tallyKey: 'unit', quantity: 100 }];
+  short.events[1] = { ...short.events[1], linesUpdated: 3, afterLines: [
+    { tallyKey: 'kit', fulfilledQuantity: 1 }, { tallyKey: 'box', fulfilledQuantity: 10 }, { tallyKey: 'unit', fulfilledQuantity: 100 },
+  ] };
+  const result = report({ ...inputs, orders: [short, order('missing', { events: [] })] });
+  assert.deepEqual(result.orderFill, { lines: { numerator: 2, denominator: 3, percent: 66.7 },
+    averageLinePercent: 83.3, orders: { numerator: 0, denominator: 1, percent: 0 }, evidenceMissing: 1 });
+  // (1/2 + 10/10 + 100/100) / 3 = 83.3%, regardless of units.
+  assert.deepEqual(result.stockShortage, { numerator: 1, denominator: 1, percent: 100,
+    packingEvidenceMissing: 1, items: [{ item: 'kit', orders: 1 }] });
+  const combined = report({ ...inputs, orders: [packed, short] });
+  assert.equal(combined.orderFill.averageLinePercent, 87.5);
+  assert.equal(combined.orderFill.orders.percent, 50);
+  const missing = report({ ...inputs, orders: [order('missing', { events: [] })] });
+  assert.equal(missing.orderFill.lines.percent, null);
+  assert.equal(missing.orderFill.averageLinePercent, null);
+});
+
+test('same-day dispatch uses first dispatch and India dates', () => {
+  const same = order('same', { status: 'dispatched' });
+  same.events.push(event('status_changed', 7, 'ready_for_dispatch', 'dispatched'),
+    { ...event('status_changed', 8, 'ready_for_dispatch', 'dispatched'), createdAt: at(8, 17) });
+  const overnight = order('overnight', { status: 'dispatched' });
+  overnight.events.push(event('status_changed', 20, 'ready_for_dispatch', 'dispatched'));
+  const result = report({ ...inputs, orders: [same, overnight, order('missing', { status: 'dispatched', events: [] })] });
+  assert.deepEqual(result.sameDayDispatch, { numerator: 1, denominator: 2, percent: 50 });
+  assert.deepEqual(result.perDay, [
+    { day: '2026-12-16', placed: 3, dispatched: 1 }, { day: '2026-12-17', placed: 0, dispatched: 1 },
+  ]);
+});
+
+test('daily counts zero-fill, clip to pilot start, and apply the India boundary', () => {
+  const boundary = order('boundary', { createdAt: at(20), events: [] });
+  const result = report({ ...inputs, asOf: at(12, 18), orders: [boundary, order('cancelled', { status: 'cancelled' })] });
+  assert.deepEqual(result.perDay, [
+    { day: '2026-12-16', placed: 0, dispatched: 0 }, { day: '2026-12-17', placed: 1, dispatched: 0 },
+    { day: '2026-12-18', placed: 0, dispatched: 0 },
+  ]);
+  const window = report({ ...inputs, asOf: at(12, 31), orders: [boundary] });
+  assert.equal(window.perDay.length, 14);
+  assert.equal(window.perDay[0].day, '2026-12-18');
+  assert.equal(window.perDay.at(-1)!.day, '2026-12-31');
+  assert.ok(window.perDay.every(row => row.placed === 0 && row.dispatched === 0));
+  assert.deepEqual(report({ ...inputs, asOf: at(12, 15), orders: [] }).perDay, []);
+});
+
+test('corrections count once at the first correcting step including reviews and overrides', () => {
+  const edited = order('edit');
+  edited.events.push(event('order_edited', 7, 'packed', 'packed', {
+    beforeLines: [{ tallyKey: 'kit', quantity: 2 }], afterLines: [{ tallyKey: 'kit', quantity: 3 }],
+  }), event('billing_reconciliation_reviewed', 8, 'packed', 'packed', { outcome: 'tally_corrected' }));
+  const reviewed = order('review');
+  reviewed.events.push(event('billing_reconciliation_reviewed', 9, 'packed', 'packed', { outcome: 'tally_corrected' }));
+  const unknown = order('unknown');
+  unknown.events.push({ ...edited.events.at(-2)!, fromStatus: null });
+  const result = report({ ...inputs, orders: [edited, reviewed, order('override'), unknown] }, { override: 'corrected', edit: 'corrected' });
+  assert.deepEqual(result.reworkByStep, [
+    { step: 'billing_review', orders: 2 }, { step: 'packed', orders: 1 }, { step: 'unknown', orders: 1 },
+  ]);
+  assert.deepEqual(result.orderRework, { numerator: 4, denominator: 4, percent: 100, unreviewed: 0 });
 });
 

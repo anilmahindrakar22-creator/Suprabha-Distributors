@@ -57,7 +57,7 @@ function quantityMap(lines: KpiLine[] | null | undefined, field: 'quantity' | 'f
   return result;
 }
 
-function shortageItems(order: KpiOrder, events: KpiEvent[], firstPack: KpiEvent | undefined) {
+function packingEvidence(order: KpiOrder, events: KpiEvent[], firstPack: KpiEvent | undefined) {
   if (!firstPack) return null;
   // The Pack buttons save one complete fulfilment decision just before advancing.
   const predecessor = events.slice(0, events.indexOf(firstPack)).findLast(event =>
@@ -69,19 +69,20 @@ function shortageItems(order: KpiOrder, events: KpiEvent[], firstPack: KpiEvent 
   if (!packed || !requested || packed.size !== requested.size ||
       Number(predecessor.linesUpdated) !== requested.size ||
       [...requested].some(([key, qty]) => !packed.has(key) || qty <= 0 || packed.get(key)! > qty)) return null;
-  return [...requested].filter(([key, qty]) => packed.get(key)! < qty).map(([key]) => key);
+  return { requested, packed };
 }
 
 function auditCorrection(events: KpiEvent[]) {
-  return events.some(event => {
-    if (event.eventType === 'billing_reconciliation_reviewed') return event.outcome === 'tally_corrected';
+  for (const event of events) {
+    if (event.eventType === 'billing_reconciliation_reviewed' && event.outcome === 'tally_corrected') return 'billing_review';
     if (event.eventType !== 'order_edited' ||
-        (event.fromStatus !== null && ['phone_order_received', 'awaiting_confirmation', 'awaiting_approval'].includes(event.fromStatus))) return false;
+        (event.fromStatus !== null && ['phone_order_received', 'awaiting_confirmation', 'awaiting_approval'].includes(event.fromStatus))) continue;
     const before = quantityMap(event.beforeLines, 'quantity');
     const after = quantityMap(event.afterLines, 'quantity');
-    return before && after && (before.size !== after.size ||
-      [...before].some(([key, quantity]) => after.get(key) !== quantity));
-  });
+    if (before && after && (before.size !== after.size ||
+      [...before].some(([key, quantity]) => after.get(key) !== quantity))) return event.fromStatus ?? 'unknown';
+  }
+  return null;
 }
 
 export function report(input: OrderKpiInput, reviews: Record<string, 'clear' | 'corrected'> = {}) {
@@ -104,6 +105,15 @@ export function report(input: OrderKpiInput, reviews: Record<string, 'clear' | '
     { name: 'billing-to-dispatch', samples: [], missing: 0 },
   ];
   const dispatch: [number, number][] = [];
+  const perDay: { day: string; placed: number; dispatched: number }[] = [];
+  if (now >= start) {
+    const lastDay = Date.parse(indiaDay.format(now) + 'T00:00:00Z');
+    const firstDay = Math.max(Date.parse(indiaDay.format(start) + 'T00:00:00Z'), lastDay - 13 * 24 * hour);
+    for (let day = firstDay; day <= lastDay; day += 24 * hour) {
+      perDay.push({ day: indiaDay.format(day), placed: 0, dispatched: 0 });
+    }
+  }
+  const reworkSteps = new Map<string, number>();
   const open = new Map<string, { status: string; orders: number; oldestHours: number | null; missingAge: number }>();
   const shortages = new Map<string, { item: string; orders: number }>();
   const invoiceStates: Partial<Record<InvoiceState, number>> = {};
@@ -111,6 +121,7 @@ export function report(input: OrderKpiInput, reviews: Record<string, 'clear' | '
   let reviewed = 0, corrected = 0, alternateWorkflow = 0, approvedBeforePacking = 0;
   let verifiedInvoices = 0, billedOrders = 0, verifiedWithLineDifferences = 0, awaitingInvoiceDetail = 0;
   let completeStandardOrders = 0, dispatchEvidenceMissing = 0;
+  let linesFull = 0, linesTotal = 0, lineFill = 0;
   const invoiceSource = Array.isArray(input.tallyInvoices) ? input.tallyInvoices as TallyInvoice[] : undefined;
   const invoiceStamp = input.snapshotFetchedAt || 'missing-tally-timestamp';
 
@@ -131,6 +142,10 @@ export function report(input: OrderKpiInput, reviews: Record<string, 'clear' | '
     const approvedAt = Date.parse(approval?.createdAt ?? '');
     const billedAt = Date.parse(billed?.createdAt ?? '');
     const sentAt = Date.parse(sent?.createdAt ?? '');
+    const placedDay = perDay.find(row => row.day === indiaDay.format(createdAt));
+    if (placedDay) placedDay.placed++;
+    const dispatchedDay = sent && perDay.find(row => row.day === indiaDay.format(sentAt));
+    if (dispatchedDay) dispatchedDay.dispatched++;
     if (sent) dispatch.push([createdAt, sentAt]);
     else if (['dispatched', 'delivered'].includes(order.status)) dispatchEvidenceMissing++;
 
@@ -163,9 +178,16 @@ export function report(input: OrderKpiInput, reviews: Record<string, 'clear' | '
 
     if (firstPack || events.some(event => transition(event, 'billed_in_tally')) ||
         ['packed', 'awaiting_tally_billing', 'billed_in_tally', 'ready_for_dispatch', 'dispatched', 'delivered'].includes(order.status)) {
-      const missing = shortageItems(order, events, firstPack);
-      if (missing === null) packingEvidenceMissing++;
+      const evidence = packingEvidence(order, events, firstPack);
+      if (evidence === null) packingEvidenceMissing++;
       else {
+        const { requested, packed } = evidence;
+        const missing = [...requested].filter(([key, qty]) => packed.get(key)! < qty).map(([key]) => key);
+        linesTotal += requested.size;
+        for (const [key, qty] of requested) {
+          if (packed.get(key)! >= qty) linesFull++;
+          lineFill += Math.min(1, packed.get(key)! / qty);
+        }
         packedWithEvidence++;
         if (missing.length) shortageOrders++;
         for (const key of missing) {
@@ -178,9 +200,14 @@ export function report(input: OrderKpiInput, reviews: Record<string, 'clear' | '
 
     const reviewedOutcome = Object.hasOwn(reviews, order.orderNumber) ? reviews[order.orderNumber] : undefined;
     if (reviewedOutcome !== undefined && !['clear', 'corrected'].includes(reviewedOutcome)) throw new Error('Invalid correction review outcome.');
-    const hasCorrection = auditCorrection(events) || reviewedOutcome === 'corrected';
+    const step = auditCorrection(events);
+    const hasCorrection = step !== null || reviewedOutcome === 'corrected';
     if (hasCorrection || reviewedOutcome === 'clear') reviewed++;
-    if (hasCorrection) corrected++;
+    if (hasCorrection) {
+      corrected++;
+      const correctionStep = step ?? 'billing_review';
+      reworkSteps.set(correctionStep, (reworkSteps.get(correctionStep) ?? 0) + 1);
+    }
 
     if (billed || order.tallyInvoiceNumber || events.some(event => event.eventType === 'challan_billed') || order.status === 'billed_in_tally') {
       billedOrders++;
@@ -195,10 +222,18 @@ export function report(input: OrderKpiInput, reviews: Record<string, 'clear' | '
     }
   }
 
+  const dispatchSummary = summary(dispatch);
   return {
     pilotStart: input.pilotStart, asOf: input.asOf, started: now >= start,
     cohort: { orders: orders.length, cancelled, completeStandardOrders, alternateWorkflow, approvedBeforePacking },
-    orderToFirstDispatch: { ...summary(dispatch), missingEvidence: dispatchEvidenceMissing },
+    orderToFirstDispatch: { ...dispatchSummary, missingEvidence: dispatchEvidenceMissing },
+    sameDayDispatch: rate(dispatchSummary.sample - dispatchSummary.overnight, dispatchSummary.sample),
+    perDay,
+    reworkByStep: [...reworkSteps].map(([step, orders]) => ({ step, orders }))
+      .sort((a, b) => b.orders - a.orders || a.step.localeCompare(b.step)),
+    orderFill: { lines: rate(linesFull, linesTotal),
+      averageLinePercent: linesTotal ? +(100 * lineFill / linesTotal).toFixed(1) : null,
+      orders: rate(packedWithEvidence - shortageOrders, packedWithEvidence), evidenceMissing: packingEvidenceMissing },
     handoffs: stages.map(({ name, samples, missing }) => ({ name, ...summary(samples), missingEvidence: missing })),
     openOrderAgeing: [...open.values()].sort((a, b) => (b.oldestHours ?? -1) - (a.oldestHours ?? -1))
       .map(group => ({ ...group, oldestHours: group.oldestHours === null ? null : +group.oldestHours.toFixed(2) })),
@@ -212,6 +247,12 @@ export function report(input: OrderKpiInput, reviews: Record<string, 'clear' | '
 }
 
 export const orderKpiLabels = {
+  orderFill: 'Order fill rate',
+  sameDayDispatch: 'Dispatched the same day',
+  perDay: 'Orders per day',
+  reworkByStep: 'Corrections by step',
+  billing_review: 'Billing review',
+  unknown: 'Step not recorded',
   orderToFirstDispatch: 'Placed to first dispatch',
   handoffs: 'Time between steps',
   openOrderAgeing: 'Time in current step',
@@ -251,6 +292,10 @@ const validReport = shape({
   cohort: shape({ orders: finite, cancelled: finite, completeStandardOrders: finite,
     alternateWorkflow: finite, approvedBeforePacking: finite }),
   orderToFirstDispatch: shape(summaryFields),
+  sameDayDispatch: shape(rateFields),
+  perDay: array(shape({ day: text, placed: finite, dispatched: finite })),
+  reworkByStep: array(shape({ step: text, orders: finite })),
+  orderFill: shape({ lines: shape(rateFields), averageLinePercent: nullable(finite), orders: shape(rateFields), evidenceMissing: finite }),
   handoffs: array(shape({ name: value => typeof value === 'string' && stageNames.includes(value), ...summaryFields })),
   openOrderAgeing: array(shape({ status: text, orders: finite, oldestHours: nullable(finite), missingAge: finite })),
   orderRework: shape({ ...rateFields, unreviewed: finite }),
