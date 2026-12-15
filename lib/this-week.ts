@@ -2,13 +2,15 @@
 import { nextStepLabel, signalReason, type InstrumentSignalRow, type InstrumentWindowRow } from '@/lib/instrument-watch';
 import type { MyActionRow } from '@/lib/my-actions-types';
 
-export const weekReasons = ['visit_overdue', 'upgrade_step_overdue', 'action_overdue', 'signal_new_lab', 'signal_jump', 'signal_drop', 'signal_new_category', 'visit_due', 'action_due', 'upgrade_due'] as const;
+export const weekReasons = ['visit_overdue', 'upgrade_step_overdue', 'action_overdue', 'signal_new_lab', 'signal_drop', 'signal_jump', 'signal_new_category', 'visit_due', 'action_due', 'upgrade_due'] as const;
 export type WeekReason = typeof weekReasons[number];
 export const weekButtons = ['log_visit', 'record_instruments', 'open_signal', 'open_action', 'open_upgrade'] as const;
 export type WeekButton = typeof weekButtons[number];
 export const weekSources = ['visits', 'actions', 'upgrades', 'signals'] as const;
 export type WeekSource = typeof weekSources[number];
 export const weekMaxRows = 20;
+export const signalsBaselineOn = '2026-12-16';
+export const weekMaxSignalRows = 5;
 
 export type WeekRow = {
   customerId: string; customerName: string; town: string | null; reason: WeekReason; reasonText: string;
@@ -54,6 +56,8 @@ function candidates(input: WeekInput): Candidate[] {
       reason: overdue ? 'upgrade_step_overdue' : 'upgrade_due', reasonText: `Upgrade: ${next} · ${[row.brand, row.model].filter(Boolean).join(' ')}` });
   }
   for (const row of input.signals ?? []) {
+    // First-run backlog stays in "All signals" and is not shown in the weekly panel.
+    if (row.detectedOn < signalsBaselineOn) continue;
     found.push({ customerId: row.customerId, customerName: row.customerName, town: row.town, dueOn: null, reason: signalReasons[row.kind],
       reasonText: signalReason(row), button: row.kind === 'new_lab' ? 'record_instruments' : 'open_signal', targetId: row.id });
   }
@@ -69,7 +73,9 @@ export function buildWeek(input: WeekInput): { rows: WeekRow[]; more: number } {
   for (const item of candidates(input)) perLab.set(item.customerId, [...perLab.get(item.customerId) ?? [], item]);
   const labs = [...perLab.values()].map(list => { const sorted = [...list].sort(byUrgency); return { ...sorted[0], alsoCount: sorted.length - 1 }; });
   labs.sort(byUrgency);
-  return { rows: labs.slice(0, weekMaxRows), more: Math.max(0, labs.length - weekMaxRows) };
+  let signalRows = 0;
+  const capped = labs.filter(row => !row.reason.startsWith('signal_') || ++signalRows <= weekMaxSignalRows);
+  return { rows: capped.slice(0, weekMaxRows), more: Math.max(0, capped.length - weekMaxRows) };
 }
 
 // Strict parsers: exact keys, so an unexpected key (for example a money field) is a contract breach.

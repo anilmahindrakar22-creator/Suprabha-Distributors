@@ -93,18 +93,26 @@ function InstrumentForm({ customerId, instrument, onSaved, onCancel }: {
   </form>;
 }
 
-function DismissPanel({ signal, onDone, onCancel }: { signal: InstrumentSignal; onDone: () => void | Promise<void>; onCancel: () => void }) {
-  const id = useId();
-  const [note, setNote] = useState('');
+function useDismissSignal(signal: InstrumentSignal, onDone: () => void | Promise<void>) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  async function submit(event: FormEvent) {
-    event.preventDefault();
+  async function dismiss(note: string) {
     if (busy) return;
     if (note.trim().length < 3) { setError('Give a reason of at least 3 characters.'); return; }
     setBusy(true); setError('');
     try { await write({ action: 'resolve_signal', id: signal.id, version: signal.version, status: 'dismissed', note: note.trim() }, parseResolvedSignal); await onDone(); }
     catch (cause) { setError(messageOf(cause)); } finally { setBusy(false); }
+  }
+  return { busy, error, dismiss };
+}
+
+function DismissPanel({ signal, onDone, onCancel }: { signal: InstrumentSignal; onDone: () => void | Promise<void>; onCancel: () => void }) {
+  const id = useId();
+  const [note, setNote] = useState('');
+  const { busy, error, dismiss } = useDismissSignal(signal, onDone);
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    await dismiss(note);
   }
   return <form aria-label="Dismiss signal" onSubmit={event => void submit(event)} className="space-y-2 rounded-xl border border-sf-line-soft bg-white p-3">
     <label htmlFor={id} className="text-xs text-sf-muted">Reason for dismissing</label>
@@ -153,9 +161,16 @@ function SignalLine({ signal, customerId, label, instruments, onResolved, footer
   const [mode, setMode] = useState<'convert' | 'dismiss' | null>(null);
   const labAreas = useContext(LabAreasContext);
   const done = async () => { setMode(null); await onResolved(); };
+  const { busy, error, dismiss } = useDismissSignal(signal, done);
+  const [dismissReason, setDismissReason] = useState('');
   return <li className="min-w-0 space-y-2 rounded-xl border border-sf-line-soft bg-white p-3">
     <p className="break-words text-sm text-sf-body">{label ? <span className="font-semibold text-sf-strong">{label} · </span> : null}{signalReason(signal, labAreas)}</p>
-    {mode === null ? <div className="flex flex-wrap gap-2"><button type="button" className={buttonClass} aria-label={`Convert: ${signalReason(signal, labAreas)}`} onClick={() => setMode('convert')}>Convert</button><button type="button" className={buttonClass} aria-label={`Dismiss: ${signalReason(signal, labAreas)}`} onClick={() => setMode('dismiss')}>Dismiss</button></div> : null}
+    {mode === null ? <div className="flex flex-wrap gap-2"><button type="button" className={buttonClass} aria-label={`Convert: ${signalReason(signal, labAreas)}`} onClick={() => setMode('convert')}>Convert</button><select className={buttonClass} aria-label={`Dismiss reason: ${signalReason(signal, labAreas)}`} value={dismissReason} disabled={busy} onChange={event => {
+      const reason = event.target.value;
+      if (reason === 'other') { setMode('dismiss'); return; }
+      setDismissReason(reason);
+    }}><option value="">Reason…</option>{['Already known', 'Lab confirmed no change', 'One-off or seasonal', 'Not our product area', 'Data looks wrong'].map(reason => <option key={reason} value={reason}>{reason}</option>)}<option value="other">Other…</option></select><button type="button" className={buttonClass} aria-label={`Dismiss: ${signalReason(signal, labAreas)}`} disabled={!dismissReason || busy} onClick={() => void dismiss(dismissReason).finally(() => setDismissReason(''))}>Dismiss</button></div> : null}
+    {mode === null && error ? <p role="alert" className={alertClass}>{error}</p> : null}
     {mode === 'convert' ? <ConvertPanel customerId={customerId} signal={signal} instruments={instruments} onDone={done} onCancel={() => setMode(null)} /> : null}
     {mode === 'dismiss' ? <DismissPanel signal={signal} onDone={done} onCancel={() => setMode(null)} /> : null}
     {footer}

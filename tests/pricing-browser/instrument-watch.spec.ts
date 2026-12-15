@@ -103,16 +103,35 @@ test.describe('Instrument upgrade watch', () => {
     await page.getByLabel('Which instrument is this about?').selectOption(instrumentId);
     await page.getByRole('button', { name: 'Convert', exact: true }).click();
     await expect(signals.getByText('Workload up: Dengue NS1 card 12 → 21 a month')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Dismiss: New lab: record instruments' }).click();
-    await page.getByRole('button', { name: 'Dismiss signal' }).click();
-    await expect(page.getByRole('alert')).toContainText('at least 3 characters');
-    await page.getByLabel('Reason for dismissing').fill('Already recorded');
-    await page.getByRole('button', { name: 'Dismiss signal' }).click();
+    const dismissButton = page.getByRole('button', { name: 'Dismiss: New lab: record instruments' });
+    await expect(dismissButton).toBeDisabled();
+    await page.getByRole('combobox', { name: 'Dismiss reason: New lab: record instruments' }).selectOption('Already known');
+    await expect(dismissButton).toBeEnabled();
+    expect(posts.filter(post => post.status === 'dismissed')).toHaveLength(0);
+    await dismissButton.click();
     await expect(page.getByText('New lab: record instruments')).toHaveCount(0);
     expect(posts).toEqual([
       { action: 'resolve_signal', id: signalA, version: 1, status: 'converted', instrumentId },
-      { action: 'resolve_signal', id: signalB, version: 1, status: 'dismissed', note: 'Already recorded' },
+      { action: 'resolve_signal', id: signalB, version: 1, status: 'dismissed', note: 'Already known' },
     ]);
+  });
+
+  test('Other dismissal requires a reason of at least three characters', async ({ page }) => {
+    const { posts } = await mockWatch(page, { instruments: [], signals: [newLab] });
+    await openAccounts(page, { canSeeInstruments: true });
+    await page.getByRole('button', { name: 'Care Lab', exact: true }).click();
+    await page.getByRole('tab', { name: 'Instruments', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Dismiss reason: New lab: record instruments' }).selectOption({ label: 'Other…' });
+    const form = page.getByRole('form', { name: 'Dismiss signal' });
+    await expect(form).toBeVisible();
+    await form.getByLabel('Reason for dismissing').fill('ab');
+    await form.getByRole('button', { name: 'Dismiss signal', exact: true }).click();
+    await expect(form.getByRole('alert')).toContainText('at least 3 characters');
+    expect(posts).toHaveLength(0);
+    await form.getByLabel('Reason for dismissing').fill('Already recorded');
+    await form.getByRole('button', { name: 'Dismiss signal', exact: true }).click();
+    await expect(form).toHaveCount(0);
+    expect(posts).toEqual([{ action: 'resolve_signal', id: signalB, version: 1, status: 'dismissed', note: 'Already recorded' }]);
   });
 
   test('Sales sees the upgrade inside Signals this week above the account list and its button opens the lab Instruments section', async ({ page }) => {
