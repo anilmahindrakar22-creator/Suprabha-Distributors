@@ -196,18 +196,19 @@ test('Lab size load error offers Retry and Cancel and Retry loads the form', asy
   let reads = 0;
   await page.route('**/api/customer-map?customer=*', async route => {
     reads++;
-    await route.fulfill(reads === 1 ? { status: 500, json: { error: 'Unavailable' } } : { json: emptyLabSheet });
+    await route.fulfill(reads === 2 ? { status: 500, json: { error: 'Unavailable' } } : { json: emptyLabSheet });
   });
   await mockAccounts(page, { canSeeProspects: true });
   const card = await openLab(page);
+  await expect(card.getByRole('region', { name: 'Instruments and tests' })).not.toContainText('Loading…');
   await card.getByRole('button', { name: /^Lab size for / }).click();
-  const alert = card.getByRole('alert');
+  const alert = card.getByRole('alert').filter({ hasText: 'Lab size could not be loaded.' });
   await expect(alert).toContainText('Lab size could not be loaded.');
   await expect(alert.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible();
   await alert.getByRole('button', { name: 'Retry', exact: true }).click();
   await expect(card.getByRole('form', { name: 'Lab size', exact: true })).toBeVisible();
   await expect(alert).toHaveCount(0);
-  expect(reads).toBe(2);
+  expect(reads).toBe(3);
 });
 
 test('Lab size card actions wrap at 375px without horizontal scrolling', async ({ page }) => {
