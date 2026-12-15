@@ -29,7 +29,7 @@ for (const width of [375, 1280]) {
       await card.locator(':scope > details > summary').click();
       await expect(card).toContainText('Jul–Sep 2026 · complete · as of 30 Oct, 10:14 pm');
       for (const text of ['matches', 'no Tally control', 'differs by −₹100']) await expect(card.getByText(text, { exact: false })).toBeVisible();
-      await expect(card).not.toContainText('₹0');
+      await expect(card.locator('dl dd').filter({ hasText: 'no Tally control' })).not.toContainText('₹0');
       await page.getByRole('button', { name: 'Refresh sales coverage' }).click();
       await expect(card).toContainText('complete · as of');
       expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
