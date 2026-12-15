@@ -88,17 +88,23 @@ test('the buttons open the matching tab or flow', async ({ page }) => {
   await expect(block(page)).toHaveCount(0);
 });
 
-test('shows the empty state and the "more" count', async ({ page }) => {
+for (const width of [375, 1280]) {
+test(`shows the empty state and opens all signals at ${width}px`, async ({ page }) => {
   await open(page, { today: '2026-12-11', rows: [], more: 0, partial: [], signalsTotal: 3 });
   await expect(page.getByRole('button', { name: 'This week', exact: true })).toHaveCount(0);
-  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.setViewportSize({ width, height: 900 });
   await expect(block(page).getByText('This week: nothing due')).toBeVisible();
   await expect(block(page).getByRole('heading')).toHaveCount(0);
   await expect(block(page).getByRole('button', { name: 'Open all instrument signals', exact: true })).toHaveText('All signals (3)');
+  await expect(block(page).getByRole('button', { name: 'Open all instrument signals', exact: true })).toBeVisible();
   expect((await block(page).boundingBox())!.height).toBe(44);
   const layout = await page.getByRole('list', { name: 'Accounts', exact: true }).locator('../..').evaluate(element => getComputedStyle(element).display);
   expect(layout).not.toBe('grid');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await block(page).getByRole('button', { name: 'Open all instrument signals', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Instrument signals' })).toBeVisible();
 });
+}
 
 test('shows "more" under the list', async ({ page }) => {
   await open(page, { ...mixed, more: 7 });

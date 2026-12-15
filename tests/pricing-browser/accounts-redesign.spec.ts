@@ -39,6 +39,16 @@ const lab = (page: Page) => page.getByRole('region', { name: /lab page$/ });
 const scroller = (page: Page) => page.locator('section[aria-label="Accounts"]').locator('xpath=..');
 const rowButton = (page: Page, name: string) => page.getByRole('list', { name: 'Accounts', exact: true }).getByRole('heading', { name, exact: true }).getByRole('button');
 
+for (const width of [375, 1280]) {
+  test(`nothing due with zero signals renders no This week at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await openAccounts(page, management);
+    await expect(page.locator('section[aria-label="This week"]')).toHaveCount(0);
+    await expect(page.getByText('This week: nothing due')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Open all instrument signals', exact: true })).toHaveCount(0);
+  });
+}
+
 test('phone: a row opens a full-screen lab page with five tabs and Back keeps the list scroll position', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await openAccounts(page, management);

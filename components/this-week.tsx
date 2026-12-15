@@ -31,7 +31,7 @@ export function ThisWeek({ refreshKey = '', onOpen, onOpenSignals }: { refreshKe
   const empty = !!data && data.rows.length === 0 && data.partial.length === 0 && !failed;
   if (empty && data) {
     if (data.signalsTotal === 0) return null;
-    return <section aria-label="This week" data-sidebar={false} className="hidden h-11 items-center gap-3 text-sm text-sf-muted lg:flex">
+    return <section aria-label="This week" data-sidebar={false} className="flex h-11 items-center gap-3 text-sm text-sf-muted">
       <span>This week: nothing due</span>
       <button type="button" aria-label="Open all instrument signals" onClick={onOpenSignals} className="min-h-11 text-xs text-sf-ink underline">All signals ({data.signalsTotal})</button>
     </section>;
