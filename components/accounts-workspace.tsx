@@ -717,8 +717,7 @@ export function AccountsWorkspace({ defaultMode = 'mine', initialView, initialCu
         {data.canAssign ? <button type="button" disabled={busy} aria-label={`Owner for ${labRow.name} (${labRow.id})`} aria-expanded={open?.id === labRow.id && open.kind === 'owner'} onClick={event => { origin.current = event.currentTarget; setNotice(''); setOpen({ id: labRow.id, kind: 'owner' }); }} className={actionClass}><UserCog aria-hidden="true" size={18} className="shrink-0" />Owner</button> : null}
       </div>
       {(data.canSeeProspects || data.canSeeInstruments) && open?.id !== labRow.id ? <LabOverview key={labRow.id} customerId={labRow.id} canSeeInstruments={data.canSeeInstruments === true} today={data.today}
-        onAddSize={data.canSeeProspects ? () => { origin.current = document.activeElement instanceof HTMLButtonElement ? document.activeElement : null; setNotice(''); setOpen({ id: labRow.id, kind: 'lab' }); } : undefined}
-        onOpenInstruments={data.canSeeInstruments ? () => setLabTab('instruments') : undefined} /> : null}
+        /> : null}
       {open?.id === labRow.id && !ratingFocus ? open.kind === 'lab' ? <AccountLabSize key={labRow.id} row={labRow} financial={data.canAssign} onCancel={cancel} onOpenInstruments={data.canSeeInstruments ? () => { setOpen(null); setLabTab('instruments'); } : undefined} onSaved={() => { setOpen(null); setNotice('Lab size saved.'); }} /> : <AccountForm key={`${labRow.id}-${open.kind}`} row={labRow} kind={open.kind} data={data} onCancel={cancel} onSaved={saved} onConflict={conflict} onBusy={setBusy} onVisitLogged={(visitId, contactIds) => {
         const contacts = labRow.appContacts.filter(contact => contactIds.includes(contact.id));
         setOpen(null);

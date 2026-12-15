@@ -13,7 +13,7 @@ const machine = {
   step: 'none', stepOn: null, status: 'active', version: 1, dueOn: '2027-06-01', dueSource: 'age', daysLeft: 171,
   windowOpen: true, expectedStep: 'none', overdue: false,
 };
-type Config = { empty?: boolean; sheetFails?: boolean; registerFails?: boolean; canSeeInstruments?: boolean; totalOnly?: boolean; loadingSheet?: Promise<void>; dueSource?: 'contract' | 'planned' | 'ask' };
+type Config = { empty?: boolean; sheetFails?: boolean; registerFails?: boolean; canSeeInstruments?: boolean; totalOnly?: boolean; loadingSheet?: Promise<void>; dueSource?: 'contract' | 'planned' | 'ask'; windowOpen?: boolean; extraMachines?: boolean };
 
 async function fixture(page: Page, config: Config = {}) {
   let sheetFails = config.sheetFails ?? false;
@@ -44,7 +44,12 @@ async function fixture(page: Page, config: Config = {}) {
     registerReads++;
     if (registerFails) return route.fulfill({ status: 503, json: { error: 'Unavailable' } });
     return route.fulfill({ json: { customer: { id: customerId, name, town: 'Bidar' },
-      instruments: config.empty ? [] : [{ ...machine, dueSource: config.dueSource ?? machine.dueSource }, { ...machine, id: '88111111-1111-4111-8111-111111111111', brand: 'Removed brand', status: 'removed' }],
+      instruments: config.empty ? [] : [{ ...machine, dueSource: config.dueSource ?? machine.dueSource, windowOpen: config.windowOpen ?? true },
+        ...(config.extraMachines ? [
+          { ...machine, id: '99111111-1111-4111-8111-111111111111', brand: 'Later', windowOpen: false },
+          { ...machine, id: 'aa111111-1111-4111-8111-111111111111', brand: 'Urgent' },
+        ] : []),
+        { ...machine, id: '88111111-1111-4111-8111-111111111111', brand: 'Removed brand', status: 'removed' }],
       signals: [], labAreas: [{ code: 'HAEM', name: 'Haematology' }],
     } });
   });
@@ -68,35 +73,27 @@ test.beforeEach(async ({ page }) => { await page.setViewportSize({ width: 375, h
 
 test('overview shows tests, machines and replacement windows on a phone', async ({ page }) => {
   const { section } = await fixture(page);
-  await expect(section).toContainText('About 82+ tests/day');
-  await expect(section).toContainText('Haematology 21–50/day');
-  await expect(section).toContainText('Hormones / immunoassay 61+/day');
-  await expect(section).toContainText('Lab said · 3 Dec');
-  await expect(section).toContainText('Ours · VIDAS 3 · since Feb 2021');
-  await expect(section).toContainText('Replace due Feb 2027');
-  await expect(section).toContainText('Theirs · Sysmex XN-550 · Haematology · since about 2020');
-  await expect(section).toContainText('Replace due Jun 2027 (age)');
-  await expect(section.getByText('Replacement window', { exact: true })).toHaveCount(2);
-  await expect(section).toContainText('Theirs · Diagnosis analyser');
-  await expect(section).toContainText('Contract ends Aug 2027');
-  await expect(section).toContainText('+2 more');
+  await expect(section.locator('p')).toHaveText([
+    'Tests a day: About 82+ · Lab said 3 Dec',
+    'VIDAS 3 · Ours · Replace soon Feb 2027',
+    'Sysmex XN-550 · Theirs · Replace soon Jun 2027',
+    'Diagnosis analyser · Theirs · Contract ends Aug 2027',
+    '+2 more in Instruments',
+  ]);
+  await expect(section.locator('.text-sf-warning')).toHaveCount(2);
+  await expect(section.getByRole('heading')).toHaveCount(0);
+  await expect(section.getByRole('button')).toHaveCount(0);
   await expect(section).not.toContainText('Removed brand');
   await expect(section).not.toContainText('₹');
   expect(await section.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
-  await section.getByRole('button', { name: 'Add or update machines' }).click();
-  await expect(page.getByRole('tab', { name: 'Instruments', exact: true })).toHaveAttribute('aria-selected', 'true');
 });
 
-test('successful empty reads offer recording actions', async ({ page }) => {
+test('successful empty reads show facts without actions', async ({ page }) => {
   const { section } = await fixture(page, { empty: true });
-  await expect(section.getByText('Not recorded', { exact: true })).toBeVisible();
-  await expect(section.getByText('None recorded', { exact: true })).toBeVisible();
-  await expect(section.getByRole('button', { name: 'Add tests a day' })).toBeVisible();
-  await expect(section.getByRole('button', { name: 'Add or update machines' })).toBeVisible();
-  await section.getByRole('button', { name: 'Add tests a day' }).click();
-  await expect(section).toHaveCount(0);
-  await expect(page.getByRole('form', { name: 'Lab size', exact: true })).toBeVisible();
+  await expect(section.getByText('Tests a day: Not recorded', { exact: true })).toBeVisible();
+  await expect(section.getByText('Machines: None recorded', { exact: true })).toBeVisible();
+  await expect(section.getByRole('button')).toHaveCount(0);
 });
 
 test('sheet failure is retryable while register machines remain visible', async ({ page }) => {
@@ -108,14 +105,14 @@ test('sheet failure is retryable while register machines remain visible', async 
   await expect(section).not.toContainText('None recorded');
   recoverSheet();
   await section.getByRole('button', { name: 'Retry', exact: true }).first().click();
-  await expect(section).toContainText('About 82+ tests/day');
+  await expect(section).toContainText('Tests a day: About 82+ · Lab said 3 Dec');
   await expect(section.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0);
 });
 
 test('register failure never appears empty and retries independently', async ({ page }) => {
   const { section, recoverRegister } = await fixture(page, { registerFails: true });
-  await expect(section).toContainText('About 82+ tests/day');
-  await expect(section).toContainText('Ours · VIDAS 3');
+  await expect(section).toContainText('Tests a day: About 82+ · Lab said 3 Dec');
+  await expect(section).toContainText('VIDAS 3 · Ours');
   await expect(section).toContainText('Could not load instruments.');
   await expect(section).not.toContainText('None recorded');
   recoverRegister();
@@ -138,24 +135,48 @@ test('pending reads show loading without empty wording', async ({ page }) => {
 
 test('register reads and actions require instrument permission', async ({ page }) => {
   const { section, registerReads } = await fixture(page, { canSeeInstruments: false });
-  await expect(section).toContainText('Ours · VIDAS 3');
-  await expect(section.getByRole('button', { name: 'Add or update machines' })).toHaveCount(0);
+  await expect(section).toContainText('VIDAS 3 · Ours');
+  await expect(section.getByText('+2 more', { exact: true })).toBeVisible();
+  await expect(section).not.toContainText('more in Instruments');
+  await expect(section.getByRole('button')).toHaveCount(0);
   expect(registerReads()).toBe(0);
 });
 
 test('a newer total-only report takes precedence over segments', async ({ page }) => {
   const { section } = await fixture(page, { totalOnly: true });
-  await expect(section).toContainText('About 150 tests/day');
+  await expect(section.getByText('Tests a day: About 150', { exact: true })).toBeVisible();
   await expect(section).not.toContainText('21–50/day');
 });
 
 for (const [dueSource, label] of [
-  ['contract', 'Contract ends Jun 2027'], ['planned', 'Planning to buy Jun 2027'], ['ask', 'Ask when it was installed'],
+  ['contract', 'Replace soon Jun 2027'], ['planned', 'Replace soon Jun 2027'], ['ask', 'Sysmex XN-550 · Theirs'],
 ] as const) {
   test(`${dueSource} uses its due wording`, async ({ page }) => {
     const { section } = await fixture(page, { dueSource });
     await expect(section).toContainText(label);
     await expect(section).not.toContainText('Replace due Jun 2027');
     if (dueSource === 'ask') await expect(section).not.toContainText('Jun 2027');
+  });
+}
+
+test('caps machines at three, prioritizes replacement windows and counts all hidden machines', async ({ page }) => {
+  const { section } = await fixture(page, { extraMachines: true });
+  await expect(section.locator('p')).toHaveText([
+    'Tests a day: About 82+ · Lab said 3 Dec',
+    'VIDAS 3 · Ours · Replace soon Feb 2027',
+    'Sysmex XN-550 · Theirs · Replace soon Jun 2027',
+    'Urgent XN-550 · Theirs · Replace soon Jun 2027',
+    '+4 more in Instruments',
+  ]);
+  await expect(section.getByRole('button')).toHaveCount(0);
+});
+
+for (const [dueSource, label] of [
+  ['contract', 'Contract ends Jun 2027'], ['planned', 'Buying Jun 2027'], ['ask', null],
+] as const) {
+  test(`${dueSource} outside the window uses its date wording`, async ({ page }) => {
+    const { section } = await fixture(page, { dueSource, windowOpen: false });
+    await expect(section.getByText(`Sysmex XN-550 · Theirs${label ? ` · ${label}` : ''}`, { exact: true })).toBeVisible();
+    if (!label) await expect(section).not.toContainText('Jun 2027');
   });
 }

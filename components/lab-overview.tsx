@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { formatCustomerDate, parseCustomerSheet, readCustomerMap } from '@/lib/customer-map';
-import { areaName, parseInstrumentLab } from '@/lib/instrument-watch';
+import { parseInstrumentLab } from '@/lib/instrument-watch';
 import { bandLabel } from '@/lib/lab-mix';
 import { monthYear, ourReplacementDate, replacementWindowOpen } from '@/lib/lab-overview';
 
@@ -34,15 +34,11 @@ function useRead<T extends { customerId: string } | { customer: { id: string } }
 }
 
 function ReadStatus({ error, label, retry }: { error: boolean; label: string; retry: () => void }) {
-  return error ? <div role="alert" className="space-y-2"><p>Could not load {label}.</p><button type="button" className={button} onClick={retry}>Retry</button></div> : <p className="text-sf-muted">Loading…</p>;
+  return error ? <div role="alert" className="space-y-1"><p>Could not load {label}.</p><button type="button" className={button} onClick={retry}>Retry</button></div> : <p className="text-sf-muted">Loading…</p>;
 }
 
-function WindowChip() {
-  return <span className="inline-flex rounded-full bg-sf-warning-soft px-2 py-1 text-xs font-semibold text-sf-warning">Replacement window</span>;
-}
-
-export function LabOverview({ customerId, canSeeInstruments, today, onAddSize, onOpenInstruments }: {
-  customerId: string; canSeeInstruments: boolean; today: string; onAddSize?: () => void; onOpenInstruments?: () => void;
+export function LabOverview({ customerId, canSeeInstruments, today }: {
+  customerId: string; canSeeInstruments: boolean; today: string;
 }) {
   const sheetRead = useRead(`/api/customer-map?customer=${encodeURIComponent(customerId)}`, parseSheet, customerId);
   const register = useRead(canSeeInstruments ? `/api/instrument-watch?view=lab&customerId=${encodeURIComponent(customerId)}` : null, parseInstrumentLab, customerId);
@@ -53,33 +49,30 @@ export function LabOverview({ customerId, canSeeInstruments, today, onAddSize, o
   const diagnosis = sheet?.instruments.theirs.filter(item => !active.some(machine =>
     [machine.brand, machine.model, [machine.brand, machine.model].filter(Boolean).join(' ')].some(name => name?.trim().toLowerCase() === item.name.trim().toLowerCase()))) ?? [];
   const empty = sheet && !sheet.instruments.ours.length && !diagnosis.length && !sheet.instruments.moreCount && !active.length;
-  return <section aria-label="Instruments and tests" className="min-w-0 space-y-4 rounded-xl border border-sf-line-soft bg-white p-3 text-sm text-sf-body [overflow-wrap:anywhere]">
-    <div className="min-w-0 space-y-2">
-      <h3 className="font-bold text-sf-strong">Tests a day</h3>
-      {!sheet ? <ReadStatus error={sheetRead.error} label="tests a day" retry={sheetRead.retry} /> : profile && !totalOnly ? <>
-        <p>About {profile.totalMin > 0 ? bandLabel(profile.totalMin, profile.totalMax) : '0'} tests/day</p>
-        {profile.areas.filter(area => area.status === 'in_house').map(area => <p key={area.area}>{area.name} {bandLabel(area.min!, area.max)}/day</p>)}
-        <p className="text-xs text-sf-muted">{profile.basis === 'lab_said' ? 'Lab said' : 'My estimate'} · {formatCustomerDate(profile.reportedOn)}</p>
-      </> : size ? <p>About {size.testsPerDay} tests/day</p> : <><p>Not recorded</p>{onAddSize ? <button type="button" className={button} onClick={onAddSize}>Add tests a day</button> : null}</>}
-    </div>
-    <div className="min-w-0 space-y-2 border-t border-sf-line-soft pt-3">
-      <h3 className="font-bold text-sf-strong">Instruments</h3>
-      {!sheet ? <ReadStatus error={sheetRead.error} label="instruments" retry={sheetRead.retry} /> : null}
-      {sheet?.instruments.ours.map((item, index) => {
-        const due = ourReplacementDate(item.placedOn);
-        return <div key={`ours-${index}`} className="space-y-1"><p>{['Ours', item.name, item.placedOn ? `since ${monthYear(item.placedOn)}` : null].filter(Boolean).join(' · ')}</p>
-          {due ? <p className="text-sf-muted">Replace due {monthYear(due)}</p> : null}{replacementWindowOpen(due, today) ? <WindowChip /> : null}</div>;
-      })}
-      {canSeeInstruments && !register.data ? <ReadStatus error={register.error} label="instruments" retry={register.retry} /> : null}
-      {active.map(item => <div key={item.id} className="space-y-1">
-        <p>{['Theirs', [item.brand, item.model].filter(Boolean).join(' '), areaName(item.area, register.data?.labAreas), item.installedYear !== null ? `since ${item.installedApprox ? 'about ' : ''}${item.installedYear}` : null].filter(Boolean).join(' · ')}</p>
-        <p className="text-sf-muted">{item.dueSource === 'ask' ? 'Ask when it was installed' : item.dueSource === 'age' ? `Replace due ${monthYear(item.dueOn)} (age)` : item.dueSource === 'contract' ? `Contract ends ${monthYear(item.dueOn)}` : `Planning to buy ${monthYear(item.dueOn)}`}</p>
-        {item.windowOpen ? <WindowChip /> : null}
-      </div>)}
-      {diagnosis.map((item, index) => <div key={`theirs-${index}`}><p>Theirs · {item.name}</p>{item.endsOn ? <p className="text-sf-muted">Contract ends {monthYear(item.endsOn)}</p> : null}</div>)}
-      {sheet && sheet.instruments.moreCount > 0 ? <p className="text-sf-muted">+{sheet.instruments.moreCount} more</p> : null}
-      {empty && (!canSeeInstruments || register.data) ? <p>None recorded</p> : null}
-      {onOpenInstruments ? <button type="button" className={button} onClick={onOpenInstruments}>Add or update machines</button> : null}
-    </div>
+  const machines = [
+    ...(sheet?.instruments.ours ?? []).map((item, index) => {
+      const due = ourReplacementDate(item.placedOn), windowOpen = replacementWindowOpen(due, today);
+      return { key: `ours-${index}`, name: item.name, owner: 'Ours', windowOpen,
+        date: due ? `${windowOpen ? 'Replace soon' : 'Due'} ${monthYear(due)}` : null };
+    }),
+    ...active.map(item => {
+      const date = monthYear(item.dueOn);
+      const label = item.windowOpen ? 'Replace soon' : item.dueSource === 'age' ? 'Due' : item.dueSource === 'contract' ? 'Contract ends' : item.dueSource === 'planned' ? 'Buying' : null;
+      return { key: item.id, name: [item.brand, item.model].filter(Boolean).join(' '), owner: 'Theirs', windowOpen: item.windowOpen,
+        date: item.dueSource !== 'ask' && label && date ? `${label} ${date}` : null };
+    }),
+    ...diagnosis.map((item, index) => ({ key: `theirs-${index}`, name: item.name, owner: 'Theirs', windowOpen: false,
+      date: item.endsOn ? `Contract ends ${monthYear(item.endsOn)}` : null })),
+  ].sort((a, b) => Number(b.windowOpen) - Number(a.windowOpen));
+  const moreCount = Math.max(0, machines.length - 3) + (sheet?.instruments.moreCount ?? 0);
+  return <section aria-label="Instruments and tests" className="min-w-0 space-y-1 rounded-xl border border-sf-line-soft bg-white p-3 text-sm text-sf-body [overflow-wrap:anywhere]">
+    {!sheet ? <ReadStatus error={sheetRead.error} label="tests a day" retry={sheetRead.retry} /> : <p>Tests a day: {profile && !totalOnly
+      ? <>About {profile.totalMin > 0 ? bandLabel(profile.totalMin, profile.totalMax) : '0'} · {profile.basis === 'lab_said' ? 'Lab said' : 'My estimate'} {formatCustomerDate(profile.reportedOn)}</>
+      : size ? `About ${size.testsPerDay}` : 'Not recorded'}</p>}
+    {!sheet ? <ReadStatus error={sheetRead.error} label="instruments" retry={sheetRead.retry} /> : null}
+    {canSeeInstruments && !register.data ? <ReadStatus error={register.error} label="instruments" retry={register.retry} /> : null}
+    {machines.slice(0, 3).map(item => <p key={item.key}>{item.name} · {item.owner}{item.date ? <> · <span className={item.windowOpen ? 'text-sf-warning' : 'text-sf-muted'}>{item.date}</span></> : null}</p>)}
+    {moreCount > 0 ? <p className="text-sf-muted">+{moreCount} more{canSeeInstruments ? ' in Instruments' : ''}</p> : null}
+    {empty && (!canSeeInstruments || register.data) ? <p>Machines: None recorded</p> : null}
   </section>;
 }
