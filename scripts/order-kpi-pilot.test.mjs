@@ -46,7 +46,9 @@ test('normal and split orders, cancellations, archived orders, old orders and mi
   assert.deepEqual(result.cohort, {
     orders: 5, cancelled: 1, completeStandardOrders: 2, alternateWorkflow: 0, approvedBeforePacking: 0,
   });
-  assert.deepEqual(result.orderToFirstDispatch, { sample: 2, medianHours: 8, p90Hours: 9.6, overnight: 0, missingEvidence: 1 });
+  assert.deepEqual(result.orderToFirstDispatch, { sample: 2, medianHours: 8, p90Hours: 9.6, overnight: 0, missingEvidence: 1,
+    speedBands: [{ band: 'under_4h', orders: 0 }, { band: 'under_24h', orders: 2 },
+      { band: 'under_48h', orders: 0 }, { band: 'over_48h', orders: 0 }] });
   assert.equal(result.handoffs[0].medianHours, 2);
   assert.deepEqual(result.openOrderAgeing, [{ status: 'packed', orders: 1, oldestHours: null, missingAge: 1 }]);
   assert.deepEqual(result.orderRework, { numerator: 1, denominator: 2, percent: 50, unreviewed: 2 });

@@ -46,13 +46,41 @@ test('normal and split orders, cancellations, archived orders, old orders and mi
   assert.deepEqual(result.cohort, {
     orders: 5, cancelled: 1, completeStandardOrders: 2, alternateWorkflow: 0, approvedBeforePacking: 0,
   });
-  assert.deepEqual(result.orderToFirstDispatch, { sample: 2, medianHours: 8, p90Hours: 9.6, overnight: 0, missingEvidence: 1 });
+  assert.deepEqual(result.orderToFirstDispatch, { sample: 2, medianHours: 8, p90Hours: 9.6, overnight: 0, missingEvidence: 1,
+    speedBands: [{ band: 'under_4h', orders: 0 }, { band: 'under_24h', orders: 2 }, { band: 'under_48h', orders: 0 }, { band: 'over_48h', orders: 0 }] });
   assert.equal(result.handoffs[0].medianHours, 2);
   assert.deepEqual(result.openOrderAgeing, [{ status: 'packed', orders: 1, oldestHours: null, missingAge: 1 }]);
   assert.deepEqual(result.orderRework, { numerator: 1, denominator: 2, percent: 50, unreviewed: 2 });
   assert.deepEqual(result.stockShortage, { numerator: 2, denominator: 2, percent: 100, packingEvidenceMissing: 2,
     items: [{ item: 'Test kit', orders: 2 }] });
   assert.equal(result.handoffChartEligible, false);
+});
+
+test('dispatch speed bands use exact elapsed boundaries and sum to the sample', () => {
+  const bands = ['under_4h', 'under_24h', 'under_48h', 'over_48h'];
+  const durations = [1, 3.9, 4, 23.9, 24, 47.9, 48, 100];
+  const orders = durations.map((hours, index) => order(String(index), { status: 'dispatched', events: [{
+    ...event('status_changed', 7, 'ready_for_dispatch', 'dispatched'),
+    createdAt: new Date(Date.parse(at(1)) + hours * 3_600_000).toISOString(),
+  }] }));
+  for (const [index, item] of orders.entries()) {
+    const timing = report({ ...inputs, asOf: at(12, 21), orders: [item] }).orderToFirstDispatch;
+    assert.deepEqual(timing.speedBands, bands.map((band, i) => ({ band, orders: i === Math.floor(index / 2) ? 1 : 0 })));
+  }
+  const result = report({ ...inputs, asOf: at(12, 21), orders });
+  assert.deepEqual(result.orderToFirstDispatch.speedBands, bands.map(band => ({ band, orders: 2 })));
+  assert.equal(result.orderToFirstDispatch.speedBands.reduce((sum, row) => sum + row.orders, 0), result.orderToFirstDispatch.sample);
+  assert.ok(result.handoffs.every(row => !('speedBands' in row)));
+  assert.deepEqual(parseOrderKpiReport(result), result);
+  const { speedBands, ...withoutBands } = result.orderToFirstDispatch;
+  assert.throws(() => parseOrderKpiReport({ ...result, orderToFirstDispatch: withoutBands }), /Invalid order KPI response/);
+  for (const invalid of [{ band: 'unknown', orders: 1 }, { band: 'under_4h', orders: Infinity }, { band: 'under_4h', orders: '1' }]) {
+    assert.throws(() => parseOrderKpiReport({ ...result, orderToFirstDispatch: { ...result.orderToFirstDispatch, speedBands: [invalid] } }));
+  }
+  const empty = report({ ...inputs, orders: [] });
+  assert.deepEqual(empty.orderToFirstDispatch.speedBands, speedBands.map(({ band }) => ({ band, orders: 0 })));
+  assert.equal(empty.orderToFirstDispatch.sample, 0);
+  assert.deepEqual(parseOrderKpiReport(empty), empty);
 });
 
 test('automatic approvals, packing snapshot before an edit, and challan workflow', () => {

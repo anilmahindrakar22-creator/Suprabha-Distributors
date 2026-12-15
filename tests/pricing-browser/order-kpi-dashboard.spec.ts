@@ -5,7 +5,8 @@ function full(): OrderKpiReport {
   const data = report({ pilotStart: '2026-12-15T18:30:00Z', asOf: '2026-12-17T12:00:00Z', orders: [] });
   data.cohort.orders = 12;
   data.cohort.completeStandardOrders = 12;
-  data.orderToFirstDispatch = { sample: 10, medianHours: 5.5, p90Hours: 55.2, overnight: 3, missingEvidence: 2 };
+  data.orderToFirstDispatch = { sample: 10, medianHours: 5.5, p90Hours: 55.2, overnight: 3, missingEvidence: 2,
+    speedBands: [{ band: 'under_4h', orders: 3 }, { band: 'under_24h', orders: 5 }, { band: 'under_48h', orders: 0 }, { band: 'over_48h', orders: 2 }] };
   data.sameDayDispatch = { numerator: 7, denominator: 10, percent: 70 };
   data.perDay = [{ day: '2026-12-16', placed: 7, dispatched: 5 }, { day: '2026-12-17', placed: 5, dispatched: 5 }];
   data.reworkByStep = [{ step: 'packed', orders: 1 }];
@@ -43,6 +44,9 @@ for (const width of [375, 1280]) test(`target states at ${width}`, async ({ page
   await fixture(page, data, 'operations');
   const dashboard = page.locator('[data-surface="kpis"]');
   await expect(dashboard.getByRole('region', { name: 'Order fill rate', exact: true })).toContainText('Target 95% or more');
+  const dispatch = dashboard.getByRole('region', { name: 'Order to first dispatch', exact: true });
+  for (const text of ['typical order (median)', 'orders leave within this time', 'Under 4 hours: 3', 'Target 70% or more']) await expect(dispatch).toContainText(text);
+  await expect(dispatch.locator('[data-target-status="missed"]')).toHaveText('Below target');
   for (const label of ['On target', 'Below target', 'Too early to judge']) await expect(dashboard.getByText(label, { exact: true })).toHaveCount(1);
   await expect(dashboard.getByRole('region', { name: 'Corrections', exact: true })).toContainText('based on 2 reviewed orders');
   await expect(dashboard.getByRole('region', { name: 'Tally check', exact: true }).locator('[data-target-status]')).toHaveCount(0);
@@ -56,6 +60,11 @@ for (const width of [375, 1280]) test(`full report at ${width}`, async ({ page }
   await expect(dashboard.getByRole('region', { name: 'Orders', exact: true })).toContainText('12 orders');
   await expect(dashboard).toContainText('Real orders from 16 Dec 2026');
   await expect(dashboard).toContainText('5.5 h'); await expect(dashboard).toContainText('2.3 days');
+  const dispatch = dashboard.getByRole('region', { name: 'Order to first dispatch', exact: true });
+  for (const text of ['Typical', '9 in 10', 'typical order (median)', 'orders leave within this time', 'Under 4 hours: 3', '4 to 24 hours: 5', '1 to 2 days: 0', 'Over 2 days: 2', '10 orders · 2 missing evidence', 'Target 70% or more']) await expect(dispatch).toContainText(text);
+  await expect(dispatch.locator('[data-target-status="met"]')).toHaveText('On target');
+  await expect(dispatch).not.toContainText('overnight');
+  expect(await dispatch.evaluate(card => card.scrollWidth - card.clientWidth)).toBeLessThanOrEqual(0);
   await expect(dashboard).toContainText('age unknown'); await expect(dashboard).toContainText('2 missing evidence');
   await expect(dashboard).not.toContainText('\u20b9');
   for (const title of ['Orders', 'Order to first dispatch', 'Orders per day', 'Waiting between steps', 'Open orders by status', 'Tally check']) {
@@ -87,11 +96,15 @@ test('no orders', async ({ page }) => {
 });
 test('missing samples and percents', async ({ page }) => {
   const data = full(); data.orderToFirstDispatch.sample = 0; data.orderRework.denominator = 0; data.stockShortage.denominator = 0;
+  data.orderToFirstDispatch.speedBands = data.orderToFirstDispatch.speedBands.map(row => ({ ...row, orders: 0 }));
   data.sameDayDispatch = { numerator: 0, denominator: 0, percent: null };
   data.orderFill.lines = { numerator: 0, denominator: 0, percent: null };
   await fixture(page, data);
   const dashboard = page.locator('[data-surface="kpis"]');
   for (const text of ['No dispatched orders yet', 'No orders reviewed yet', 'No packed orders yet']) await expect(dashboard.getByText(text, { exact: true })).toBeVisible();
+  const dispatch = dashboard.getByRole('region', { name: 'Order to first dispatch', exact: true });
+  await expect(dispatch.locator('[data-graphic], [data-target-status]')).toHaveCount(0);
+  await expect(dispatch).not.toContainText('typical order (median)');
   await expect(dashboard.getByRole('region', { name: 'Tally check' })).toContainText('—');
   await expect(dashboard).not.toContainText('0 h');
 });

@@ -23,6 +23,7 @@ export type OrderKpiReport = ReturnType<typeof report>;
 const approvedEvents = new Set(['order_pricing_approved', 'governed_order_pricing_applied']);
 const indiaDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', dateStyle: 'short' });
 const hour = 3_600_000;
+const dispatchBands = ['under_4h', 'under_24h', 'under_48h', 'over_48h'] as const;
 
 function transition(event: KpiEvent, status: string) {
   return event.toStatus === status && event.fromStatus !== status;
@@ -223,10 +224,15 @@ export function report(input: OrderKpiInput, reviews: Record<string, 'clear' | '
   }
 
   const dispatchSummary = summary(dispatch);
+  const speedBands = dispatchBands.map(band => ({ band, orders: 0 }));
+  for (const [placed, sent] of dispatch) {
+    const elapsed = (sent - placed) / hour;
+    speedBands[elapsed < 4 ? 0 : elapsed < 24 ? 1 : elapsed < 48 ? 2 : 3].orders++;
+  }
   return {
     pilotStart: input.pilotStart, asOf: input.asOf, started: now >= start,
     cohort: { orders: orders.length, cancelled, completeStandardOrders, alternateWorkflow, approvedBeforePacking },
-    orderToFirstDispatch: { ...dispatchSummary, missingEvidence: dispatchEvidenceMissing },
+    orderToFirstDispatch: { ...dispatchSummary, missingEvidence: dispatchEvidenceMissing, speedBands },
     sameDayDispatch: rate(dispatchSummary.sample - dispatchSummary.overnight, dispatchSummary.sample),
     perDay,
     reworkByStep: [...reworkSteps].map(([step, orders]) => ({ step, orders }))
@@ -254,6 +260,10 @@ export const orderKpiLabels = {
   billing_review: 'Billing review',
   unknown: 'Step not recorded',
   orderToFirstDispatch: 'Placed to first dispatch',
+  under_4h: 'Under 4 hours',
+  under_24h: '4 to 24 hours',
+  under_48h: '1 to 2 days',
+  over_48h: 'Over 2 days',
   handoffs: 'Time between steps',
   openOrderAgeing: 'Time in current step',
   orderRework: 'Orders corrected',
@@ -291,7 +301,9 @@ const validReport = shape({
   pilotStart: text, asOf: text, started: value => typeof value === 'boolean',
   cohort: shape({ orders: finite, cancelled: finite, completeStandardOrders: finite,
     alternateWorkflow: finite, approvedBeforePacking: finite }),
-  orderToFirstDispatch: shape(summaryFields),
+  orderToFirstDispatch: shape({ ...summaryFields, speedBands: array(shape({
+    band: value => typeof value === 'string' && dispatchBands.some(band => band === value), orders: finite,
+  })) }),
   sameDayDispatch: shape(rateFields),
   perDay: array(shape({ day: text, placed: finite, dispatched: finite })),
   reworkByStep: array(shape({ step: text, orders: finite })),

@@ -28,6 +28,8 @@ For independent review, Accounts and Operations can supply a private JSON file m
 
 ## How to read it
 
+First-dispatch speed bands count elapsed time from placement to the first recorded dispatch: Under 4 hours (< 4 h), 4 to 24 hours (4 h to < 24 h), 1 to 2 days (24 h to < 48 h), and Over 2 days (>= 48 h). All four counts are shown and sum to the dispatched sample; orders missing dispatch evidence are reported separately.
+
 | Measure | Source and action |
 | --- | --- |
 | Order-to-first-dispatch | Existing order creation and first actual dispatch transition. Median and p90 use elapsed hours. Overnight counts cross an IST date boundary. Operations reviews long waits. |

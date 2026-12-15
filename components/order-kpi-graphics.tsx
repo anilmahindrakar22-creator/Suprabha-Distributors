@@ -29,24 +29,28 @@ function TargetTick({ percent }: { percent: number }) {
 function Bar({ value, total, target }: { value: number; total: number; target?: number }) {
   return total > 0 ? <div data-bar className="relative h-2 overflow-hidden rounded bg-sf-line"><div className="h-full bg-sf-brand" style={{ width: width(value, total) }} />{target !== undefined ? <TargetTick percent={target} /> : null}</div> : null;
 }
-type Segment = { label: string; count: number; tone?: 'warning' | 'muted' };
+type Segment = { label: string; count: number; tone?: 'warning' | 'muted' | 'brand-soft' | 'warning-soft' };
 function Segments({ rows, total, target }: { rows: Segment[]; total: number; target?: number }) {
   return <>{total > 0 ? <div data-bar className="relative flex h-2 overflow-hidden rounded bg-sf-line">{rows.map((row, index) => {
     const remaining = Math.max(0, 100 - rows.slice(0, index).reduce((sum, previous) => sum + Number.parseFloat(width(previous.count, total)), 0));
     const size = Math.min(remaining, Number.parseFloat(width(row.count, total)));
-    return <div key={row.label} className={row.tone === 'warning' ? 'bg-sf-warning' : row.tone === 'muted' ? 'bg-sf-brand/20' : 'bg-sf-brand'} style={{ width: `${size}%` }} />;
+    return <div key={row.label} className={row.tone === 'warning' ? 'bg-sf-warning' : row.tone === 'muted' ? 'bg-sf-brand/20' : row.tone === 'brand-soft' ? 'bg-sf-brand/60' : row.tone === 'warning-soft' ? 'bg-sf-warning/60' : 'bg-sf-brand'} style={{ width: `${size}%` }} />;
   })}{target !== undefined ? <TargetTick percent={target} /> : null}</div> : null}<div className="flex flex-wrap gap-x-3 gap-y-1">{rows.map(row => <span key={row.label}>{row.label}: {row.count}</span>)}</div></>;
 }
 export function OrdersGraphic({ complete }: { complete: number }) {
   return <Graphic name="orders" summary={`${orderCount(complete)} with every step recorded toward 30 orders`}><Bar value={complete} total={complete > 0 ? 30 : 0} /></Graphic>;
 }
-type Timing = { sample: number; medianHours: number | null; p90Hours: number | null };
+type Timing = Pick<OrderKpiReport['orderToFirstDispatch'], 'sample' | 'medianHours' | 'p90Hours' | 'speedBands'>;
 export function DispatchGraphic({ timing }: { timing: Timing }) {
   if (!timing.sample) return null;
-  const max = safe(timing.p90Hours ?? 0) * 1.15;
-  return <Graphic name="dispatch" summary={`First dispatch median ${kpiHours(timing.medianHours)}, p90 ${kpiHours(timing.p90Hours)}`}>
-    {max > 0 ? <div data-bar className="relative mx-1 h-3"><div className="absolute inset-x-0 top-1.5 border-t border-sf-line" /><span className="absolute top-0.5 h-2 w-2 -translate-x-1/2 rounded-full bg-sf-brand" style={{ left: width(timing.medianHours ?? 0, max) }} /><span className="absolute top-0.5 h-2 w-2 -translate-x-1/2 rounded-full border border-sf-brand bg-sf-surface" style={{ left: width(timing.p90Hours ?? 0, max) }} /></div> : null}
-    <div className="flex flex-wrap justify-between gap-2 text-sf-muted"><span>0 h</span><span>● Median {kpiHours(timing.medianHours)}</span><span>○ p90 {kpiHours(timing.p90Hours)}</span><span>{kpiHours(max)}</span></div>
+  const tones = [undefined, 'brand-soft', 'warning-soft', 'warning'] as const;
+  const rows: Segment[] = timing.speedBands.map((row, index) => ({ label: kpiLabel(row.band), count: row.orders, tone: tones[index] }));
+  return <Graphic name="dispatch" summary={`First dispatch: Typical ${kpiHours(timing.medianHours)} (median); 9 in 10 orders leave within ${kpiHours(timing.p90Hours)}; ${rows.map(row => `${row.label}: ${row.count}`).join('; ')}`}>
+    <div className="flex flex-wrap gap-x-6 gap-y-3">
+      <div className="min-w-0 flex-1 basis-36"><p className="font-semibold">Typical</p><p className="text-2xl font-bold">{kpiHours(timing.medianHours)}</p><p className="text-xs text-sf-muted">typical order (median)</p></div>
+      <div className="min-w-0 flex-1 basis-36"><p className="font-semibold">9 in 10</p><p className="text-2xl font-bold">{kpiHours(timing.p90Hours)}</p><p className="text-xs text-sf-muted">orders leave within this time</p></div>
+    </div>
+    <Segments rows={rows} total={timing.sample} />
   </Graphic>;
 }
 export function HandoffsGraphic({ rows }: { rows: OrderKpiReport['handoffs'] }) {

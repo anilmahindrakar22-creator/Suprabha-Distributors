@@ -5,7 +5,7 @@ import { orderKpiTargets } from '@/lib/order-kpi-targets';
 import { TargetIndicator } from './order-kpi-graphics';
 import { parseOrderKpiReport, type OrderKpiReport } from '@/lib/order-kpi';
 
-import { OrdersGraphic, DispatchGraphic, PerDayGraphic, HandoffsGraphic, OpenOrdersGraphic, CorrectionsGraphic, ReworkByStepGraphic, OrderFillGraphic, ShortagesGraphic, TallyGraphic, orderCount, kpiHours as hours } from './order-kpi-graphics';
+import { OrdersGraphic, DispatchGraphic, PerDayGraphic, HandoffsGraphic, OpenOrdersGraphic, CorrectionsGraphic, ReworkByStepGraphic, OrderFillGraphic, ShortagesGraphic, TallyGraphic, orderCount } from './order-kpi-graphics';
 
 const date = (value: string, dateOnly = false) => new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric',
@@ -47,7 +47,14 @@ export function OrderKpiDashboard() {
         {data.started && data.cohort.orders > 0 ? <>
           <p className="text-sf-muted">As of {date(data.asOf)} IST</p>
           <Section title="Orders"><OrdersGraphic complete={data.cohort.completeStandardOrders} /><p>{orderCount(data.cohort.orders)} · {data.cohort.cancelled} cancelled</p><p>{data.cohort.completeStandardOrders} of 30 orders with every step recorded</p></Section>
-          <Section title="Order to first dispatch">{dispatch && dispatch.sample > 0 ? <><DispatchGraphic timing={dispatch} /><p>Median {hours(dispatch.medianHours)} · p90 {hours(dispatch.p90Hours)}</p><p>{orderCount(dispatch.sample)} · {dispatch.overnight} overnight</p></> : <p>No dispatched orders yet</p>}{data.sameDayDispatch.denominator > 0 ? <p>Dispatched the same day: {data.sameDayDispatch.numerator} of {data.sameDayDispatch.denominator} ({percent(data.sameDayDispatch.percent)})</p> : null}<TargetIndicator rate={data.sameDayDispatch} target={orderKpiTargets.sameDayDispatch} />{dispatch && dispatch.missingEvidence > 0 ? <p>{dispatch.missingEvidence} missing evidence</p> : null}</Section>
+          <Section title="Order to first dispatch">
+            {dispatch && dispatch.sample > 0 ? <>
+              <DispatchGraphic timing={dispatch} />
+              <p>Dispatched the same day: {data.sameDayDispatch.numerator} of {data.sameDayDispatch.denominator} ({percent(data.sameDayDispatch.percent)})</p>
+              <TargetIndicator rate={data.sameDayDispatch} target={orderKpiTargets.sameDayDispatch} />
+              <p className="text-sf-muted">{orderCount(dispatch.sample)} · {dispatch.missingEvidence} missing evidence</p>
+            </> : <p>No dispatched orders yet</p>}
+          </Section>
           <Section title="Orders per day"><PerDayGraphic rows={data.perDay} /></Section>
           <Section title="Waiting between steps"><HandoffsGraphic rows={data.handoffs} />{!data.handoffChartEligible ? <p className="text-sf-muted">Early read: based on {data.cohort.completeStandardOrders} of 30 orders with every step recorded</p> : null}</Section>
           <Section title="Open orders by status"><OpenOrdersGraphic rows={data.openOrderAgeing} /></Section>

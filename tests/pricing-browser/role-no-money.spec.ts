@@ -82,7 +82,8 @@ async function mockReads(page: Page, role: Role, screen: string, unmocked: strin
     const data = report({ pilotStart: '2026-12-15T18:30:00Z', asOf: '2026-12-17T12:00:00Z', orders: [] });
     data.cohort.orders = 12;
     data.cohort.completeStandardOrders = 12;
-    data.orderToFirstDispatch = { sample: 10, medianHours: 5.5, p90Hours: 55.2, overnight: 3, missingEvidence: 2 };
+    data.orderToFirstDispatch = { sample: 10, medianHours: 5.5, p90Hours: 55.2, overnight: 3, missingEvidence: 2,
+      speedBands: [{ band: 'under_4h', orders: 3 }, { band: 'under_24h', orders: 5 }, { band: 'under_48h', orders: 0 }, { band: 'over_48h', orders: 2 }] };
     data.sameDayDispatch = { numerator: 7, denominator: 10, percent: 70 };
     data.perDay = [{ day: '2026-12-16', placed: 7, dispatched: 5 }, { day: '2026-12-17', placed: 5, dispatched: 5 }];
     data.reworkByStep = [{ step: 'packed', orders: 1 }];
@@ -256,6 +257,10 @@ test.describe('Operations never sees money; Billing never sees cost, margin or G
           }
           await expandDetails(page, main);
           if (screen === 'kpis') {
+            const dispatch = main.getByRole('region', { name: 'Order to first dispatch', exact: true });
+            for (const text of ['typical order (median)', 'orders leave within this time', 'Under 4 hours: 3', 'Target 70% or more', '10 orders · 2 missing evidence']) await expect(dispatch).toContainText(text);
+            await expect(dispatch.locator('[data-target-status="missed"]')).toHaveText('Below target');
+            expect(await dispatch.evaluate(card => card.scrollWidth - card.clientWidth)).toBeLessThanOrEqual(0);
             await expect(main).toContainText('Target 95% or more');
             for (const label of ['On target', 'Below target', 'Too early to judge']) await expect(main.getByText(label, { exact: true })).toHaveCount(1);
             await expect(main.getByRole('region', { name: 'Tally check', exact: true }).locator('[data-target-status]')).toHaveCount(0);

@@ -23,7 +23,7 @@ describe('KPI graphics', () => {
   });
   for (const n of [12, 0, 1, 1e12]) {
     const data = report({ pilotStart: '2026-12-15T18:30:00Z', asOf: '2026-12-17T12:00:00Z', orders: [] });
-    const timing = { sample: n, medianHours: n, p90Hours: n * 2 };
+    const timing = { sample: n, medianHours: n, p90Hours: n * 2, speedBands: data.orderToFirstDispatch.speedBands.map((row, i) => ({ ...row, orders: i === 0 ? n : 0 })) };
     const rate = { numerator: n, denominator: n * 2, percent: n ? 50 : null };
     const cases = [
       ['orders', <OrdersGraphic complete={n} />],
@@ -50,6 +50,26 @@ describe('KPI graphics', () => {
       if (n && name !== 'dispatch') expect(html).toContain('data-bar');
     });
   }
+  it('renders dispatch headlines, stable band counts and an accessible summary', () => {
+    const timing = { sample: 10, medianHours: 5.5, p90Hours: 55.2, speedBands: [
+      { band: 'under_4h' as const, orders: 3 }, { band: 'under_24h' as const, orders: 5 },
+      { band: 'under_48h' as const, orders: 0 }, { band: 'over_48h' as const, orders: 2 },
+    ] };
+    const html = renderToStaticMarkup(<DispatchGraphic timing={timing} />);
+    for (const text of ['Typical', '9 in 10', '5.5 h', '2.3 days', 'typical order (median)', 'orders leave within this time']) expect(html).toContain(text);
+    const summary = html.match(/aria-label="([^"]+)"/)![1];
+    for (const text of ['Under 4 hours: 3', '4 to 24 hours: 5', '1 to 2 days: 0', 'Over 2 days: 2']) {
+      expect(html).toContain(`>${text}</span>`);
+      expect(summary).toContain(text);
+    }
+    expect(html.match(/text-2xl font-bold/g)).toHaveLength(2);
+    expect(html).toContain('bg-sf-brand/60');
+    expect(html).toContain('bg-sf-warning/60');
+    expect(html).toContain('width:30%');
+    expect(html).toContain('width:50%');
+    expect(html).toContain('width:20%');
+    expect(renderToStaticMarkup(<DispatchGraphic timing={{ ...timing, sample: 0, speedBands: timing.speedBands.map(row => ({ ...row, orders: 0 })) }} />)).toBe('');
+  });
   it('uses readable status labels and singular order counts', () => {
     expect(statusLabel('awaiting_tally_billing')).toBe('Awaiting Tally billing');
     expect(statusLabel('packed')).toBe('Packed');
