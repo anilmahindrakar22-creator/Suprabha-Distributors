@@ -115,12 +115,12 @@ test.describe('Instrument upgrade watch', () => {
     ]);
   });
 
-  test('Sales sees the upgrade inside This week above the account list and its button opens the lab Instruments section', async ({ page }) => {
+  test('Sales sees the upgrade inside Signals this week above the account list and its button opens the lab Instruments section', async ({ page }) => {
     await mockWatch(page, { instruments: [instrument()], signals: [jump, newLab] });
     await openAccounts(page, { canSeeInstruments: true, canSeeMyActions: true }, { today: '2026-12-11', rows: [{ customerId, customerName: 'Care Lab', town: 'Kalaburagi', reason: 'signal_new_lab', reasonText: 'New lab: record instruments', dueOn: null, button: 'record_instruments', targetId: signalB, alsoCount: 1 }], more: 0, partial: [], signalsTotal: 2 });
-    const block = page.getByRole('region', { name: 'This week' });
+    const block = page.getByRole('region', { name: 'Signals this week' });
     await expect(block).toBeVisible();
-    const toggle = block.getByRole('button', { name: 'This week', exact: true });
+    const toggle = block.getByRole('button', { name: 'Signals this week', exact: true });
     if (await toggle.isVisible()) await toggle.click();
     await expect(page.getByRole('region', { name: 'Upgrades due' })).toHaveCount(0);
     await expect(block.getByText('Care Lab', { exact: true })).toBeVisible();

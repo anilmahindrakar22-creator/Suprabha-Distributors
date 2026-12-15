@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import type { AccountRow, AccountsResponse } from '../../lib/account-types';
 import type { WeekResponse, WeekRow } from '../../lib/this-week';
 
-// Accounts "This week": one request, one reason and one button per lab.
+// Accounts "Signals this week": one request, one reason and one button per lab.
 const territoryId = '22222222-2222-4222-8222-222222222222';
 const idOf = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const names = ['Visit Lab', 'Action Lab', 'Signal Lab', 'Upgrade Lab', 'New Lab'];
@@ -43,16 +43,16 @@ async function open(page: Page, weekBody: WeekResponse | ((n: number) => { json:
   await page.goto('/?view=accounts');
   await expect(page.getByRole('heading', { name: 'Accounts', exact: true })).toBeVisible();
   if (typeof weekBody !== 'function' && weekBody.rows.length === 0 && weekBody.partial.length === 0) {
-    await expect(page.locator('section[aria-label="This week"][data-sidebar="false"]')).toHaveCount(weekBody.signalsTotal > 0 ? 1 : 0);
+    await expect(page.locator('section[aria-label="Signals this week"][data-sidebar="false"]')).toHaveCount(weekBody.signalsTotal > 0 ? 1 : 0);
     return weekRequests;
   }
-  const toggle = page.getByRole('button', { name: 'This week', exact: true });
+  const toggle = page.getByRole('button', { name: 'Signals this week', exact: true });
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(page.getByRole('list', { name: 'Accounts', exact: true }).getByRole('listitem').first()).toBeInViewport();
   if (typeof weekBody === 'function' || weekBody.rows.length > 0 || weekBody.partial.length > 0) await toggle.click();
   return weekRequests;
 }
-const block = (page: Page) => page.getByRole('region', { name: 'This week' });
+const block = (page: Page) => page.getByRole('region', { name: 'Signals this week' });
 const lab = (page: Page) => page.getByRole('region', { name: /lab page$/ });
 
 test('Sales sees mixed rows with one button each, in one request', async ({ page }) => {
@@ -91,9 +91,9 @@ test('the buttons open the matching tab or flow', async ({ page }) => {
 for (const width of [375, 1280]) {
 test(`shows the empty state and opens all signals at ${width}px`, async ({ page }) => {
   await open(page, { today: '2026-12-11', rows: [], more: 0, partial: [], signalsTotal: 3 });
-  await expect(page.getByRole('button', { name: 'This week', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Signals this week', exact: true })).toHaveCount(0);
   await page.setViewportSize({ width, height: 900 });
-  await expect(block(page).getByText('This week: nothing due')).toBeVisible();
+  await expect(block(page).getByText('Signals this week: nothing due')).toBeVisible();
   await expect(block(page).getByRole('heading')).toHaveCount(0);
   await expect(block(page).getByRole('button', { name: 'Open all instrument signals', exact: true })).toHaveText('All signals (3)');
   await expect(block(page).getByRole('button', { name: 'Open all instrument signals', exact: true })).toBeVisible();
@@ -127,9 +127,9 @@ test('a failed request shows the retry state', async ({ page }) => {
   await expect(block(page).getByRole('listitem')).toHaveCount(5);
 });
 
-test('management sees This week beside All labs on desktop', async ({ page }) => {
+test('management sees Signals this week beside All labs on desktop', async ({ page }) => {
   await open(page, mixed, { canAssign: true, actorEmail: 'manager@example.test' });
-  await block(page).getByRole('button', { name: 'This week', exact: true }).click();
+  await block(page).getByRole('button', { name: 'Signals this week', exact: true }).click();
   await page.setViewportSize({ width: 1280, height: 900 });
   await expect(block(page)).toBeVisible();
   const [weekBox, listBox] = [await block(page).boundingBox(), await page.getByRole('list', { name: 'Accounts', exact: true }).boundingBox()];
@@ -142,12 +142,12 @@ test('management sees This week beside All labs on desktop', async ({ page }) =>
 
 test('phone bar counts rows and more, and expands without horizontal overflow', async ({ page }) => {
   await open(page, { ...mixed, more: 7 });
-  const toggle = block(page).getByRole('button', { name: 'This week', exact: true });
+  const toggle = block(page).getByRole('button', { name: 'Signals this week', exact: true });
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  await expect(toggle).toContainText('This week · 12');
+  await expect(toggle).toContainText('Signals this week · 12');
   await expect(toggle).toContainText('1 overdue');
-  await expect(block(page).getByRole('list', { name: 'This week list' })).toHaveCount(0);
+  await expect(block(page).getByRole('list', { name: 'Signals this week list' })).toHaveCount(0);
   await expect(page.getByRole('list', { name: 'Accounts', exact: true }).getByRole('listitem').first()).toBeInViewport();
   expect(await toggle.evaluate(element => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
   await toggle.click();

@@ -30,7 +30,7 @@ async function openAccounts(page: Page, flags: Partial<AccountsResponse>) {
   await expect(page.getByRole('heading', { name: 'Accounts', exact: true })).toBeVisible();
   await expect(page.getByText('Loading accounts…')).toHaveCount(0);
   if (flags.canSeeMyActions) {
-    const empty = page.locator('section[aria-label="This week"]');
+    const empty = page.locator('section[aria-label="Signals this week"]');
     await expect(empty).toHaveCount(0);
     expect(await page.getByRole('list', { name: 'Accounts', exact: true }).locator('../..').evaluate(element => getComputedStyle(element).display)).not.toBe('grid');
   }
@@ -40,11 +40,11 @@ const scroller = (page: Page) => page.locator('section[aria-label="Accounts"]').
 const rowButton = (page: Page, name: string) => page.getByRole('list', { name: 'Accounts', exact: true }).getByRole('heading', { name, exact: true }).getByRole('button');
 
 for (const width of [375, 1280]) {
-  test(`nothing due with zero signals renders no This week at ${width}px`, async ({ page }) => {
+  test(`nothing due with zero signals renders no Signals this week at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await openAccounts(page, management);
-    await expect(page.locator('section[aria-label="This week"]')).toHaveCount(0);
-    await expect(page.getByText('This week: nothing due')).toHaveCount(0);
+    await expect(page.locator('section[aria-label="Signals this week"]')).toHaveCount(0);
+    await expect(page.getByText('Signals this week: nothing due')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Open all instrument signals', exact: true })).toHaveCount(0);
   });
 }
