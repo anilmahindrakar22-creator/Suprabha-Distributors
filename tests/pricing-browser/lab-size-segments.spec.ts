@@ -22,10 +22,11 @@ const profile = { reportedOn: '2026-12-03', reportedBy: 'sales@example.test', st
   ], totalMin: 82, totalMax: null, specialsPerMonth: 340 };
 const transparentPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNgAAIAAAUAAarVyFEAAAAASUVORK5CYII=', 'base64');
 
-type Config = { role?: 'sales' | 'operations' | 'management'; profile?: typeof profile | null; labSize?: Record<string, unknown>; canAddTest?: boolean };
+type Config = { role?: 'sales' | 'operations' | 'management'; profile?: typeof profile | null; labSize?: Record<string, unknown>; canAddTest?: boolean; labPage?: boolean; canSeeInstruments?: boolean };
 async function fixture(page: Page, config: Config = {}) {
   const role = config.role ?? 'sales';
   const posts: Record<string, unknown>[] = [];
+  const accounts = config.labPage ? [{ id: customerId, name, city: 'Bidar', tier: 'untiered', appContacts: [], contacts: [], owner: { email: 'sales@example.test' }, lastVisit: null, nextVisitOn: null }] : [];
   await page.clock.setFixedTime(new Date('2026-12-12T06:00:00Z'));
   await page.route('https://tile.openstreetmap.org/**', route => route.fulfill({ contentType: 'image/png', body: transparentPng }));
   await page.route('**/api/accounts**', route => {
@@ -34,7 +35,7 @@ async function fixture(page: Page, config: Config = {}) {
       posts.push(body);
       return route.fulfill({ json: body.action === 'add_lab_special_test' ? { ok: true, code: 'X_NEWTEST1' } : { ok: true, reportId: '19300000-0000-4000-8000-000000000001', labSizeReportId: '19300000-0000-4000-8000-000000000002' } });
     }
-    return route.fulfill({ json: { accounts: [], page: { page: 1, pageSize: 50, total: 0 }, owners: [], territories: [], canAssign: role === 'management', canSeeMyActions: true, canEraseContacts: false, canSeePowerMap: false, actorEmail: 'sales@example.test', today: '2026-12-12', classPolicy: { aMinPaise: '20000000', bMinPaise: '7500000' } } });
+    return route.fulfill({ json: { accounts, page: { page: 1, pageSize: 50, total: accounts.length }, owners: [], territories: [], canAssign: role === 'management', canSeeProspects: true, canSeeInstruments: config.canSeeInstruments ?? true, canSeeMyActions: true, canEraseContacts: false, canSeePowerMap: false, actorEmail: 'sales@example.test', today: '2026-12-12', classPolicy: { aMinPaise: '20000000', bMinPaise: '7500000' } } });
   });
   await page.route('**/api/customer-map?**', route => {
     if (new URL(route.request().url()).searchParams.has('customer')) {
@@ -50,9 +51,16 @@ async function fixture(page: Page, config: Config = {}) {
   await page.route('**/api/my-actions?**', route => route.fulfill({ json: { page: 1, pageSize: 50, total: 0, overdueCount: 0, rows: [] } }));
   await page.route('**/api/today**', route => route.fulfill({ json: { policyVersion: 'today-v1', generatedAt: '2026-12-12T06:00:00Z', coverageCertified: true, unblock: { total: 0, rows: [] }, grow: { total: 0, rows: [] } } }));
   await page.goto(`/?view=frame&role=${role}&roles=${role}`);
-  const accounts = page.getByRole('button', { name: /^accounts$/i });
-  if (!await accounts.isVisible()) await page.getByRole('button', { name: 'More', exact: true }).click();
-  await accounts.click();
+  const accountsButton = page.getByRole('button', { name: /^accounts$/i });
+  if (!await accountsButton.isVisible()) await page.getByRole('button', { name: 'More', exact: true }).click();
+  await accountsButton.click();
+  if (config.labPage) {
+    await page.getByRole('button', { name, exact: true }).click();
+    await page.getByRole('button', { name: `Lab size for ${name} (${customerId})`, exact: true }).click();
+    const card = page.getByRole('region', { name: 'Lab size profile', exact: true });
+    await expect(card.getByRole('form', { name: 'Lab size by segment' })).toBeVisible();
+    return { sheet: page.getByRole('region', { name: 'Lab', exact: true }), card, posts };
+  }
   await page.getByRole('button', { name: 'Map', exact: true }).click();
   await page.getByRole('button', { name: `${name}, No data yet`, exact: true }).click();
   const sheet = page.getByRole('dialog', { name: 'Customer details' });
@@ -61,6 +69,65 @@ async function fixture(page: Page, config: Config = {}) {
 }
 
 test.beforeEach(async ({ page }) => { await page.setViewportSize({ width: 375, height: 812 }); });
+
+test('the open form has one question and explains how to enter counts', async ({ page }) => {
+  const { card } = await fixture(page);
+  await expect(card.getByText(/^Ask:/)).toHaveCount(1);
+  await card.getByRole('button', { name: 'Add lab size', exact: true }).click();
+  await expect(card.getByText(/^Ask:/)).toHaveCount(1);
+  await expect(card.getByText('Ask: which segments does the lab run, and how many tests a day?', { exact: true })).toBeVisible();
+  const hint = card.getByText('Tap In house to enter tests a day and special tests.', { exact: true });
+  for (const [segment, status] of [
+    [/^Haematology/, 'Haematology: In house (suggested)'],
+    [/^Hormones/, 'Hormones / immunoassay: In house'],
+  ] as const) {
+    await card.getByRole('button', { name: segment }).click();
+    await expect(hint).toBeVisible();
+    await card.getByRole('button', { name: status, exact: true }).click();
+    await expect(hint).toHaveCount(0);
+  }
+});
+
+test('an untouched lab size form can open the Instruments tab', async ({ page }) => {
+  const { card, posts } = await fixture(page, { labPage: true });
+  await card.getByRole('button', { name: /^Haematology/ }).click();
+  await card.getByRole('button', { name: "Competitor's machine? Add it under Instruments", exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'Instruments', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(card).toHaveCount(0);
+  expect(posts).toHaveLength(0);
+});
+
+for (const change of ['status', 'count', 'special', 'basis', 'spend', 'note'] as const) {
+  test(`a ${change} change requires saving before opening Instruments`, async ({ page }) => {
+    const { card } = await fixture(page, { labPage: true, role: 'management', profile });
+    const shortcut = card.getByRole('button', { name: "Competitor's machine? Add it under Instruments", exact: true });
+    await expect(shortcut).toBeVisible();
+    if (change === 'status' || change === 'count' || change === 'special') {
+      await card.getByRole('button', { name: /^Haematology/ }).click();
+      if (change === 'status') await card.getByRole('button', { name: 'Haematology: Sends out', exact: true }).click();
+      if (change === 'count') {
+        await card.getByRole('button', { name: 'Haematology: Exact', exact: true }).click();
+        await card.getByLabel('Exact tests per day for Haematology').fill('80');
+      }
+      if (change === 'special') {
+        await card.getByRole('button', { name: 'Special tests (1)', exact: true }).click();
+        await card.getByLabel('ESR a month').fill('90');
+      }
+    } else if (change === 'basis') await card.getByLabel('My estimate', { exact: true }).check();
+    else if (change === 'spend') await card.locator('input[name="spend"]').fill('50000');
+    else await card.getByLabel('Note', { exact: true }).fill('Asked today');
+    await expect(shortcut).toHaveCount(0);
+    await expect(card.getByText("Competitor's machine? Save first, then open Instruments.", { exact: true })).toBeVisible();
+    await card.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page.getByRole('button', { name: `Lab size for ${name} (${customerId})`, exact: true }).click();
+    await expect(shortcut).toBeVisible();
+  });
+}
+
+test('the Instruments shortcut requires permission', async ({ page }) => {
+  const { card } = await fixture(page, { labPage: true, canSeeInstruments: false });
+  await expect(card.getByRole('button', { name: "Competitor's machine? Add it under Instruments", exact: true })).toHaveCount(0);
+});
 
 test('a suggested segment needs a tap before it is saved', async ({ page }) => {
   const { card, posts } = await fixture(page);

@@ -715,7 +715,7 @@ export function AccountsWorkspace({ defaultMode = 'mine', initialView, initialCu
         {data.canSeeProspects ? <button type="button" disabled={busy} aria-label={`Lab size for ${labRow.name} (${labRow.id})`} aria-expanded={open?.id === labRow.id && open.kind === 'lab'} onClick={event => { origin.current = event.currentTarget; setNotice(''); setOpen({ id: labRow.id, kind: 'lab' }); }} className={actionClass}><FlaskConical aria-hidden="true" size={18} className="shrink-0" />Lab size</button> : null}
         {data.canAssign ? <button type="button" disabled={busy} aria-label={`Owner for ${labRow.name} (${labRow.id})`} aria-expanded={open?.id === labRow.id && open.kind === 'owner'} onClick={event => { origin.current = event.currentTarget; setNotice(''); setOpen({ id: labRow.id, kind: 'owner' }); }} className={actionClass}><UserCog aria-hidden="true" size={18} className="shrink-0" />Owner</button> : null}
       </div>
-      {open?.id === labRow.id && !ratingFocus ? open.kind === 'lab' ? <AccountLabSize key={labRow.id} row={labRow} financial={data.canAssign} onCancel={cancel} onSaved={() => { setOpen(null); setNotice('Lab size saved.'); }} /> : <AccountForm key={`${labRow.id}-${open.kind}`} row={labRow} kind={open.kind} data={data} onCancel={cancel} onSaved={saved} onConflict={conflict} onBusy={setBusy} onVisitLogged={(visitId, contactIds) => {
+      {open?.id === labRow.id && !ratingFocus ? open.kind === 'lab' ? <AccountLabSize key={labRow.id} row={labRow} financial={data.canAssign} onCancel={cancel} onOpenInstruments={data.canSeeInstruments ? () => { setOpen(null); setLabTab('instruments'); } : undefined} onSaved={() => { setOpen(null); setNotice('Lab size saved.'); }} /> : <AccountForm key={`${labRow.id}-${open.kind}`} row={labRow} kind={open.kind} data={data} onCancel={cancel} onSaved={saved} onConflict={conflict} onBusy={setBusy} onVisitLogged={(visitId, contactIds) => {
         const contacts = labRow.appContacts.filter(contact => contactIds.includes(contact.id));
         setOpen(null);
         if (!contacts.length) return;
@@ -804,8 +804,8 @@ export function AccountsWorkspace({ defaultMode = 'mine', initialView, initialCu
   </section></div>;
 }
 
-function AccountLabSize({ row, financial, onCancel, onSaved }: {
-  row: AccountRow; financial: boolean; onCancel: () => void; onSaved: () => void;
+function AccountLabSize({ row, financial, onCancel, onSaved, onOpenInstruments }: {
+  row: AccountRow; financial: boolean; onCancel: () => void; onSaved: () => void; onOpenInstruments?: () => void;
 }) {
   const [sheet, setSheet] = useState<CustomerSheetData | null>(null);
   const [error, setError] = useState(false);
@@ -819,7 +819,7 @@ function AccountLabSize({ row, financial, onCancel, onSaved }: {
     return () => controller.abort();
   }, [row.id, revision]);
   return <div className="mt-4 space-y-3 border-t border-sf-line-soft pt-4">
-    {error ? <div role="alert" className="space-y-2"><p>Lab size could not be loaded.</p><div className="flex flex-wrap gap-2"><button type="button" className={buttonClass} onClick={() => { setError(false); setRevision(n => n + 1); }}>Retry</button><button type="button" className={buttonClass} onClick={onCancel}>Cancel</button></div></div> : sheet ? sheet.labProfileOptions ? <LabSizeCard customerId={row.id} labProfile={sheet.labProfile} labSize={sheet.labSize} totalOnly={sheet.labProfileTotalOnly} options={sheet.labProfileOptions} suggestions={sheet.labSuggestions} canAddTest={sheet.labCanAddTest === true} financial={financial} startEditing onCancel={onCancel} onSaved={onSaved} onChanged={() => setRevision(n => n + 1)} /> : <LabSizeEditor customerId={row.id} labSize={sheet.labSize} financial={financial} startEditing onCancel={onCancel} onSaved={onSaved} /> : <p>Loading lab size…</p>}
+    {error ? <div role="alert" className="space-y-2"><p>Lab size could not be loaded.</p><div className="flex flex-wrap gap-2"><button type="button" className={buttonClass} onClick={() => { setError(false); setRevision(n => n + 1); }}>Retry</button><button type="button" className={buttonClass} onClick={onCancel}>Cancel</button></div></div> : sheet ? sheet.labProfileOptions ? <LabSizeCard customerId={row.id} labProfile={sheet.labProfile} labSize={sheet.labSize} totalOnly={sheet.labProfileTotalOnly} options={sheet.labProfileOptions} suggestions={sheet.labSuggestions} canAddTest={sheet.labCanAddTest === true} financial={financial} startEditing onCancel={onCancel} onOpenInstruments={onOpenInstruments} onSaved={onSaved} onChanged={() => setRevision(n => n + 1)} /> : <LabSizeEditor customerId={row.id} labSize={sheet.labSize} financial={financial} startEditing onCancel={onCancel} onSaved={onSaved} /> : <p>Loading lab size…</p>}
   </div>;
 }
 

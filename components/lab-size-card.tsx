@@ -89,11 +89,12 @@ function CountPicker({ name, bands, value, onChange }: { name: string; bands: Op
   </div>;
 }
 
-export function LabSizeCard({ customerId, labProfile, labSize, totalOnly: totalOnlyOverride, options, suggestions = [], canAddTest, financial, startEditing = false, onSaved, onChanged, onCancel }: {
+export function LabSizeCard({ customerId, labProfile, labSize, totalOnly: totalOnlyOverride, options, suggestions = [], canAddTest, financial, startEditing = false, onSaved, onChanged, onCancel, onOpenInstruments }: {
   customerId: string; labProfile?: LabProfile | null; labSize?: LabSize | null; totalOnly?: boolean; options: LabProfileOptions; suggestions?: LabSuggestion[];
-  canAddTest: boolean; financial: boolean; startEditing?: boolean; onSaved: () => void; onChanged?: () => void; onCancel?: () => void;
+  canAddTest: boolean; financial: boolean; startEditing?: boolean; onSaved: () => void; onChanged?: () => void; onCancel?: () => void; onOpenInstruments?: () => void;
 }) {
   const [editing, setEditing] = useState(startEditing);
+  const [changed, setChanged] = useState(false);
   const [rows, setRows] = useState<Rows>(() => initialRows(options, labProfile, suggestions));
   const [open, setOpen] = useState<string | null>(null);
   const [specialsOpen, setSpecialsOpen] = useState<string | null>(null);
@@ -112,7 +113,7 @@ export function LabSizeCard({ customerId, labProfile, labSize, totalOnly: totalO
   const inHouse = labProfile?.areas.filter(row => row.status === 'in_house') ?? [];
   const spend = financial && labSize?.statedMonthlySpendPaise != null && labSize.spendReportedOn ? labSize : null;
 
-  function patch(code: string, change: Partial<Row>) { setRows(previous => ({ ...previous, [code]: { ...previous[code], ...change } })); }
+  function patch(code: string, change: Partial<Row>) { setChanged(true); setRows(previous => ({ ...previous, [code]: { ...previous[code], ...change } })); }
   function setStatus(area: OptionArea, status: Status | null) {
     const row = rows[area.code];
     if (status === 'in_house' && row?.suggested) { patch(area.code, { suggested: false }); return; }
@@ -194,8 +195,8 @@ export function LabSizeCard({ customerId, labProfile, labSize, totalOnly: totalO
 
   return <section aria-label="Lab size profile" className="min-w-0 space-y-3 text-sm">
     {error ? <p role="alert" className="text-sf-warm">{error}</p> : null}{notice ? <output className="block text-sf-muted">{notice}</output> : null}
-    {labProfile || labSize ? summary : <p className="text-sf-muted">Ask: which tests does the lab run, and how many a day?</p>}
-    {!editing ? <button type="button" className="min-h-11 text-sf-muted underline" disabled={busy} onClick={() => { setRows(initialRows(options, labProfile, suggestions)); setOpen(null); setEditing(true); }}>{labProfile || labSize ? 'Update lab size' : 'Add lab size'}</button> : <form aria-label="Lab size by segment" className="min-w-0 space-y-3" onSubmit={event => { event.preventDefault(); void save(new FormData(event.currentTarget)); }}>
+    {labProfile || labSize ? summary : !editing ? <p className="text-sf-muted">Ask: which tests does the lab run, and how many a day?</p> : null}
+    {!editing ? <button type="button" className="min-h-11 text-sf-muted underline" disabled={busy} onClick={() => { setRows(initialRows(options, labProfile, suggestions)); setOpen(null); setChanged(false); setEditing(true); }}>{labProfile || labSize ? 'Update lab size' : 'Add lab size'}</button> : <form aria-label="Lab size by segment" className="min-w-0 space-y-3" onChange={() => setChanged(true)} onSubmit={event => { event.preventDefault(); void save(new FormData(event.currentTarget)); }}>
       <fieldset disabled={busy} className="min-w-0 space-y-2">
         <p className="text-sf-muted">Ask: which segments does the lab run, and how many tests a day?</p>
         {options.areas.map(area => {
@@ -211,6 +212,7 @@ export function LabSizeCard({ customerId, labProfile, labSize, totalOnly: totalO
                 {(['sends_out', 'not_done'] as const).map(status => <button key={status} type="button" aria-pressed={row?.status === status} aria-label={`${area.name}: ${statusText[status]}`} className={chip(row?.status === status)} onClick={() => setStatus(area, status)}>{statusText[status]}</button>)}
                 <button type="button" aria-pressed={!row?.status} aria-label={`${area.name}: Not asked`} className={chip(!row?.status)} onClick={() => patch(area.code, { status: null, suggested: false, count: null, specials: {} })}>Not asked</button>
               </div>
+              {!inHouseRow ? <p className="text-xs text-sf-muted">Tap In house to enter tests a day and special tests.</p> : null}
               {inHouseRow ? <>
                 <CountPicker name={area.name} bands={area.bands} value={row.count} onChange={count => patch(area.code, { count })} />
                 <div className="min-w-0">
@@ -226,6 +228,7 @@ export function LabSizeCard({ customerId, labProfile, labSize, totalOnly: totalO
             </div> : null}
           </div>;
         })}
+        {onOpenInstruments ? changed ? <p className="text-sf-muted">Competitor&apos;s machine? Save first, then open Instruments.</p> : <button type="button" className="min-h-11 text-left underline" onClick={onOpenInstruments}>Competitor&apos;s machine? Add it under Instruments</button> : null}
         <fieldset className="min-w-0"><legend>How do you know?</legend><div className="flex flex-wrap gap-4"><label className="flex min-h-11 items-center gap-2"><input type="radio" name="basis" value="lab_said" defaultChecked={!labProfile || labProfile.basis === 'lab_said'} />Lab said</label><label className="flex min-h-11 items-center gap-2"><input type="radio" name="basis" value="observed" defaultChecked={labProfile?.basis === 'observed'} />My estimate</label></div></fieldset>
         {financial ? <label className="block">Lab&apos;s monthly reagent spend (₹)<input name="spend" aria-label="Lab's monthly reagent spend (₹)" className={input} inputMode="decimal" /><span className="text-sf-muted">only if they tell you</span></label> : null}
         <label className="block">Note<textarea name="note" className={input} maxLength={500} /></label>
