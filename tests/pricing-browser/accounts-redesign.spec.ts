@@ -29,7 +29,11 @@ async function openAccounts(page: Page, flags: Partial<AccountsResponse>) {
   await page.goto('/?view=accounts');
   await expect(page.getByRole('heading', { name: 'Accounts', exact: true })).toBeVisible();
   await expect(page.getByText('Loading accounts…')).toHaveCount(0);
-  if (flags.canSeeMyActions) await expect(page.getByRole('region', { name: 'This week' }).getByText('Nothing due this week.')).toBeVisible();
+  if (flags.canSeeMyActions) {
+    const empty = page.locator('section[aria-label="This week"]');
+    await expect(empty).toHaveCount(0);
+    expect(await page.getByRole('list', { name: 'Accounts', exact: true }).locator('../..').evaluate(element => getComputedStyle(element).display)).not.toBe('grid');
+  }
 }
 const lab = (page: Page) => page.getByRole('region', { name: /lab page$/ });
 const scroller = (page: Page) => page.locator('section[aria-label="Accounts"]').locator('xpath=..');
@@ -62,6 +66,9 @@ test('phone: a row opens a full-screen lab page with five tabs and Back keeps th
 test('desktop: a row opens the lab as a side panel next to the list', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await openAccounts(page, management);
+  const firstRow = page.getByRole('list', { name: 'Accounts', exact: true }).getByRole('listitem').first();
+  const content = page.locator('section[aria-label="Accounts"]');
+  expect((await firstRow.boundingBox())!.y - (await content.boundingBox())!.y).toBeLessThan(260);
   await rowButton(page, 'Lab 03').click();
   await expect(lab(page)).toBeVisible();
   const list = page.getByRole('list', { name: 'Accounts', exact: true });

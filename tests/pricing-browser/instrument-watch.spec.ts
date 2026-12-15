@@ -120,6 +120,8 @@ test.describe('Instrument upgrade watch', () => {
     await openAccounts(page, { canSeeInstruments: true, canSeeMyActions: true }, { today: '2026-12-11', rows: [{ customerId, customerName: 'Care Lab', town: 'Kalaburagi', reason: 'signal_new_lab', reasonText: 'New lab: record instruments', dueOn: null, button: 'record_instruments', targetId: signalB, alsoCount: 1 }], more: 0, partial: [], signalsTotal: 2 });
     const block = page.getByRole('region', { name: 'This week' });
     await expect(block).toBeVisible();
+    const toggle = block.getByRole('button', { name: 'This week', exact: true });
+    if (await toggle.isVisible()) await toggle.click();
     await expect(page.getByRole('region', { name: 'Upgrades due' })).toHaveCount(0);
     await expect(block.getByText('Care Lab', { exact: true })).toBeVisible();
     await expect(block.getByText('+1 more')).toBeVisible();

@@ -756,12 +756,13 @@ export function AccountsWorkspace({ defaultMode = 'mine', initialView, initialCu
       </> : null}
     </header>
     {secondary ?? (viewMode === 'map' && data ? <Suspense fallback={<p className="text-sm text-sf-muted">Loading map…</p>}><CustomerMap financial={data.canAssign} initialCustomerId={initialCustomerId} onBack={() => setViewMode('list')} onOpenOrder={onOpenOrder} onOrder={onNewOrder} onPlan={id => { setMapWalletCustomerId(id); setViewMode('list'); setView('wallet'); }} onContacts={(_id, name) => showAccountByName(name)} /></Suspense> : <div className={labOpen ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(24rem,30rem)] lg:items-start lg:gap-4' : undefined}>
-    <div inert={listInert} aria-hidden={listInert ? true : undefined} className="min-w-0 space-y-4">
+    <div inert={listInert} aria-hidden={listInert ? true : undefined} className="min-w-0 space-y-4 lg:space-y-0 lg:items-start lg:gap-4 lg:has-[[data-sidebar=true]]:grid lg:has-[[data-sidebar=true]]:grid-cols-[minmax(0,1fr)_22rem]">
     {data?.canSeeMyActions && !ratingFocus && !showProspects ? <Suspense fallback={null}><ThisWeek refreshKey={labId ?? ''} onOpenSignals={() => setView('instrument-signals')} onOpen={week => {
       if (week.button === 'log_visit') openLab(week.customerId, 'overview', 'visit');
       else if (week.button === 'open_action') setView('my-actions');
       else openLab(week.customerId, 'instruments');
     }} /></Suspense> : null}
+    <div className="min-w-0 space-y-4 lg:col-start-1 lg:row-start-1">
     {addingCustomer ? <NewVisitCustomer onBusy={setBusy} onCancel={() => { restoreAddCustomerFocus.current = true; setAddingCustomer(false); }} onCreated={customer => {
       setAddingCustomer(false); setMode('all'); setQuery(customer.name); setSearch(customer.name); setPage(1); setOwner(''); setTerritory(''); setTier(''); setPowerAlert(''); setNotBuying(false);
       focusNewLab.current = true; setLabSnapshot(null); setLabId(customer.customerId); setLabTab('overview'); setOpen({ id: customer.customerId, kind: 'visit' }); setNotice('Customer saved. Log the visit below.');
@@ -801,6 +802,7 @@ export function AccountsWorkspace({ defaultMode = 'mine', initialView, initialCu
       </div>
     </> : null}
     </>}
+    </div>
     </div>
     {labPanel}
     </div>)}
