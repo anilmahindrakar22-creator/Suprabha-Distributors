@@ -8,7 +8,7 @@ const roleLabels: Record<StockFlowRole, string> = {
 };
 const sectionLabels: Record<Surface, string> = {
   today: 'Today', stock: 'Stock', orders: 'Orders', requests: 'Purchase', accounts: 'Accounts',
-  pricing: 'Pricing', economics: 'Economics', service: 'Service', users: 'Users', growth: 'Growth',
+  pricing: 'Pricing', economics: 'Economics', service: 'Service', users: 'Users', growth: 'Growth', kpis: 'KPIs',
 };
 
 // Built from the same functions that drive navigation and order actions, never a separate table.

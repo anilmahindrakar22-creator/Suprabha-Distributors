@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { report } from '../../lib/order-kpi';
 import { stockFlowSurfaces } from '../../lib/stockflow-surfaces';
 import { billingSheet, orderBootstrap, orderLine, orderSummary, purchaseOrder, purchaseOrderLine, toOrderItem, toOrderResponse } from '../fixtures/api-builders';
 import { BILLING_MONEY_KEY, nullMoney, OPERATIONS_MONEY_KEY } from './fixtures/role-no-money';
@@ -13,7 +14,7 @@ const poNumber = 'PO/26-27/0141';
 const ticketNumber = 'SRV-26-0141';
 const money = { rate: 365, price: 365, amount: 25550, totalValue: 25550, costPaise: 1200000, grossMarginPercent: 32, gp: 8176 };
 const expectedScreens = {
-  operations: ['orders', 'stock', 'requests', 'accounts', 'service'],
+  operations: ['orders', 'stock', 'requests', 'accounts', 'service', 'kpis'],
   billing: ['orders', 'stock', 'requests'],
 };
 const screens: Record<string, { label: string; marker: string }> = {
@@ -22,6 +23,7 @@ const screens: Record<string, { label: string; marker: string }> = {
   requests: { label: 'Purchase', marker: itemName },
   accounts: { label: 'accounts', marker: customerName },
   service: { label: 'service', marker: ticketNumber },
+  kpis: { label: 'KPIs', marker: 'Real orders from 16 Dec 2026' },
 };
 
 async function mockReads(page: Page, role: Role, screen: string, unmocked: string[]) {
@@ -76,6 +78,17 @@ async function mockReads(page: Page, role: Role, screen: string, unmocked: strin
   }
   await read('me', { email, roles: [role] });
   await read('push-subscription', { enabled: false, publicKey: '' });
+  if (screen === 'kpis') {
+    const data = report({ pilotStart: '2026-12-15T18:30:00Z', asOf: '2026-12-17T12:00:00Z', orders: [] });
+    data.cohort.orders = 12;
+    data.cohort.completeStandardOrders = 12;
+    data.orderToFirstDispatch = { sample: 10, medianHours: 5.5, p90Hours: 55.2, overnight: 3, missingEvidence: 2 };
+    data.handoffs = data.handoffs.map(row => ({ ...row, sample: 10, medianHours: 2, p90Hours: 4 }));
+    data.openOrderAgeing = [{ status: 'packed', orders: 2, oldestHours: null, missingAge: 2 }];
+    data.orderRework = { numerator: 1, denominator: 2, percent: 50, unreviewed: 10 };
+    data.stockShortage = { numerator: 1, denominator: 10, percent: 10, packingEvidenceMissing: 2, items: [{ item: 'Test item', orders: 1 }] };
+    await read('order-kpi', data);
+  }
   await read('orders**', (url: URL) => {
     const params = url.searchParams;
     if (params.has('summary')) return { operations, sourceUpdatedAt: now, ...money };

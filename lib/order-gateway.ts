@@ -3,6 +3,7 @@ import { supabaseFunctionRegion } from './supabase-region';
 import type { EconomicAction } from './instrument-economics-types';
 
 export type GatewayAction =
+  | 'get_order_kpi_report'
   | 'get_growth'
   | 'get_growth_labs'
   | 'get_growth_margin'
@@ -200,6 +201,7 @@ export async function callOrderGateway<T>(
   actorEmail: string,
   action: GatewayAction,
   payload: Record<string, unknown> = {},
+  timeoutMs?: number,
 ): Promise<T> {
   const url = requiredEnvironment('SUPABASE_URL');
   const gatewayKey = requiredEnvironment('STOCKFLOW_ORDER_GATEWAY_KEY');
@@ -209,7 +211,7 @@ export async function callOrderGateway<T>(
     cache: 'no-store',
     // A timeout is an unknown mutation outcome, never permission to resubmit
     // with a new idempotency key. Existing API recovery paths resolve it.
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(timeoutMs ?? 30_000),
     headers: {
       'content-type': 'application/json',
       'x-order-gateway-key': gatewayKey,

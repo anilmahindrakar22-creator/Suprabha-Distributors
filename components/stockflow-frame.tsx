@@ -41,8 +41,9 @@ const PricingWorkspace = lazy(() => import('./pricing-workspace').then((module) 
 const RequestsWorkspace = lazy(() => import('./requests-workspace').then((module) => ({ default: module.RequestsWorkspace })).catch(reloadOnStaleChunk));
 const AccountsWorkspace = lazy(() => import('./accounts-workspace').then((module) => ({ default: module.AccountsWorkspace })).catch(reloadOnStaleChunk));
 
-const surfaceLabels: Partial<Record<Surface, string>> = { requests: 'Purchase' };
-const surfaceIcons = { today: LayoutDashboard, stock: Boxes, orders: ShoppingCart, requests: Inbox, accounts: Building2, pricing: Tags, economics: TrendingUp, growth: LineChart, service: Wrench, users: Users };
+const OrderKpiDashboard = lazy(() => import('./order-kpi-dashboard').then(module => ({ default: module.OrderKpiDashboard })).catch(reloadOnStaleChunk));
+const surfaceLabels: Partial<Record<Surface, string>> = { requests: 'Purchase', kpis: 'KPIs' };
+const surfaceIcons = { today: LayoutDashboard, stock: Boxes, orders: ShoppingCart, requests: Inbox, accounts: Building2, pricing: Tags, economics: TrendingUp, growth: LineChart, service: Wrench, users: Users, kpis: LayoutDashboard };
 function SurfaceIcon({ surface, size }: { surface: Surface; size: number }) {
   const Icon = surfaceIcons[surface];
   return <Icon size={size} aria-hidden="true" className="shrink-0" />;
@@ -415,6 +416,8 @@ export function StockFlowFrame({ actorEmail, actorRole, actorRoles, staffAuth = 
           <Suspense fallback={<SectionLoading />}><AccountsWorkspace key={accountsOpen.nonce} defaultMode={hasAnyStockFlowRole(roles, ['administrator', 'management']) ? 'all' : 'mine'} initialView={accountsOpen.view} initialCustomerId={accountsOpen.customerId} initialWalletView={accountsOpen.walletView} onOpenOrder={openOrder} onNewOrder={id => void openMapOrder(id)} /></Suspense>
         ) : item === 'pricing' ? (
           <PriceReviewContext.Provider value={priceReviewHandoff}><Suspense fallback={<SectionLoading />}><PricingWorkspace actorEmail={actorEmail} actorRole={actorRole} actorRoles={roles} /></Suspense></PriceReviewContext.Provider>
+        ) : item === 'kpis' ? (
+          <Suspense fallback={<SectionLoading />}><OrderKpiDashboard key={`${actorEmail}:${rolesKey}`} /></Suspense>
         ) : item === 'economics' ? (
           <Suspense fallback={<SectionLoading />}><InstrumentEconomicsWorkspace embedded onOpenItemAreas={hasAnyStockFlowRole(roles, ['administrator', 'management']) ? search => { setItemAreasRequest({ search, nonce: ++itemAreasNonce.current }); setSurface('growth'); } : undefined} /></Suspense>
         ) : item === 'growth' ? (
@@ -572,7 +575,7 @@ export function StockFlowFrame({ actorEmail, actorRole, actorRoles, staffAuth = 
         ))}
         {phoneMore.length || offlineLink ? <button type="button" aria-expanded={moreOpen} aria-controls="more-sections" onClick={() => setMoreOpen(!moreOpen)} className={`flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs font-bold ${phoneMore.includes(surface) || moreOpen ? 'text-sf-brand' : 'text-sf-muted'}`}><span aria-hidden="true" className={`block h-1 w-6 rounded-full ${phoneMore.includes(surface) ? 'bg-sf-ink' : 'bg-transparent'}`} /><Ellipsis size={22} aria-hidden="true" className="shrink-0" /><span className="text-xs">More</span></button> : null}
         {moreOpen ? <div id="more-sections" className="absolute inset-x-2 bottom-[calc(100%+0.5rem)] z-40 grid gap-1 rounded-2xl border border-sf-line-soft bg-white p-2 shadow-xl">
-          {phoneMore.map((item) => <button key={item} type="button" onClick={() => openSurface(item)} aria-pressed={surface === item} className="flex min-h-11 items-center gap-1.5 rounded-xl px-3 text-left text-sm font-bold capitalize text-sf-muted hover:bg-sf-soft aria-pressed:bg-sf-soft aria-pressed:text-sf-brand"><SurfaceIcon surface={item} size={18} />{item === 'growth' ? 'Growth' : item}</button>)}
+          {phoneMore.map((item) => <button key={item} type="button" onClick={() => openSurface(item)} aria-pressed={surface === item} className="flex min-h-11 items-center gap-1.5 rounded-xl px-3 text-left text-sm font-bold capitalize text-sf-muted hover:bg-sf-soft aria-pressed:bg-sf-soft aria-pressed:text-sf-brand"><SurfaceIcon surface={item} size={18} />{item === 'kpis' ? 'KPIs' : item === 'growth' ? 'Growth' : item}</button>)}
           {/* oxlint-disable-next-line next/no-html-link-for-pages */}
           {offlineLink ? <a href="/offline-preparation" className="flex min-h-11 items-center rounded-xl px-3 text-sm font-bold text-sf-body hover:bg-sf-soft">Offline</a> : null}
         </div> : null}

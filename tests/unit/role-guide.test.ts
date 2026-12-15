@@ -8,6 +8,7 @@ function legacy(roles: unknown): Surface[] {
   const canSeeToday = hasAnyStockFlowRole(roles, ['administrator', 'management']);
   const surfaces: Surface[] = ['orders', 'stock', 'requests',...(hasAnyStockFlowRole(roles, ['administrator', 'management', 'sales', 'operations']) ? ['accounts' as const] : []), ...(hasAnyStockFlowRole(roles, ['administrator', 'management', 'accounts']) ? ['pricing' as const, 'economics' as const] : []), ...(hasAnyStockFlowRole(roles, ['administrator', 'operations', 'sales', 'management']) ? ['service' as const] : []), ...(hasAnyStockFlowRole(roles, ['administrator']) ? ['users' as const] : [])];
   if (canSeeToday) surfaces.unshift('today');
+  if (hasAnyStockFlowRole(roles, ['administrator', 'management', 'operations'])) surfaces.push('kpis');
   if (hasAnyStockFlowRole(roles, ['administrator', 'management'])) surfaces.push('growth');
   return surfaces;
 }

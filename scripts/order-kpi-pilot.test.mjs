@@ -44,7 +44,7 @@ test('normal and split orders, cancellations, archived orders, old orders and mi
     order('7', { status: 'packed', events: [] }),
   ] }, { 2: 'clear' });
   assert.deepEqual(result.cohort, {
-    orders: 5, cancelled: 1, completeStandardOrders: 2, alternateWorkflow: 0, alreadyPricedAtPacking: 0,
+    orders: 5, cancelled: 1, completeStandardOrders: 2, alternateWorkflow: 0, approvedBeforePacking: 0,
   });
   assert.deepEqual(result.orderToFirstDispatch, { sample: 2, medianHours: 8, p90Hours: 9.6, overnight: 0, missingEvidence: 1 });
   assert.equal(result.handoffs[0].medianHours, 2);
@@ -67,7 +67,7 @@ test('automatic approvals, packing snapshot before an edit, and challan workflow
       event('status_changed', 6, 'ready_for_dispatch', 'dispatched'), event('challan_billed', 8, 'dispatched', 'dispatched')],
   });
   const result = report({ ...inputs, orders: [first, challan] });
-  assert.equal(result.cohort.alreadyPricedAtPacking, 1);
+  assert.equal(result.cohort.approvedBeforePacking, 1);
   assert.equal(result.cohort.alternateWorkflow, 1);
   assert.equal(result.handoffs[1].sample, 1);
   assert.equal(result.handoffs[2].medianHours, 2);

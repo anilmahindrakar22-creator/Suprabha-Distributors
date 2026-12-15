@@ -17,7 +17,7 @@ test('desktop section navigation fits at laptop width and stays horizontal at 2x
   const navBox = await nav.boundingBox();
   expect(navBox).not.toBeNull();
   const buttons = nav.locator('button');
-  await expect(buttons).toHaveCount(10);
+  await expect(buttons).toHaveCount(11);
   for (const button of await buttons.all()) {
     await expect(button).toBeVisible();
     const box = await button.boundingBox();
