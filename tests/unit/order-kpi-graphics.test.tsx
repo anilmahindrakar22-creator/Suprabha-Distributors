@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { report } from '../../lib/order-kpi';
-import { TargetIndicator } from '../../components/order-kpi-graphics';
+import { TargetIndicator, perDayWeekday, perDayScale, perDayBarHeight, perDayAverage } from '../../components/order-kpi-graphics';
 import { orderKpiTargets } from '../../lib/order-kpi-targets';
 import { OrdersGraphic, DispatchGraphic, PerDayGraphic, OrderFillGraphic, ReworkByStepGraphic, HandoffsGraphic, OpenOrdersGraphic, CorrectionsGraphic, ShortagesGraphic, TallyGraphic, statusLabel, orderCount } from '../../components/order-kpi-graphics';
 
@@ -61,14 +61,55 @@ describe('KPI graphics', () => {
   it('renders accessible daily bars, dates, totals and today', () => {
     const rows = Array.from({ length: 14 }, (_, i) => ({ day: `2026-12-${String(i + 1).padStart(2, '0')}`, placed: i === 13 ? 18 : 0, dispatched: i === 13 ? 15 : 0 }));
     const html = renderToStaticMarkup(<PerDayGraphic rows={rows} />);
-    expect(html).toContain('aria-label="Last 14 days: 18 placed, 15 dispatched"');
-    expect(html.match(/<rect /g)).toHaveLength(14);
-    expect(html.match(/<circle /g)).toHaveLength(14);
+    expect(html).toContain('aria-label="Last 14 days: 18 placed · 15 dispatched;');
+    expect(html.match(/data-day-group=/g)).toHaveLength(14);
+    expect(html.match(/data-day-bar=/g)).toHaveLength(28);
+    expect(html).toContain('data-day-layout="full"');
+    expect(html).toContain('repeat(14, minmax(0, 1fr))');
+    expect(html).toContain('Average 1.3 placed a day');
+    expect(html.match(/data-count-label/g)).toHaveLength(2);
+    expect(html).toContain('<table class="sr-only">');
+    expect(html.match(/<tr>/g)).toHaveLength(15);
     for (const text of ['1 Dec', '14 Dec', 'Placed', 'Dispatched', 'Today: 18 placed, 15 dispatched']) expect(html).toContain(text);
     const empty = renderToStaticMarkup(<PerDayGraphic rows={rows.map(row => ({ ...row, placed: 0, dispatched: 0 }))} />);
     expect(empty).toContain('No orders yet');
     expect(empty).toContain('Today: 0 placed, 0 dispatched');
     expect(empty).not.toMatch(/NaN|Infinity/);
+  });
+  it('keeps small daily series left aligned with paired hollow bars and a navigable table', () => {
+    const rows = [{ day: '2026-12-16', placed: 12, dispatched: 3 }, { day: '2026-12-20', placed: 0, dispatched: 0 }];
+    const html = renderToStaticMarkup(<PerDayGraphic rows={rows} />);
+    expect(html).toContain('data-day-layout="left"');
+    expect(html).toContain('repeat(2, minmax(0, 36px))');
+    expect(html.match(/data-day-group=/g)).toHaveLength(rows.length);
+    expect(html).toMatch(/data-day-bar="dispatched"[^>]+border border-sf-body bg-transparent/);
+    expect(html.match(/data-count-label/g)).toHaveLength(2);
+    expect(html.match(/height:1px/g)).toHaveLength(2);
+    expect(html).toContain('>W</div>');
+    expect(html).toContain('>S</div>');
+    expect(html).toContain('data-scale-max');
+    expect(html).toContain('Last 2 days: 12 placed · 3 dispatched');
+    expect(html).not.toContain('Average');
+    expect(html).toContain('<th scope="col">Day</th>');
+    expect(html).toContain('<th scope="row">2026-12-16</th><td>12</td><td>3</td>');
+    expect(html.match(/<tr>/g)).toHaveLength(3);
+    expect(html).toContain('rounded bg-sf-brand/5');
+    const three = renderToStaticMarkup(<PerDayGraphic rows={[...rows, { day: '2026-12-21', placed: 1, dispatched: 0 }]} />);
+    expect(three).toContain('Average 4.3 placed a day');
+    expect(renderToStaticMarkup(<PerDayGraphic rows={[]} />)).toContain('No orders yet');
+  });
+  it('calculates India weekdays, a shared scale, bounded bar heights and daily averages', () => {
+    expect(perDayWeekday('2026-12-16')).toBe('W');
+    expect(perDayWeekday('2026-12-20')).toBe('S');
+    expect(perDayScale([])).toBe(1);
+    expect(perDayScale([{ day: '2026-12-16', placed: 3, dispatched: 12 }])).toBe(12);
+    expect(perDayBarHeight(3, 12)).toBe(22);
+    expect(perDayBarHeight(12, 12)).toBe(88);
+    expect(perDayBarHeight(0, 1)).toBe(0);
+    expect(perDayBarHeight(-1, 1)).toBe(0);
+    expect(perDayBarHeight(20, 12)).toBe(88);
+    expect(perDayAverage([])).toBe('0.0');
+    expect(perDayAverage([{ day: '2026-12-16', placed: 1, dispatched: 12 }, { day: '2026-12-17', placed: 0, dispatched: 0 }])).toBe('0.5');
   });
   it('renders fill evidence and handles no evidence', () => {
     const data = { lines: { numerator: 2, denominator: 3, percent: 66.7 }, averageLinePercent: 83.3,

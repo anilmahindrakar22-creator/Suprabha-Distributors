@@ -88,28 +88,45 @@ export function OrderFillGraphic({ data }: { data: OrderKpiReport['orderFill'] }
     <p>Orders packed in full: {data.orders.numerator} of {data.orders.denominator}</p>
   </Graphic></>;
 }
+export const perDayWeekday = (day: string) => new Intl.DateTimeFormat('en-GB', { weekday: 'short', timeZone: 'Asia/Kolkata' }).format(new Date(`${day}T00:00:00Z`)).charAt(0);
+export const perDayScale = (rows: OrderKpiReport['perDay']) => Math.max(1, ...rows.flatMap(row => [safe(row.placed), safe(row.dispatched)]));
+export const perDayBarHeight = (value: number, scale: number) => Math.min(88, safe(value) / Math.max(1, safe(scale)) * 88);
+export const perDayAverage = (rows: OrderKpiReport['perDay']) => (rows.length ? rows.reduce((sum, row) => sum + safe(row.placed), 0) / rows.length : 0).toFixed(1);
 export function PerDayGraphic({ rows }: { rows: OrderKpiReport['perDay'] }) {
   const placed = rows.reduce((sum, row) => sum + row.placed, 0);
   const dispatched = rows.reduce((sum, row) => sum + row.dispatched, 0);
-  const max = Math.max(1, ...rows.flatMap(row => [safe(row.placed), safe(row.dispatched)]));
+  const max = perDayScale(rows);
   const dateLabel = (day: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' }).format(new Date(day + 'T00:00:00Z'));
   const today = rows.at(-1);
+  const summary = `Last ${rows.length} days: ${placed} placed · ${dispatched} dispatched`;
+  const average = rows.length >= 3 ? `Average ${perDayAverage(rows)} placed a day` : '';
   return <>
-    <Graphic name="per-day" summary={`Last ${rows.length} days: ${placed} placed, ${dispatched} dispatched`}>
-      <svg viewBox="0 0 280 90" aria-hidden="true" className="w-full">
+    <Graphic name="per-day" summary={[summary, average, !placed && !dispatched ? 'No orders yet' : '', ...rows.map(row => `${dateLabel(row.day)}: ${row.placed} placed, ${row.dispatched} dispatched`)].filter(Boolean).join('; ')}>
+      <div aria-hidden="true" className="flex items-center gap-3"><span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 bg-teal-600" />Placed</span><span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 border border-sf-body bg-transparent" />Dispatched</span></div>
+      <div aria-hidden="true" className="relative pl-6 pt-5">
+        <span data-scale-max className="absolute left-0 top-5 -translate-y-1/2 text-[10px] text-sf-muted">{max}</span>
+        <div className="absolute left-6 right-0 top-5 border-t border-sf-line" />
+        <div className="absolute left-6 right-0 top-[108px] border-t border-sf-line" />
+        <div data-day-layout={rows.length < 14 ? 'left' : 'full'} className="grid" style={{ gridTemplateColumns: `repeat(${Math.max(1, rows.length)}, minmax(0, ${rows.length < 14 ? '36px' : '1fr'}))` }}>
         {rows.map((row, index) => {
-          const slot = 280 / rows.length;
-          const x = index * slot + slot / 2;
-          return <g key={row.day}>
-            <rect x={x - 6} y={80 - safe(row.placed) / max * 72} width="12" height={safe(row.placed) / max * 72} fill="#0d9488" />
-            <circle cx={x} cy={80 - safe(row.dispatched) / max * 72} r="3" fill="#134e4a" />
-          </g>;
+          const last = index === rows.length - 1;
+          return <div data-day-group={row.day} key={row.day} className={`relative min-w-0 ${last ? 'rounded bg-sf-brand/5' : ''}`}>
+            <div className="mx-auto flex h-[88px] w-full max-w-[36px] items-end justify-center gap-0.5 px-0.5">
+              {(['placed', 'dispatched'] as const).map(kind => <div key={kind} data-day-bar={kind} className={`relative min-w-0 flex-1 ${kind === 'placed' ? 'bg-teal-600' : 'border border-sf-body bg-transparent'}`} style={{ height: row[kind] > 0 ? perDayBarHeight(row[kind], max) : 1 }}>
+                {row[kind] > 0 ? <span data-count-label className="absolute -top-4 left-1/2 -translate-x-1/2 text-[10px] leading-3">{row[kind]}</span> : null}
+              </div>)}
+            </div>
+            <div className="pt-1 text-center text-[10px]">{perDayWeekday(row.day)}</div>
+            <div className="relative h-4">{index === 0 || last ? <span className={`absolute whitespace-nowrap text-[10px] ${index === 0 ? 'left-0' : 'right-0'}`}>{dateLabel(row.day)}</span> : null}</div>
+          </div>;
         })}
-      </svg>
-      <p><span className="text-teal-600">Placed</span> / <span className="text-teal-900">Dispatched</span></p>
-      {today ? <div className="flex justify-between"><span>{dateLabel(rows[0].day)}</span><span>{dateLabel(today.day)}</span></div> : null}
+        </div>
+      </div>
     </Graphic>
-    {!placed ? <p>No orders yet</p> : null}
+    <table className="sr-only"><caption>Orders per day</caption><thead><tr><th scope="col">Day</th><th scope="col">Placed</th><th scope="col">Dispatched</th></tr></thead><tbody>{rows.map(row => <tr key={row.day}><th scope="row">{row.day}</th><td>{row.placed}</td><td>{row.dispatched}</td></tr>)}</tbody></table>
+    <p>{summary}</p>
+    {average ? <p>{average}</p> : null}
+    {!placed && !dispatched ? <p>No orders yet</p> : null}
     <p>Today: {today?.placed ?? 0} placed, {today?.dispatched ?? 0} dispatched</p>
   </>;
 }

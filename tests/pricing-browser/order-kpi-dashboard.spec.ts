@@ -66,6 +66,10 @@ for (const width of [375, 1280]) test(`full report at ${width}`, async ({ page }
   await expect(dashboard).toContainText('Test item: 1 order');
   await expect(dashboard).not.toContainText('1 orders');
   await expect(dashboard).toContainText('Packed: 2 orders');
+  if (width === 375) {
+    const dailyCard = dashboard.getByRole('region', { name: 'Orders per day', exact: true });
+    expect(await dailyCard.evaluate(card => card.scrollWidth - card.clientWidth)).toBeLessThanOrEqual(0);
+  }
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   expect(state.reads()).toBe(1);
   await dashboard.getByRole('button', { name: 'Refresh' }).click();
