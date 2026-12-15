@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { openGrowthArea } from './growth-helpers';
 
 const months = Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(2025, 10 + i, 1)).toISOString().slice(0, 7));
@@ -50,7 +50,25 @@ const stoppedItems = (itemName = 'Reagent A') => [
   { itemKey: 'reagent-a', itemName, usualMonthlyQuantity: 4.0004, unit: 'kit', lastBilledOn: '2026-08-05', lastRatePaise: 41152 },
   { itemKey: 'kit-b', itemName: 'Kit B', usualMonthlyQuantity: 2.5, unit: null, lastBilledOn: '2026-08-05', lastRatePaise: null },
 ];
-const stoppedLine = 'Stopped buying: Reagent A (usually 4 kit/month, last ₹411.52 on 5 Aug); Kit B (usually 2.5/month)';
+async function expectStoppedItems(card: Locator) {
+  await expect(card.getByText('Stopped buying', { exact: true })).toBeVisible();
+  const reagent = card.getByText('Reagent A · last 5 Aug', { exact: true });
+  await expect(reagent).toBeVisible();
+  await expect(reagent).toHaveAttribute('title', 'Reagent A (usually 4 kit/month, last ₹411.52 on 5 Aug)');
+  const kit = card.getByText('Kit B · last 5 Aug', { exact: true });
+  await expect(kit).toBeVisible();
+  await expect(kit).toHaveAttribute('title', 'Kit B (usually 2.5/month)');
+}
+
+async function expectDecliningBars(card: Locator) {
+  await expect(card.getByText('−60%', { exact: true })).toBeVisible();
+  const before = card.getByText('Before (90 days)', { exact: true });
+  await expect(before).toBeVisible();
+  await expect(before.locator('..').getByText('₹50,000.37', { exact: true })).toBeVisible();
+  const last = card.getByText('Last 90 days', { exact: true });
+  await expect(last).toBeVisible();
+  await expect(last.locator('..').getByText('₹20,000.11', { exact: true })).toBeVisible();
+}
 
 async function fixture(page: Page, options: { emptyDeclining?: boolean; stoppedError?: boolean; malformedStopped?: boolean; longName?: string; manyLabs?: boolean } = {}) {
   await page.route('**/api/me', route => route.fulfill({ json: { roles: ['management'] } }));
@@ -100,7 +118,7 @@ test('Buying less chip shows the declining call list, exact paise and caption', 
   await expect(chip).toHaveAttribute('aria-pressed', 'true');
   const list = section.getByRole('list', { name: 'Call list', exact: true });
   await expect(list.getByRole('listitem')).toHaveCount(2);
-  await expect(list.getByRole('listitem').first()).toContainText('Last 90 days ₹20,000.11 vs ₹50,000.37 before (−60%)');
+  await expectDecliningBars(list.getByRole('listitem').first());
   await expect(list).toContainText('Last bought 14 Sep');
   await expect(list).not.toContainText('Usually');
   await expect(list).not.toContainText('Missed');
@@ -120,7 +138,7 @@ test('stopped items request contains exactly the shown lab keys and formats null
   const section = await openMonthly(page);
   await section.getByRole('button', { name: 'Buying less (2)', exact: true }).click();
   const cards = section.getByRole('list', { name: 'Call list', exact: true }).getByRole('listitem');
-  await expect(cards.first()).toContainText(stoppedLine);
+  await expectStoppedItems(cards.first());
   await expect(cards.nth(1)).not.toContainText('Stopped buying');
   expect(requests).toEqual([decliningSample().rows.map(row => row.labKey)]);
 });
@@ -134,7 +152,7 @@ test('only the first eight cards request stopped items', async ({ page }) => {
   const section = await openMonthly(page);
   await section.getByRole('button', { name: 'Buying less (12)', exact: true }).click();
   await expect(section.getByRole('list', { name: 'Call list', exact: true }).getByRole('listitem')).toHaveCount(8);
-  await expect(section).toContainText(stoppedLine);
+  await expectStoppedItems(section.getByRole('list', { name: 'Call list', exact: true }).getByRole('listitem').first());
   expect(requests).toEqual([Array.from({ length: 8 }, (_, i) => `c|shown-${i}`)]);
   await expect(section).toContainText('Showing 10 of 12 labs buying less.');
 });
@@ -145,9 +163,11 @@ test('lapsing cards keep their usual monthly details and show stopped items', as
   await section.getByRole('button', { name: 'Lapsing core labs (3)', exact: true }).click();
   const list = section.getByRole('list', { name: 'Call list', exact: true });
   await expect(list.getByRole('listitem')).toHaveCount(3);
-  await expect(list.getByRole('listitem').first()).toContainText(stoppedLine);
-  await expect(list).toContainText('Usually ₹38k/month');
-  await expect(list).toContainText('Missed 2 months');
+  await expectStoppedItems(list.getByRole('listitem').first());
+  for (const card of await list.getByRole('listitem').all()) {
+    await expect(card.getByText('Usually ₹38k/month', { exact: true })).toBeVisible();
+    await expect(card.getByText('Missed 2 months', { exact: true })).toBeVisible();
+  }
   await expect(list).toContainText('Last bought 14 Sep');
 });
 
@@ -160,7 +180,10 @@ for (const failure of ['500', 'parse error'] as const) {
     await (await response).finished();
     const list = section.getByRole('list', { name: 'Call list', exact: true });
     await expect(list.getByRole('listitem')).toHaveCount(2);
-    await expect(list).toContainText('Last 90 days ₹20,000.11');
+    for (const card of await list.getByRole('listitem').all()) {
+      await expect(card).toBeVisible();
+      await expectDecliningBars(card);
+    }
     await expect(section).not.toContainText('Stopped buying');
     await expect(section.getByRole('alert')).toHaveCount(0);
   });
@@ -181,8 +204,9 @@ test.describe('Buying less on a phone', () => {
     await fixture(page, { longName });
     const section = await openMonthly(page);
     await section.getByRole('button', { name: 'Buying less (2)', exact: true }).click();
-    const line = section.getByRole('list', { name: 'Call list', exact: true }).getByRole('listitem').first().locator('p').filter({ hasText: 'Stopped buying:' });
-    await expect(line).toContainText(longName);
+    const line = section.getByRole('list', { name: 'Call list', exact: true }).getByRole('listitem').first().getByText(`${longName} · last 5 Aug`, { exact: true });
+    await expect(line).toBeVisible();
+    await expect(line).toHaveAttribute('title', `${longName} (usually 4 kit/month, last ₹411.52 on 5 Aug)`);
     await expect(line).toHaveCSS('overflow-wrap', 'break-word');
     const bounds = await line.boundingBox();
     expect(bounds?.height ?? 0).toBeGreaterThan(32);

@@ -174,6 +174,14 @@ test('declining call list keeps its existing comparison', async ({ page }) => {
   const section = page.getByRole('region', { name: 'Who is buying, month by month', exact: true });
   const list = section.getByRole('list', { name: 'Call list', exact: true });
   await expect(list.getByRole('listitem')).toHaveCount(2);
-  await expect(list).toContainText('Last 90 days ₹20,000.11 vs ₹50,000.37 before (−60%)');
+  for (const row of await list.getByRole('listitem').all()) {
+    await expect(row.getByText('−60%', { exact: true })).toBeVisible();
+    const before = row.getByText('Before (90 days)', { exact: true });
+    await expect(before).toBeVisible();
+    await expect(before.locator('..').getByText('₹50,000.37', { exact: true })).toBeVisible();
+    const last = row.getByText('Last 90 days', { exact: true });
+    await expect(last).toBeVisible();
+    await expect(last.locator('..').getByText('₹20,000.11', { exact: true })).toBeVisible();
+  }
 });
 

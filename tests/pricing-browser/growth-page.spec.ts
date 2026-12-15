@@ -124,6 +124,30 @@ async function priceFixture(page: Page, unlinked = false) {
 for (const width of [375, 1280]) {
   test.describe('Growth at ' + width, () => {
     test.use({ viewport: { width, height: 900 } });
+    test('Buying less cards show comparison bars and stopped item chips without overflow', async ({ page }) => {
+      await fixture(page);
+      const months = Array.from({ length: 12 }, (_, i) => `2026-${String(i + 1).padStart(2, '0')}`);
+      await page.route('**/api/growth/lab-months**', route => route.fulfill({ json: {
+        window: { from: '2026-01-01', to: '2026-12-31' }, months, totalLabs: 1,
+        rows: [{ labKey: 'company|lab-a', customerId: 'customer-a', name: 'Lab A', town: 'Town A', totalPaise: 10000000,
+          monthsPaise: [0, 100, 200, 0, 100, 100, 100, 100, 0, 100, 100, 100], buyingMonths: 9,
+          previousNinetyPaise: 10000000, lastNinetyPaise: 2800000, lastPurchaseOn: '2026-12-11', phone: '1234567890' }],
+      } }));
+      await page.route('**/api/growth/stopped-items?**', route => route.fulfill({ json: { labs: [{ labKey: 'company|lab-a', items: [
+        { itemKey: 'item-a', itemName: 'Reagent A', usualMonthlyQuantity: 0.667, unit: null, lastBilledOn: '2026-07-25', lastRatePaise: 3445004 },
+      ] }] } }));
+      await openGrowth(page); await openGrowthArea(page, 'labs');
+      await page.getByRole('button', { name: /^Buying less/ }).click();
+      const list = page.getByRole('list', { name: 'Call list' });
+      await expect(list.getByText('−72%', { exact: true })).toBeVisible();
+      await expect(list.getByText('Before (90 days)', { exact: true })).toBeVisible();
+      await expect(list.getByText('Before (90 days)', { exact: true }).locator('..').getByText('₹1,00,000', { exact: true })).toBeVisible();
+      await expect(list.getByText('Last 90 days', { exact: true })).toBeVisible();
+      await expect(list.getByText('Last 90 days', { exact: true }).locator('..').getByText('₹28,000', { exact: true })).toBeVisible();
+      await expect(list.getByText('Stopped buying', { exact: true })).toBeVisible();
+      await expect(list.getByTitle('Reagent A (usually 0.667/month, last ₹34,450.04 on 25 Jul)')).toHaveText('Reagent A · last 25 Jul');
+      if (width === 375) expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    });
     test('billed below has a muted zero-prices state without money or action', async ({ page }) => {
       await fixture(page); await openGrowth(page); await openGrowthArea(page, 'profit');
       const card = page.getByRole('region', { name: 'Where margin can grow', exact: true });

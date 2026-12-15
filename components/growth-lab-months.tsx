@@ -4,7 +4,8 @@ import { useEffect, useState, type CSSProperties } from 'react';
 import { normalizeGrowthPeriodLabMonths, type GrowthPeriodLabMonthsData } from '@/lib/growth-period-labs-types';
 import { normalizeGrowthLabMonths, type GrowthLabMonthRow, type GrowthLabMonthsData } from '@/lib/growth-lab-month-types';
 import { formatPaise } from '@/lib/wallet-format';
-import { parseGrowthStoppedItems, type GrowthStoppedItem, type GrowthStoppedItems } from '@/lib/growth-stopped-items';
+import { parseGrowthStoppedItems, type GrowthStoppedItems } from '@/lib/growth-stopped-items';
+import { GrowthLabCard } from '@/components/growth-lab-card';
 
 const card = 'min-w-0 space-y-3 rounded-xl border border-sf-line-soft bg-white p-4 lg:p-5';
 const muted = 'text-xs text-sf-muted';
@@ -102,12 +103,6 @@ function MonthTable({ data }: { data: MonthData; showLapsing: boolean }) {
 
 type Props = { onOpenCustomer?: (customerId: string) => void; period?: { param: string; label: string } };
 
-function stoppedItemLabel(item: GrowthStoppedItem) {
-  const quantity = Math.round(item.usualMonthlyQuantity * 1000) / 1000;
-  const last = item.lastRatePaise === null ? '' : `, last ${formatPaise(item.lastRatePaise)} on ${new Date(`${item.lastBilledOn}T00:00:00+05:30`).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' })}`;
-  return `${item.itemName} (usually ${quantity}${item.unit === null ? '' : ` ${item.unit}`}/month${last})`;
-}
-
 function CallList({ data, onOpenCustomer }: Props & { data: GrowthLabMonthsData }) {
   const [stopped, setStopped] = useState<{ data: GrowthLabMonthsData; items: GrowthStoppedItems } | null>(null);
   useEffect(() => {
@@ -123,24 +118,8 @@ function CallList({ data, onOpenCustomer }: Props & { data: GrowthLabMonthsData 
     return () => controller.abort();
   }, [data]);
   return <ol aria-label="Call list" className="space-y-2">
-    {data.rows.slice(0, 8).map(row => <li key={row.labKey} className="min-w-0 space-y-1.5 rounded-lg border border-sf-line p-3 text-xs">
-      <p className="break-words"><strong>{labName(row)}</strong>{row.town && <span> · {row.town}</span>}</p>
-      <div className="sm:flex sm:items-center sm:justify-between">
-        <div className="flex flex-wrap gap-x-2 gap-y-1.5 text-sf-muted">
-          {row.lastPurchaseOn && <span>Last bought {Number(row.lastPurchaseOn.slice(8, 10))} {monthShort(row.lastPurchaseOn.slice(0, 7))}</span>}
-          {data.filter === 'declining' ? <span>Last 90 days {formatPaise(row.lastNinetyPaise!)} vs {formatPaise(row.previousNinetyPaise!)} before (−{row.previousNinetyPaise! > 0 ? Math.round((1 - row.lastNinetyPaise! / row.previousNinetyPaise!) * 100) : 0}%)</span> : <>
-            {row.lastPurchaseOn && row.usualMonthlyPaise !== undefined && <span aria-hidden="true">·</span>}
-            {row.usualMonthlyPaise !== undefined && <span>Usually {formatPaise(Math.round(row.usualMonthlyPaise / 100000) * 100)}k/month</span>}
-            {!!row.monthsMissed && <><span aria-hidden="true">·</span><span>Missed {row.monthsMissed} {row.monthsMissed === 1 ? 'month' : 'months'}</span></>}
-          </>}
-        </div>
-        <div className="mt-1.5 flex flex-wrap gap-1.5 sm:mt-0 sm:shrink-0 sm:pl-3">
-          {row.phone && <a className={`${button} inline-flex items-center`} href={`tel:${row.phone}`}>Call</a>}
-          {row.customerId && <button type="button" className={button} disabled={!onOpenCustomer} onClick={() => onOpenCustomer?.(row.customerId!)}>Open customer</button>}
-        </div>
-      </div>
-      {stopped?.data === data && stopped.items.labs.find(lab => lab.labKey === row.labKey)?.items.length ? <p className="break-words text-sf-muted">Stopped buying: {stopped.items.labs.find(lab => lab.labKey === row.labKey)!.items.map(stoppedItemLabel).join('; ')}</p> : null}
-    </li>)}
+    {data.rows.slice(0, 8).map(row => <GrowthLabCard key={row.labKey} row={row} months={data.months} filter={data.filter}
+      onOpenCustomer={onOpenCustomer} items={stopped?.data === data ? stopped.items.labs.find(lab => lab.labKey === row.labKey)?.items : undefined} />)}
   </ol>;
 }
 
