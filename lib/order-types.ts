@@ -22,6 +22,10 @@ export type CustomerDirectoryEntry = {
 export type OrderSummary = {
   id: string;
   orderNumber: string;
+  parentOrderId?: string | null;
+  parentOrderNumber?: string | null;
+  balanceSeq?: number | null;
+  balanceOrders?: Array<{ id: string; orderNumber: string; status: string }>;
   customerName: string;
   customerPhone: string | null;
   status: string;
@@ -57,6 +61,21 @@ export type OrderSummary = {
   exceptions: DeliveryException[];
   installations: EquipmentInstallation[];
 };
+
+type QuantityOrder = { totalQuantity?: number; lines?: OrderLineSummary[] };
+
+export function orderedQuantityTotal(order: QuantityOrder) {
+  return order.lines?.length
+    ? order.lines.reduce((sum, line) => sum + Number(line.originalQuantity ?? line.quantity), 0)
+    : Number(order.totalQuantity || 0);
+}
+
+export function quantitySummary(order: QuantityOrder) {
+  const current = Number(order.totalQuantity ?? order.lines?.reduce((sum, line) => sum + Number(line.quantity), 0) ?? 0);
+  const ordered = orderedQuantityTotal(order);
+  const format = (value: number) => Math.round(Number(value || 0)).toLocaleString('en-IN', { maximumFractionDigits: 0 });
+  return current === ordered ? format(ordered) : `${format(current)} of ${format(ordered)}`;
+}
 
 export type TallyInvoice = {
   voucherNumber: string;
@@ -151,6 +170,7 @@ export type OrderLineSummary = {
   quantity: number;
   reservedQuantity: number;
   fulfilledQuantity?: number;
+  originalQuantity?: number | null;
   batchNumber?: string | null;
   expiryDate?: string | null;
 };
@@ -508,12 +528,46 @@ export function pageItems<T>(items: T[], requestedPage: number, pageSize: number
   return { page, pageCount, items: items.slice((page - 1) * pageSize, page * pageSize) };
 }
 
+export function isBalanceOrder(order: OrderSummary) {
+  return Boolean(order.parentOrderId);
+}
+
+export function isSplitOrder(order: OrderSummary) {
+  return order.lines.some((line) => line.originalQuantity != null && Number(line.originalQuantity) > Number(line.quantity));
+}
+
+export function isBalanceWaitingForStock(order: OrderSummary) {
+  return isBalanceOrder(order) && order.status === 'confirmed' && !order.lines.some((line) => Number(line.fulfilledQuantity) > 0);
+}
+
+export function balanceWaitingDays(order: OrderSummary, now = new Date()) {
+  const age = now.getTime() - Date.parse(order.createdAt);
+  return Number.isFinite(age) ? Math.max(0, Math.floor(age / 86_400_000)) : 0;
+}
+
+export function balanceOfLabel(order: OrderSummary) {
+  return isBalanceOrder(order) && order.parentOrderNumber ? `Balance of ${order.parentOrderNumber}` : null;
+}
+
+export function balanceWaitingLabel(order: OrderSummary, now = new Date()) {
+  const days = balanceWaitingDays(order, now);
+  return `Waiting for stock · ${days === 0 ? 'today' : `${days} days`}`;
+}
+
+export function balanceOrderLabel(order: { orderNumber: string; status: string }) {
+  const labels: Record<string, string> = { awaiting_tally_billing: 'Awaiting Tally billing', billed_in_tally: 'Billed in Tally' };
+  const label = order.status === 'confirmed' ? 'Waiting for stock' : labels[order.status] || order.status.replaceAll('_', ' ').replace(/^./, (letter) => letter.toUpperCase());
+  return `Balance order ${order.orderNumber} · ${label}`;
+}
+
 export function orderAttentionReasons(order: OrderSummary, now = new Date()) {
   if (['cancelled', 'delivered'].includes(order.status)) return [];
   const reasons: string[] = [];
   const ageHours = (now.getTime() - new Date(order.updatedAt).getTime()) / 3_600_000;
   const limit = ['phone_order_received', 'awaiting_confirmation', 'awaiting_approval'].includes(order.status) ? 4 : ['confirmed', 'packed'].includes(order.status) ? 24 : 48;
-  if (ageHours > limit) reasons.push(`No progress for over ${limit} hours`);
+  if (isBalanceWaitingForStock(order)) {
+    if (balanceWaitingDays(order, now) > 7) reasons.push('Waiting for stock over 7 days');
+  } else if (ageHours > limit) reasons.push(`No progress for over ${limit} hours`);
   if (isOrderDeliveryOverdue(order, now)) reasons.push('Delivery overdue');
   if ((order.exceptions || []).some((item) => item.status === 'open')) reasons.push('Open delivery exception');
   if ((order.installations || []).some((item) => item.status === 'scheduled' && item.scheduledDate < localDateKey(now))) reasons.push('Installation overdue');
@@ -561,6 +615,8 @@ export type OrderCommand =
         expectedVersion: number;
         deliveryAddress?: string;
         expectedDeliveryDate?: string;
+        shortfallAction?: 'balance' | 'cancel';
+        shortfallReason?: string;
         lines: Array<{ tallyKey: string; fulfilledQuantity: number }>;
       };
     }
@@ -763,6 +819,9 @@ export function validateOrderCommand(value: unknown): OrderCommand | null {
     ) return null;
   } else if (command.action === 'save_fulfilment') {
     const lines = Array.isArray(payload.lines) ? payload.lines : [];
+    if (payload.shortfallAction !== undefined && payload.shortfallAction !== 'balance' && payload.shortfallAction !== 'cancel') return null;
+    if (payload.shortfallReason !== undefined && (typeof payload.shortfallReason !== 'string' || payload.shortfallReason.trim().length > 300)) return null;
+    if (payload.shortfallAction === 'cancel' && (typeof payload.shortfallReason !== 'string' || payload.shortfallReason.trim().length < 3)) return null;
     if (!validMutationIdentity() || lines.length < 1 || lines.length > 50 || !lines.every((line) => validQuantityLine(line, 'fulfilledQuantity', true)) || !boundedOptionalText('deliveryAddress', 1000) || (payload.expectedDeliveryDate !== undefined && !isValidCalendarDate(payload.expectedDeliveryDate))) return null;
   } else if (command.action === 'save_dispatch') {
     if (!validMutationIdentity() || typeof payload.courierName !== 'string' || payload.courierName.trim().length < 2 || payload.courierName.length > 160 || typeof payload.trackingNumber !== 'string' || payload.trackingNumber.trim().length < 2 || payload.trackingNumber.length > 160 || !isValidCalendarDate(payload.dispatchDate) || !boundedOptionalText('vehicleNumber', 40)) return null;

@@ -226,6 +226,10 @@ const pricingReleaseFiles = new Set([
   '20270302090000_economic_payback_trend.sql',
   '20270303090000_account_tiers.sql',
   '20270304090000_order_kpi_gateway.sql',
+  '20270305090000_balance_orders.sql',
+  '20270305100000_balance_order_read_model.sql',
+  '20270305110000_balance_order_kpi.sql',
+  '20270305120000_balance_order_attention.sql',
 ]);
 const sha = (sql) => createHash('sha256').update(sql.replace(/\r/g, '').trim(), 'utf8').digest('hex');
 const hashPattern = /^[a-f0-9]{64}$/;
@@ -367,6 +371,9 @@ export const pricingReleaseSqlTests = [
   'supabase/tests/economic_payback_trend.sql',
   'supabase/tests/account_tiers.sql',
   'supabase/tests/order_kpi_gateway.sql',
+  'supabase/tests/balance_order.sql',
+  'supabase/tests/balance_order_kpi.sql',
+  'supabase/tests/balance_order_attention.sql',
 ];
 
 export function pricingReleasePreflight(evidence, files) {

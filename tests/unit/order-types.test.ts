@@ -270,6 +270,10 @@ describe('order workflow and history', () => {
     events: [], exceptions: [], installations: [],
   };
 
+  it('still flags a normal confirmed order after 24 hours without progress', () => {
+    expect(orderAttentionReasons({ ...baseOrder, status: 'confirmed' }, new Date('2026-09-02T10:00:00Z'))).toContain('No progress for over 24 hours');
+  });
+
   it('copies only reusable customer and product details into a new order template', () => {
     expect(repeatOrderTemplate({ ...baseOrder, notes: 'Old urgent instruction', status: 'delivered' })).toEqual({
       customerName: 'City Hospital',

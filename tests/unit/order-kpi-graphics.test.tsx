@@ -23,6 +23,7 @@ describe('KPI graphics', () => {
   });
   for (const n of [12, 0, 1, 1e12]) {
     const data = report({ pilotStart: '2026-12-15T18:30:00Z', asOf: '2026-12-17T12:00:00Z', orders: [] });
+    expect(data.balancesWaiting).toEqual({ count: 0, oldestDays: null });
     const timing = { sample: n, medianHours: n, p90Hours: n * 2, speedBands: data.orderToFirstDispatch.speedBands.map((row, i) => ({ ...row, orders: i === 0 ? n : 0 })) };
     const rate = { numerator: n, denominator: n * 2, percent: n ? 50 : null };
     const cases = [

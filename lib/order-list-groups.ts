@@ -29,6 +29,7 @@ export function orderListFlag(order: OrderSummary, now = new Date()): OrderFlag 
   const reasons = orderAttentionReasons(order, now);
   if (reasons.includes('Open delivery exception')) return { label: 'Delivery issue', tone: 'alert' };
   if (reasons.some((reason) => reason.startsWith('No progress'))) return { label: 'Stalled', tone: 'watch' };
+  if (reasons.includes('Waiting for stock over 7 days')) return { label: 'Waiting for stock', tone: 'watch' };
   if (reasons.includes('Installation overdue')) return { label: 'Installation due', tone: 'alert' };
   if (reasons.includes('Partial fulfilment or back-order')) return { label: 'Back-order', tone: 'watch' };
   if (reasons.includes('Dispatch details missing')) return { label: 'Dispatch details', tone: 'watch' };

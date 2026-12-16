@@ -7,6 +7,14 @@ const inputs = {
   pilotStart: '2026-12-16T00:00:00+05:30', asOf: at(12, 17),
   snapshotFetchedAt: at(12, 17), tallyInvoices: [],
 };
+
+test('pilot excludes balances and passes through waiting counts', () => {
+  const result = report({ ...inputs, orders: [order('balance', { parentOrderId: 'parent' })], balancesWaiting: { count: 2, oldestDays: 9 } });
+  assert.equal(result.cohort.orders, 0);
+  assert.equal(result.orderRework.unreviewed, 0);
+  assert.equal(result.tallyInvoiceVerification.denominator, 1);
+  assert.deepEqual(result.balancesWaiting, { count: 2, oldestDays: 9 });
+});
 function event(eventType, hour, fromStatus, toStatus, extra = {}) {
   return { eventType, createdAt: at(hour), fromStatus, toStatus, ...extra };
 }

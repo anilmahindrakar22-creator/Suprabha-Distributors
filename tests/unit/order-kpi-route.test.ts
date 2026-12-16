@@ -20,6 +20,7 @@ describe('KPI route', () => {
     for (const privateValue of ['customerName', 'orderNumber', 'tallyInvoiceNumber', 'Private customer', 'PRIVATE-ORDER', 'PRIVATE-INVOICE']) expect(body).not.toContain(privateValue);
     expect(JSON.parse(body).cohort.orders).toBe(1);
     expect(JSON.parse(body)).toMatchObject({
+      balancesWaiting: { count: 0, oldestDays: null },
       orderToFirstDispatch: { sample: 0, speedBands: [
         { band: 'under_4h', orders: 0 }, { band: 'under_24h', orders: 0 },
         { band: 'under_48h', orders: 0 }, { band: 'over_48h', orders: 0 },

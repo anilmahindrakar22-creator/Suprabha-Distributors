@@ -15,6 +15,7 @@ import type {
 } from '@/lib/order-types';
 import { billingHandoffText, customerBalanceFreshness, customerDeliveryAddresses, customerPhoneHref, filterOrders, orderAttentionReasons, orderBackOrderedQuantity, orderDeliveryReminder, orderEventDescription, orderFollowUpReminder, orderMatchesCaptureDateRange, orderNextOwnerLabel, orderOperationsText, orderStage, repeatOrderTemplate, searchCatalog, searchCustomers, tallyInvoiceLineReconciliation, tallyInvoiceReconciliationDetail } from '@/lib/order-types';
 import { nextStatus, nextStepFor } from '@/lib/order-next-step';
+import { balanceOfLabel, balanceOrderLabel, balanceWaitingLabel, isBalanceWaitingForStock, isSplitOrder, orderedQuantityTotal, quantitySummary } from '@/lib/order-types';
 import { orderListUrl } from '@/lib/order-list-query';
 import { offlineDraftRecoveryError, pinProtectedOfflineDevice, readOfflineDraftConsent, readOfflineOrderDraft, removeOfflineOrderDraft, restoreOfflineDraftLines, updateOfflineDraftState, writeOfflineDraftConsent, writeOfflineOrderDraft, type OfflineDraftState } from '@/lib/offline-order-drafts';
 import { readCatalogCache, removeCatalogCache, writeCatalogCache } from '@/lib/catalog-cache';
@@ -50,6 +51,19 @@ import { useCustomerTiers } from '@/lib/customer-tiers';
 import { CustomerTierBadge } from './customer-tier-badge';
 
 type DraftLine = { tallyKey: string; item: CatalogItem | null; quantity: number };
+type PackingShortfall = { shortfallAction: 'balance' | 'cancel'; shortfallReason?: string };
+
+function BalanceOrderChips({ order, loadedOrders, onSelect }: { order: OrderSummary; loadedOrders: OrderSummary[]; onSelect: (order: OrderSummary) => void }) {
+  const links = [
+    ...(balanceOfLabel(order) ? [{ id: order.parentOrderId!, label: balanceOfLabel(order)! }] : []),
+    ...(order.balanceOrders || []).map((balance) => ({ id: balance.id, label: balanceOrderLabel(balance) })),
+  ];
+  const chip = 'rounded-full bg-sf-soft px-2.5 py-1 text-[11px] font-bold text-sf-muted';
+  return <>{links.map((link) => {
+    const target = loadedOrders.find((candidate) => candidate.id === link.id);
+    return target ? <button key={link.id} type="button" onClick={() => onSelect(target)} className={`min-h-11 ${chip}`}>{link.label}</button> : <span key={link.id} className={chip}>{link.label}</span>;
+  })}{isBalanceWaitingForStock(order) ? <span className={chip}>{balanceWaitingLabel(order)}</span> : null}</>;
+}
 
 function istDaysAgo(days: number) {
   const date = new Date(`${istToday()}T00:00:00Z`);
@@ -582,7 +596,7 @@ export function OrderWorkspace({ actorEmail, initialStatus = 'open', initialQuer
     setNoticeOrderNumber('');
     setNoticeOrderId('');
     try {
-      const result = await readResponse<{ orderId?: string; status?: string; version?: number; exceptionId?: string; installationId?: string }>(
+      const result = await readResponse<{ orderId?: string; status?: string; version?: number; exceptionId?: string; installationId?: string; balanceOrder?: { orderNumber: string } }>(
         await fetch('/api/orders', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
@@ -624,7 +638,7 @@ export function OrderWorkspace({ actorEmail, initialStatus = 'open', initialQuer
        window.requestAnimationFrame(() => {
          if (workspaceRef.current && scrollTop !== undefined) workspaceRef.current.scrollTop = scrollTop;
        });
-       return true;
+       return result;
      } catch (cause) {
        const message = cause instanceof Error ? cause.message : 'Unable to update order';
        lastCommandErrorRef.current = message;
@@ -673,11 +687,14 @@ export function OrderWorkspace({ actorEmail, initialStatus = 'open', initialQuer
   }
 
   /** Record what was packed (keeping the delivery address and date), then mark the order packed. */
-  async function packOrder(order: OrderSummary, lines: Array<{ tallyKey: string; fulfilledQuantity: number }>) {
-    const saved = await runCommand({ action: 'save_fulfilment', payload: { orderId: order.id, expectedVersion: order.version, deliveryAddress: order.deliveryAddress ?? '', expectedDeliveryDate: order.expectedDeliveryDate || undefined, lines } }, `${order.orderNumber} packed quantities saved.`);
+  async function packOrder(order: OrderSummary, lines: Array<{ tallyKey: string; fulfilledQuantity: number }>, shortfall?: PackingShortfall) {
+    const hasShortfall = order.lines.some((line) => (lines.find((packed) => packed.tallyKey === line.tallyKey)?.fulfilledQuantity ?? line.quantity) < Number(line.quantity));
+    const saved = await runCommand({ action: 'save_fulfilment', payload: { orderId: order.id, expectedVersion: order.version, deliveryAddress: order.deliveryAddress ?? '', expectedDeliveryDate: order.expectedDeliveryDate || undefined, lines, ...(hasShortfall ? shortfall : undefined) } }, `${order.orderNumber} packed quantities saved.`);
     if (!saved) throw new Error('Packed quantities could not be saved. Refresh and try again.');
     // The fulfilment save advances the order version by exactly one.
     await advance({ ...order, version: order.version + 1 });
+    if (hasShortfall && shortfall) await load(false, true);
+    if (saved.balanceOrder?.orderNumber) setNotice(`${order.orderNumber} packed. Balance order ${saved.balanceOrder.orderNumber} created.`);
   }
   async function saveFulfilment(order: OrderSummary, payload: Extract<OrderCommand, { action: 'save_fulfilment' }>['payload']) {
     await runCommand({ action: 'save_fulfilment', payload }, `${order.orderNumber} fulfilment details saved.`);
@@ -773,6 +790,8 @@ export function OrderWorkspace({ actorEmail, initialStatus = 'open', initialQuer
     onCancel: cancelOrder,
     onSaveFulfilment: saveFulfilment,
     onPack: packOrder,
+    loadedOrders,
+    onSelectOrder: openOrderDetail,
     onDelivery: updateDelivery,
     onEdit: editOrder,
     onException: updateException,
@@ -926,7 +945,8 @@ export function OrderWorkspace({ actorEmail, initialStatus = 'open', initialQuer
                     <span aria-hidden="true" className={`absolute inset-y-2 left-2 w-1 rounded-full ${stage.bar}`} />
                     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                       <span className="flex min-w-0 items-baseline gap-2"><span className="flex min-w-0 flex-1 items-center gap-1"><strong className="min-w-0 truncate text-sm text-sf-ink">{order.customerName}</strong><CustomerTierBadge tier={tiers[order.id]} /></span>{newOrderIds?.has(order.id) ? <span className="shrink-0 rounded-full bg-sf-ink px-1.5 py-0.5 text-[9px] font-black uppercase text-white">New</span> : null}<time dateTime={order.createdAt} title={`Ordered ${orderDateTime(order.createdAt)}`} className="shrink-0 text-[11px] font-semibold tabular-nums text-sf-subtle">{orderDateLabel(order.createdAt)}</time></span>
-                      <span className="flex min-w-0 items-center gap-1.5"><span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${stage.chip}`}>{stage.label}</span><OrderFlagBadge order={order} /><span className="min-w-0 truncate text-[11px] tabular-nums text-sf-subtle">{order.orderNumber}</span>{nextAction === 'View order' ? null : <span className="ml-auto shrink-0 pl-1 text-right text-[11px] font-bold text-sf-accent">{nextAction}</span>}</span>
+                      <span className="flex min-w-0 items-center gap-1.5"><span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${stage.chip}`}>{stage.label}</span><OrderFlagBadge order={order} /><span className="min-w-0 truncate text-[11px] tabular-nums text-sf-subtle">{order.orderNumber}{order.lines?.length && isSplitOrder(order) ? ` · ${quantitySummary(order)} qty` : ''}</span>{nextAction === 'View order' ? null : <span className="ml-auto shrink-0 pl-1 text-right text-[11px] font-bold text-sf-accent">{nextAction}</span>}</span>
+                      {balanceOfLabel(order) ? <span className="truncate text-[11px] text-sf-subtle">{balanceOfLabel(order)}</span> : null}
                     </span>
                   </button>;
                   })}
@@ -950,7 +970,7 @@ export function OrderWorkspace({ actorEmail, initialStatus = 'open', initialQuer
             <div>
               {orderGroups.map((group) => <section key={group.id} aria-label={group.label}>
                 <h3 className={`border-b border-sf-soft-2 bg-sf-soft-0 px-4 py-1.5 text-[11px] font-extrabold uppercase tracking-wide ${group.id === 'priority' ? 'text-sf-danger' : 'text-sf-subtle'}`}>{group.label} <span className="font-bold tabular-nums">· {group.orders.length}</span></h3>
-                {group.orders.map((order) => <CompactOrderRow key={order.id} order={order} tiers={tiers} onOpen={openOrderDetail} isNew={newOrderIds?.has(order.id)} />)}
+                {group.orders.map((order) => (balanceOfLabel(order) || (order.lines?.length && isSplitOrder(order))) ? <button key={order.id} type="button" aria-label={`${order.orderNumber}, ${order.customerName}, ${orderStage(order.status)}`} onClick={() => openOrderDetail(order)} className="block min-h-15 w-full border-b border-sf-soft-2 bg-white px-4 py-2.5 text-left hover:bg-sf-soft"><span className="flex items-baseline justify-between gap-2"><strong className="truncate text-[15px] text-sf-ink">{order.customerName}</strong><time dateTime={order.createdAt} title={`Ordered ${orderDateTime(order.createdAt)}`} className="shrink-0 text-xs text-sf-subtle">{orderDateLabel(order.createdAt)}</time></span><span className="mt-1 flex items-center gap-1.5 text-xs text-sf-subtle"><span className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${orderStageStyle(order.status).chip}`}>{orderStageStyle(order.status).label}</span><OrderFlagBadge order={order} /><span className="truncate">{order.orderNumber} · {quantitySummary(order)} qty</span></span><span className="block truncate text-[11px] text-sf-subtle">{balanceOfLabel(order)}</span></button> : <CompactOrderRow key={order.id} order={order} tiers={tiers} onOpen={openOrderDetail} isNew={newOrderIds?.has(order.id)} />)}
               </section>)}
             </div>
           )}
@@ -1033,6 +1053,8 @@ function OrderRow({
   onCancel,
   onSaveFulfilment,
   onPack,
+  loadedOrders,
+  onSelectOrder,
   onDelivery,
   onEdit,
   onException,
@@ -1048,6 +1070,8 @@ function OrderRow({
   inOrderPage = false,
 }: {
   order: OrderSummary;
+  loadedOrders: OrderSummary[];
+  onSelectOrder: (order: OrderSummary) => void;
   actorRole: string;
   actorRoles?: readonly StockFlowRole[];
   actorEmail: string;
@@ -1056,7 +1080,7 @@ function OrderRow({
   onAdvance: (order: OrderSummary, tallyInvoiceNumber?: string) => Promise<void>;
   onCancel: (order: OrderSummary, reason: string) => Promise<void>;
   onSaveFulfilment: (order: OrderSummary, payload: Extract<OrderCommand, { action: 'save_fulfilment' }>['payload']) => Promise<void>;
-  onPack: (order: OrderSummary, lines: Array<{ tallyKey: string; fulfilledQuantity: number }>) => Promise<void>;
+  onPack: (order: OrderSummary, lines: Array<{ tallyKey: string; fulfilledQuantity: number }>, shortfall?: PackingShortfall) => Promise<void>;
   onDelivery: (order: OrderSummary, command: Extract<OrderCommand, { action: 'save_dispatch' | 'confirm_delivery' }>) => Promise<void>;
   onEdit: (order: OrderSummary, payload: Extract<OrderCommand, { action: 'edit_order' }>['payload']) => Promise<void>;
   onException: (order: OrderSummary, command: Extract<OrderCommand, { action: 'create_exception' | 'resolve_exception' }>) => Promise<void>;
@@ -1085,6 +1109,7 @@ function OrderRow({
   const [detailState, setDetailState] = useState<'idle' | 'loading' | 'error'>('idle');
   const canReviewPricing = hasAnyStockFlowRole(roles, ['administrator', 'accounts', 'management']) && !['billed_in_tally','ready_for_dispatch','dispatched','delivered','cancelled'].includes(order.status);
   const total = Number(order.totalQuantity || 0);
+  const orderedTotal = orderedQuantityTotal(order);
   const canCancel = hasAnyStockFlowRole(roles, ['administrator']) && !['cancelled', 'delivered'].includes(order.status);
   const canRepeat = hasAnyStockFlowRole(roles, ['administrator', 'sales', 'operations', 'management']);
   const attention = orderAttentionReasons(order);
@@ -1121,6 +1146,7 @@ function OrderRow({
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_auto] lg:items-center">
       <div>
         <div className="flex flex-wrap items-center gap-2">
+          <BalanceOrderChips order={order} loadedOrders={loadedOrders} onSelect={onSelectOrder} />
           {challanNumber ? <span className="rounded-full bg-sf-info-soft px-2.5 py-1 text-[11px] font-extrabold text-sf-info">On challan {challanNumber}</span> : null}
           {challanUnbilled ? <span className={`rounded-full px-2.5 py-1 text-[11px] font-extrabold ${(order?.challanOverdue ?? false) ? 'bg-sf-danger-soft text-sf-danger' : 'bg-sf-warning-soft text-sf-warning'}`}>{(order?.challanOverdue ?? false) ? 'Challan not billed' : 'Bill at month end'}</span> : null}
           {ageDays >= 7 ? <span className={`rounded-full px-2.5 py-1 text-[11px] font-extrabold ${ageDays >= 14 ? 'bg-sf-warning-soft text-sf-warning' : 'bg-sf-soft text-sf-muted'}`}>Open {ageDays} days</span> : null}
@@ -1136,7 +1162,7 @@ function OrderRow({
           <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-extrabold ${order.pricingState === 'approved' ? 'bg-sf-success-soft text-sf-success' : order.pricingState === 'approval_required' ? 'bg-sf-warning-soft text-sf-warning' : 'bg-sf-soft text-sf-muted'}`}>{order.pricingState === 'approved' ? <ShieldCheck aria-hidden="true" className="shrink-0" size={12} /> : order.pricingState === 'approval_required' ? <ShieldAlert aria-hidden="true" className="shrink-0" size={12} /> : <ShieldQuestionMark aria-hidden="true" className="shrink-0" size={12} />}Pricing: {order.pricingState === 'approved' ? 'verified' : order.pricingState === 'approval_required' ? 'approval required' : 'review required'}</span>
         </div>
         {inOrderPage ? null : <p className="mt-2 font-bold text-sf-strong">{order.customerName}</p>}
-        <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-sf-subtle"><span>{order.customerPhone || 'No phone recorded'} · {order.lineCount} line{order.lineCount === 1 ? '' : 's'}<span className="sm:hidden"> · {formatQuantity(total)} qty</span></span>{phoneHref ? <a href={phoneHref} aria-label={`Call ${order.customerName}`} className="rounded-lg border border-sf-line px-2 py-1 font-bold text-sf-body hover:bg-sf-soft">Call</a> : null}</p>
+        <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-sf-subtle"><span>{order.customerPhone || 'No phone recorded'} · {order.lineCount} line{order.lineCount === 1 ? '' : 's'}<span className="sm:hidden"> · {quantitySummary(order)} qty</span></span>{phoneHref ? <a href={phoneHref} aria-label={`Call ${order.customerName}`} className="rounded-lg border border-sf-line px-2 py-1 font-bold text-sf-body hover:bg-sf-soft">Call</a> : null}</p>
         {order.expectedDeliveryDate ? <p className="mt-1 text-xs font-bold text-sf-label">Promised delivery: {new Date(`${order.expectedDeliveryDate}T00:00:00+05:30`).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric' })}</p> : null}
         {backOrderedQuantity > 0 ? <p className="mt-1 inline-flex items-center gap-1 text-xs font-extrabold text-sf-warning"><PackageX aria-hidden="true" className="shrink-0" size={14} />Short by {formatQuantity(backOrderedQuantity)}</p> : null}
         {attention.length ? <p className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-sf-warning"><TriangleAlert aria-hidden="true" className="shrink-0" size={14} />Needs attention: {attention.join(' · ')}</p> : null}
@@ -1144,7 +1170,8 @@ function OrderRow({
       </div>
       <div className="hidden sm:block">
         <p className="text-xs font-bold text-sf-subtle">Ordered quantity</p>
-        <p className="mt-1 font-extrabold text-sf-strong">{formatQuantity(total)}</p>
+        <p className="mt-1 font-extrabold text-sf-strong">{formatQuantity(orderedTotal)}</p>
+        {orderedTotal !== total ? <p className="mt-1 text-xs font-bold text-sf-subtle">Packed {formatQuantity(total)}</p> : null}
       </div>
       <OrderNextStepBar order={order} roles={roles} pricing={pricing} inOrderPage={inOrderPage} onAdvance={onAdvance} onDelivery={onDelivery} onPricingChanged={onPricingChanged} onPack={onPack} />
       </div>
@@ -1172,7 +1199,7 @@ function OrderRow({
         <div className="mt-3 grid gap-4 border-t border-sf-line-soft pt-3 sm:grid-cols-2">
           <div>
             <p className="text-xs font-bold uppercase tracking-wide text-sf-subtle">Products</p>
-            <ul className="mt-2 space-y-2">{(order.lines || []).map((line) => <li key={line.tallyKey} className="flex justify-between gap-4"><span><strong className="block text-sf-strong">{line.itemName}</strong><small className="text-sf-subtle">{line.itemGroup || 'Tally stock item'}</small></span><span className="shrink-0 font-bold text-sf-strong">{formatQuantity(line.quantity)} {line.baseUnit || ''}</span></li>)}</ul>
+            <ul className="mt-2 space-y-2">{(order.lines || []).map((line) => <li key={line.tallyKey} className="flex justify-between gap-4"><span><strong className="block text-sf-strong">{line.itemName}</strong><small className="text-sf-subtle">{line.itemGroup || 'Tally stock item'}</small></span><span className="shrink-0 font-bold text-sf-strong">{formatQuantity(line.quantity)} {line.baseUnit || ''}{Number(line.originalQuantity) > Number(line.quantity) ? <small className="ml-2 text-xs font-bold text-sf-warning">ordered {formatQuantity(Number(line.originalQuantity))}</small> : null}</span></li>)}</ul>
           </div>
           <dl className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] content-start gap-x-3 gap-y-2 text-xs">
             <dt className="font-bold text-sf-subtle">Internal status</dt><dd>{statusLabel(order.status)}</dd>
@@ -1295,7 +1322,7 @@ function OrderNextStepBar({ order, roles, pricing, inOrderPage, onAdvance, onDel
   onAdvance: (order: OrderSummary, invoice?: string) => Promise<void>;
   onDelivery: (order: OrderSummary, command: DeliveryCommand) => Promise<void>;
   onPricingChanged: () => Promise<void>;
-  onPack: (order: OrderSummary, lines: Array<{ tallyKey: string; fulfilledQuantity: number }>) => Promise<void>;
+  onPack: (order: OrderSummary, lines: Array<{ tallyKey: string; fulfilledQuantity: number }>, shortfall?: PackingShortfall) => Promise<void>;
 }) {
   const step = nextStepFor(order, roles, pricing.workspace);
   const [sheet, setSheet] = useState('');
@@ -1358,7 +1385,7 @@ function OrderNextStepBar({ order, roles, pricing, inOrderPage, onAdvance, onDel
   const primary = 'min-h-12 w-full rounded-xl bg-sf-ink px-4 text-base font-bold text-white hover:bg-sf-ink-hover disabled:opacity-50';
   const exceptionLine = pricing.workspace?.lines.find(line => line.lineId === step.exception?.lineId);
   const savePriceCheckbox = <div>
-    <label className="flex min-h-11 items-center gap-3 text-sm font-bold text-sf-body">
+    <label aria-label="Cancel the rest" className="flex min-h-11 items-center gap-3 text-sm font-bold text-sf-body">
       <input type="checkbox" checked={saveAsCustomerPrice} disabled={busy || stale || pricing.state === 'loading'} onChange={event => setSaveChoice({ key: saveKey, value: event.target.checked })} className="size-4 shrink-0 accent-sf-accent" />
       {pricing.workspace?.exceptions.length === 1 ? `Save as ${pricing.workspace.customerName}'s price for ${exceptionLine?.itemName ?? 'this item'}` : "Save as this customer's price for these items"}
     </label>
@@ -1393,7 +1420,7 @@ function OrderNextStepBar({ order, roles, pricing, inOrderPage, onAdvance, onDel
         {savePriceCheckbox}
         <button type="button" disabled={busy || stale || pricing.state === 'loading' || step.kind !== 'pricing_approve' || !canChangePrice || !validChangedRate || reason.trim().length < 3} onClick={() => void run(() => pricingCommand('approve_price_exception', newRate), 'Price changed and approved')} className={primary}>{busy ? 'Saving…' : `Approve ₹${(Number.isFinite(newRate) ? newRate : 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`}</button>
       </> : null}
-      {sheet === 'pack' ? <PackQuantitiesForm order={order} busy={busy} onSave={(lines) => run(() => onPack(order, lines), 'Moved to Packed')} /> : null}
+      {sheet === 'pack' ? <PackQuantitiesForm order={order} busy={busy} onSave={(lines, shortfall) => run(() => onPack(order, lines, shortfall), 'Moved to Packed')} /> : null}
       {sheet === 'dispatch' ? <DispatchForm order={order} actorRoles={roles} initialMode="outstation" onSave={(current, command) => run(() => onDelivery(current, command), 'Moved to Dispatched')} /> : null}
       {sheet === 'deliver' ? <DeliveryForm order={order} actorRoles={roles} onSave={(current, command) => run(() => onDelivery(current, command), 'Moved to Delivered')} /> : null}
     </div> : <>
@@ -1657,17 +1684,18 @@ function OrderDraftNotice({ changed, busy, onLoadLatest }: { changed: boolean; b
 }
 
 function OrderEditPanel({ order, onSave }: { order: OrderSummary; onSave: (order: OrderSummary, payload: Extract<OrderCommand, { action: 'edit_order' }>['payload']) => Promise<void> }) {
-  const [open,setOpen]=useState(false); const [busy,setBusy]=useState(false); const [customerName,setCustomerName]=useState(order.customerName); const [customerPhone,setCustomerPhone]=useState(order.customerPhone||''); const [notes,setNotes]=useState(order.notes||''); const [reason,setReason]=useState(''); const [lines,setLines]=useState(()=>order.lines.map(line=>({tallyKey:line.tallyKey,itemName:line.itemName,quantity:Math.max(1,Math.round(line.quantity)),fulfilled:Math.max(0,Math.round(Number(line.fulfilledQuantity||0)))})));
+  const [open,setOpen]=useState(false); const [busy,setBusy]=useState(false); const [customerName,setCustomerName]=useState(order.customerName); const [customerPhone,setCustomerPhone]=useState(order.customerPhone||''); const [notes,setNotes]=useState(order.notes||''); const [reason,setReason]=useState(''); const [lines,setLines]=useState(()=>order.lines.map(line=>({tallyKey:line.tallyKey,itemName:line.itemName,quantity:Math.max(0,Math.round(line.quantity)),fulfilled:Math.max(0,Math.round(Number(line.fulfilledQuantity||0)))})));
   const [baseVersion, setBaseVersion] = useState(order.version);
   function resetDrafts() {
     setCustomerName(order.customerName);
     setCustomerPhone(order.customerPhone || '');
     setNotes(order.notes || '');
     setReason('');
-    setLines(order.lines.map((line) => ({ tallyKey: line.tallyKey, itemName: line.itemName, quantity: Math.max(1, Math.round(line.quantity)), fulfilled: Math.max(0, Math.round(Number(line.fulfilledQuantity || 0))) })));
+    setLines(order.lines.map((line) => ({ tallyKey: line.tallyKey, itemName: line.itemName, quantity: Math.max(0, Math.round(line.quantity)), fulfilled: Math.max(0, Math.round(Number(line.fulfilledQuantity || 0))) })));
     setBaseVersion(order.version);
   }
   const reasonRequired=!['phone_order_received','awaiting_confirmation','awaiting_approval'].includes(order.status);
+  if (isSplitOrder(order)) return <p className="mt-5 border-t border-sf-line-soft pt-4 text-xs text-sf-subtle">Quantities are locked: the rest of this order moved to a balance order.</p>;
   return <div className="mt-5 border-t border-sf-line-soft pt-4"><button type="button" onClick={() => { if (!open) resetDrafts(); setOpen((value) => !value); }} className="font-bold text-sf-body">{open?'−':'+'} Edit order</button>{open?<div className="mt-3 space-y-3 rounded-xl bg-white p-4"><OrderDraftNotice changed={order.version !== baseVersion} busy={busy} onLoadLatest={resetDrafts} /><div className="grid gap-3 sm:grid-cols-2"><label className="text-xs font-bold">Customer name<input maxLength={200} value={customerName} onChange={e=>setCustomerName(e.target.value)} className="mt-1 min-h-10 w-full rounded-lg border px-3 font-normal" /></label><label className="text-xs font-bold">Phone<input maxLength={40} value={customerPhone} onChange={e=>setCustomerPhone(e.target.value)} className="mt-1 min-h-10 w-full rounded-lg border px-3 font-normal" /></label></div>{lines.map((line,index)=><label key={line.tallyKey} className="grid grid-cols-[1fr_110px] items-center gap-3 text-xs font-bold">{line.itemName}<input type="number" min={Math.max(line.fulfilled,1)} max="1000000" step="1" value={line.quantity} onChange={e=>setLines(current=>current.map((item,i)=>i===index?{...item,quantity:Number(e.target.value)}:item))} className="min-h-10 rounded-lg border px-2 text-right font-normal" /></label>)}<label className="text-xs font-bold">Notes<textarea maxLength={2000} value={notes} onChange={e=>setNotes(e.target.value)} rows={2} className="mt-1 w-full rounded-lg border p-2 font-normal" /></label>{reasonRequired?<label className="text-xs font-bold text-sf-danger">Reason for change<textarea required maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} rows={2} className="mt-1 w-full rounded-lg border p-2 font-normal" /></label>:null}<div className="flex justify-end"><button type="button" disabled={busy||customerName.trim().length<2||(reasonRequired&&!reason.trim())} onClick={async()=>{setBusy(true);try{await onSave(order,{orderId:order.id,expectedVersion:baseVersion,customerName:customerName.trim(),customerPhone:customerPhone.trim(),notes:notes.trim(),reason:reason.trim(),lines:lines.map(({tallyKey,quantity})=>({tallyKey,quantity}))});}finally{setBusy(false)}}} className="min-h-10 rounded-xl bg-sf-ink px-4 font-bold text-white disabled:opacity-50">{busy?'Saving…':'Save changes'}</button></div></div>:null}</div>;
 }
 
@@ -1676,12 +1704,12 @@ function FulfilmentEditor({ order, onSave }: { order: OrderSummary; onSave: (ord
   const [busy, setBusy] = useState(false);
   const [deliveryAddress, setDeliveryAddress] = useState(order.deliveryAddress || '');
   const [expectedDeliveryDate, setExpectedDeliveryDate] = useState(order.expectedDeliveryDate || '');
-  const [lines, setLines] = useState(() => order.lines.map((line) => ({ tallyKey: line.tallyKey, itemName: line.itemName, quantity: Math.max(1, Math.round(line.quantity)), fulfilledQuantity: Math.max(0, Math.round(Number(line.fulfilledQuantity || 0))) })));
+  const [lines, setLines] = useState(() => order.lines.map((line) => ({ tallyKey: line.tallyKey, itemName: line.itemName, quantity: Math.max(0, Math.round(line.quantity)), fulfilledQuantity: Math.max(0, Math.round(Number(line.fulfilledQuantity || 0))) })));
   const [baseVersion, setBaseVersion] = useState(order.version);
   function resetDrafts() {
     setDeliveryAddress(order.deliveryAddress || '');
     setExpectedDeliveryDate(order.expectedDeliveryDate || '');
-    setLines(order.lines.map((line) => ({ tallyKey: line.tallyKey, itemName: line.itemName, quantity: Math.max(1, Math.round(line.quantity)), fulfilledQuantity: Math.max(0, Math.round(Number(line.fulfilledQuantity || 0))) })));
+    setLines(order.lines.map((line) => ({ tallyKey: line.tallyKey, itemName: line.itemName, quantity: Math.max(0, Math.round(line.quantity)), fulfilledQuantity: Math.max(0, Math.round(Number(line.fulfilledQuantity || 0))) })));
     setBaseVersion(order.version);
   }
   const backOrdered = lines.reduce((sum, line) => sum + Math.max(line.quantity - line.fulfilledQuantity, 0), 0);
@@ -1717,7 +1745,9 @@ function useFulfilmentDraft(order: OrderSummary) {
   return { busy, setBusy, courierName, setCourierName, trackingNumber, setTrackingNumber, dispatchDate, setDispatchDate, vehicleNumber, setVehicleNumber, deliveredAt, setDeliveredAt, receivedBy, setReceivedBy, podReference, setPodReference, baseVersion, resetDrafts };
 }
 /** What was actually packed, per item: starts at the ordered quantity; lower it for a shortage. */
-function PackQuantitiesForm({ order, busy, onSave }: { order: OrderSummary; busy: boolean; onSave: (lines: Array<{ tallyKey: string; fulfilledQuantity: number }>) => void }) {
+function PackQuantitiesForm({ order, busy, onSave }: { order: OrderSummary; busy: boolean; onSave: (lines: Array<{ tallyKey: string; fulfilledQuantity: number }>, shortfall?: PackingShortfall) => void }) {
+  const [shortfallAction, setShortfallAction] = useState<'balance' | 'cancel'>('balance');
+  const [shortfallReason, setShortfallReason] = useState('');
   const [packed, setPacked] = useState<Record<string, string>>(() => Object.fromEntries(order.lines.map((line) => [line.tallyKey, String(Number(line.fulfilledQuantity) > 0 ? Number(line.fulfilledQuantity) : Number(line.quantity))])));
   const values = order.lines.map((line) => ({ line, value: Number(packed[line.tallyKey]) }));
   const valid = values.every(({ line, value }) => Number.isInteger(value) && value >= 0 && value <= Number(line.quantity));
@@ -1728,9 +1758,15 @@ function PackQuantitiesForm({ order, busy, onSave }: { order: OrderSummary; busy
       <span className="min-w-0"><strong className="block truncate text-sm text-sf-strong">{line.itemName}</strong><span className="text-xs text-sf-subtle">Ordered {formatQuantity(Number(line.quantity))} {line.baseUnit || ''}</span></span>
       <label className="text-xs font-bold text-sf-muted">Packed<input type="number" inputMode="numeric" min={0} max={Number(line.quantity)} step={1} aria-label={`Packed quantity for ${line.itemName}`} value={packed[line.tallyKey] ?? ''} onChange={(event) => setPacked((current) => ({ ...current, [line.tallyKey]: event.target.value }))} className={`mt-1 min-h-11 w-full rounded-lg border px-3 text-right font-normal tabular-nums ${Number.isInteger(value) && value >= 0 && value <= Number(line.quantity) ? 'border-sf-line' : 'border-sf-danger'}`} /></label>
     </li>)}</ul>
-    {short > 0 && valid ? <p className="text-xs font-bold text-sf-warning">Short by {formatQuantity(short)}. The rest stays as a back-order.</p> : null}
+    {short > 0 ? <fieldset className="space-y-2 text-xs text-sf-body">
+      <legend className="font-bold">What happens to the rest?</legend>
+      <p className="text-xs font-bold text-sf-warning">Short by {formatQuantity(short)}</p>
+      <label aria-label="Balance to follow" className="flex min-h-11 items-center gap-2"><input type="radio" name={`shortfall-${order.id}`} checked={shortfallAction === 'balance'} onChange={() => setShortfallAction('balance')} /><span><strong className="block">Balance to follow</strong><span className="text-sf-subtle">The rest becomes a linked balance order, billed in Tally when stock arrives.</span></span></label>
+      <label aria-label="Cancel the rest" className="flex min-h-11 items-center gap-2"><input type="radio" name={`shortfall-${order.id}`} checked={shortfallAction === 'cancel'} onChange={() => setShortfallAction('cancel')} /><span><strong className="block">Cancel the rest</strong><span className="text-sf-subtle">The rest is closed. Give a reason.</span></span></label>
+      {shortfallAction === 'cancel' ? <label className="block font-bold">Reason<input required minLength={3} maxLength={300} value={shortfallReason} onChange={(event) => setShortfallReason(event.target.value)} className="mt-1 min-h-11 w-full rounded-lg border border-sf-line px-3 text-xs font-normal" /></label> : null}
+    </fieldset> : null}
     {!valid ? <p className="text-xs font-bold text-sf-danger">Packed quantity must be a whole number between 0 and the ordered quantity.</p> : null}
-    <button type="button" disabled={busy || !valid} onClick={() => onSave(values.map(({ line, value }) => ({ tallyKey: line.tallyKey, fulfilledQuantity: value })))} className="min-h-12 w-full rounded-xl bg-sf-ink px-4 text-base font-bold text-white hover:bg-sf-ink-hover disabled:opacity-50">{busy ? 'Saving…' : 'Save and mark packed'}</button>
+    <button type="button" disabled={busy || !valid || (short > 0 && shortfallAction === 'cancel' && (shortfallReason.trim().length < 3 || shortfallReason.trim().length > 300))} onClick={() => onSave(values.map(({ line, value }) => ({ tallyKey: line.tallyKey, fulfilledQuantity: value })), short > 0 ? { shortfallAction, ...(shortfallAction === 'cancel' ? { shortfallReason: shortfallReason.trim() } : {}) } : undefined)} className="min-h-12 w-full rounded-xl bg-sf-ink px-4 text-sm font-bold text-white hover:bg-sf-ink-hover disabled:opacity-50">{busy ? 'Saving…' : 'Save and mark packed'}</button>
   </div>;
 }
 

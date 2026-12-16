@@ -7,6 +7,45 @@ const inputs = {
   pilotStart: '2026-12-16T00:00:00+05:30', asOf: at(12, 17),
   snapshotFetchedAt: at(12, 17), tallyInvoices: [],
 };
+
+test('balance splits measure original demand, including wholly unpacked lines', () => {
+  for (const [quantity, originalQuantity, packed, percent] of [[6, 10, 6, 60], [0, 5, 0, 0]]) {
+    const parent = order('parent', { lines: [{ tallyKey: 'kit', quantity, originalQuantity }] });
+    parent.events[1].afterLines = [{ tallyKey: 'kit', fulfilledQuantity: packed }];
+    const result = report({ ...inputs, orders: [parent] });
+    assert.equal(result.orderFill.averageLinePercent, percent);
+    assert.equal(result.orderFill.lines.numerator, 0);
+    assert.equal(result.stockShortage.numerator, 1);
+    assert.equal(result.orderFill.evidenceMissing, 0);
+    parent.events.push(event('order_edited', 9, 'packed', 'packed', {
+      beforeLines: [{ tallyKey: 'kit', quantity, originalQuantity }],
+      afterLines: [{ tallyKey: 'kit', quantity: 20 }],
+    }));
+    parent.lines = [{ tallyKey: 'kit', quantity: 20 }];
+    assert.equal(report({ ...inputs, orders: [parent] }).orderFill.averageLinePercent, percent);
+  }
+});
+
+test('balances only contribute invoice verification and the supplied waiting aggregate', () => {
+  const balance = order('balance', { parentOrderId: 'parent', tallyInvoiceNumber: '123', status: 'dispatched' });
+  balance.events.push(event('status_changed', 8, 'ready_for_dispatch', 'dispatched'));
+  const result = report({ ...inputs, orders: [balance], balancesWaiting: { count: 2, oldestDays: 9 } }, { balance: 'corrected' });
+  const empty = report({ ...inputs, orders: [] });
+  assert.deepEqual(report({ ...inputs, orders: [order('cancelled-balance', {
+    parentOrderId: 'parent', status: 'cancelled', events: [],
+  })] }), empty);
+  assert.deepEqual({ ...result, balancesWaiting: empty.balancesWaiting, tallyInvoiceVerification: empty.tallyInvoiceVerification }, empty);
+  assert.equal(result.tallyInvoiceVerification.denominator, 1);
+  const verified = report({ ...inputs, orders: [balance], tallyInvoices: [
+    { voucherNumber: 'SD/26-27/0123', party: 'Fixture Lab', lineItems: [{ itemName: 'Test kit', quantity: 1 }] },
+  ] });
+  assert.equal(verified.tallyInvoiceVerification.numerator, 1);
+  assert.equal(verified.tallyInvoiceVerification.invoiceStates.verified, 1);
+  assert.deepEqual(parseOrderKpiReport(result).balancesWaiting, { count: 2, oldestDays: 9 });
+  assert.deepEqual(empty.balancesWaiting, { count: 0, oldestDays: null });
+  assert.throws(() => parseOrderKpiReport({ ...result, extra: 1 }));
+  assert.throws(() => parseOrderKpiReport({ ...result, balancesWaiting: { count: 2, oldestDays: 9, customerName: 'private' } }));
+});
 function event(eventType: string, hour: number, fromStatus: string | null, toStatus: string | null, extra: Partial<OrderKpiInput['orders'][number]['events'][number]> = {}) {
   return { eventType, createdAt: at(hour), fromStatus, toStatus, ...extra };
 }

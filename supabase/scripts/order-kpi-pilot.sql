@@ -6,7 +6,7 @@ with settings as (
   select timestamp '2026-12-16 00:00' at time zone 'Asia/Kolkata' as starts_at,
          transaction_timestamp() as as_of
 ), cohort as materialized (
-  select o.id,o.order_number,o.customer_name,o.created_at,o.status,o.tally_invoice_number
+  select o.id,o.order_number,o.customer_name,o.created_at,o.status,o.tally_invoice_number,o.parent_order_id
   from private.stockflow_orders o cross join settings s
   where o.created_at >= s.starts_at and o.created_at <= s.as_of and o.archived_at is null
     and not exists (
@@ -21,10 +21,10 @@ with settings as (
 ), order_input as (
   select jsonb_build_object(
     'orderNumber',o.order_number,'customerName',o.customer_name,
-    'createdAt',o.created_at,'status',o.status,'tallyInvoiceNumber',o.tally_invoice_number,
+    'parentOrderId',o.parent_order_id,'createdAt',o.created_at,'status',o.status,'tallyInvoiceNumber',o.tally_invoice_number,
     'lines',coalesce((
       select jsonb_agg(jsonb_build_object('tallyKey',l.tally_item_key,'itemName',l.item_name,
-        'quantity',l.quantity,'fulfilledQuantity',l.fulfilled_quantity) order by l.tally_item_key)
+        'originalQuantity',l.original_quantity,'quantity',l.quantity,'fulfilledQuantity',l.fulfilled_quantity) order by l.tally_item_key)
       from private.stockflow_order_lines l where l.order_id=o.id
     ),'[]'::jsonb),
     'events',coalesce((
@@ -46,7 +46,12 @@ with settings as (
   ) as value from cohort o
 )
 select jsonb_build_object(
-  'pilotStart',s.starts_at,'asOf',s.as_of,
+  'balancesWaiting',(select jsonb_build_object('count',count(*),
+      'oldestDays',floor(extract(epoch from (s.as_of-min(o.created_at)))/86400)::int)
+      from cohort o where o.parent_order_id is not null and o.status='confirmed'
+      and not exists(select 1 from private.stockflow_order_lines l
+                     where l.order_id=o.id and l.fulfilled_quantity>0)),
+    'pilotStart',s.starts_at,'asOf',s.as_of,
   'snapshotFetchedAt',(select fetched_at from source),
   'tallyInvoices',case when exists (select 1 from cohort where tally_invoice_number is not null)
                       then (select invoices from source) end,

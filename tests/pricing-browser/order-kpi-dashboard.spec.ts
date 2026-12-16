@@ -37,6 +37,18 @@ async function fixture(page: Page, data = full(), role = 'administrator', fails 
   return { recover: () => { fails = false; }, reads: () => reads };
 }
 test.beforeEach(async ({ page }) => { await page.setViewportSize({ width: 375, height: 812 }); });
+for (const width of [375, 1280]) for (const count of [0, 2]) test(`balance waiting ${count} at ${width}`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 900 });
+  const data = full();
+  data.balancesWaiting = { count, oldestDays: count ? 9 : null };
+  await fixture(page, data, 'operations');
+  const dashboard = page.locator('[data-surface="kpis"]');
+  const card = dashboard.getByRole('region', { name: 'Order fill rate', exact: true });
+  if (count) await expect(card).toContainText('Balances waiting for stock: 2 · oldest 9 days');
+  else await expect(card).not.toContainText('Balances waiting for stock');
+  await expect(dashboard).not.toContainText('₹');
+  await expect(dashboard).not.toContainText(/amount|price|margin|revenue/i);
+});
 for (const width of [375, 1280]) test(`target states at ${width}`, async ({ page }) => {
   await page.setViewportSize({ width, height: 900 });
   const data = full();

@@ -46,3 +46,6 @@ Run the focused verification with:
 ~~~powershell
 node --test scripts/order-kpi-pilot.test.mjs
 ~~~
+# Balance orders
+
+Fill rate measures the original requested quantities: a short pack remains a miss even after the parent is trimmed. Linked balance orders are excluded from order counts, daily volumes, speed, handoffs, open ageing, packing evidence and corrections. The original order retains its normal clock. Each balance order's own Tally invoice is still verified. “Balances waiting for stock” counts confirmed, unarchived balances in the pilot cohort with nothing packed, and shows the oldest age in whole days. The pilot runner uses the shared report function for these exclusions.
