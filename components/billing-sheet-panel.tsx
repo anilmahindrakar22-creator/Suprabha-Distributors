@@ -29,6 +29,18 @@ export function BillingSheetPanel({ order }: { order: OrderSummary }) {
     catch { setCopied(false); }
   }
   return <section aria-label="Billing sheet" className="mt-3 rounded-xl border border-sf-line bg-white p-4">
+    <style>{`
+      @media (min-width:1024px) and (max-height:800px) {
+        .orders-workspace [aria-label="Selected order workspace"] [aria-label="Billing sheet"] { margin-top:4px; padding:6px 8px; }
+        .orders-workspace [aria-label="Selected order workspace"] [aria-label="Billing sheet"] > div:first-of-type { gap:4px; }
+        .orders-workspace [aria-label="Selected order workspace"] [aria-label="Billing sheet"] button { min-height:36px; font-size:12px; }
+        .orders-workspace [aria-label="Selected order workspace"] [aria-label="Billing sheet"] > p { display:inline; margin:0 8px 0 0; font-size:11px; line-height:16px; }
+        .orders-workspace [aria-label="Selected order workspace"] [aria-label="Billing sheet"] table { margin-top:4px; font-size:12px; }
+        .orders-workspace [aria-label="Selected order workspace"] [aria-label="Billing sheet"] th,
+        .orders-workspace [aria-label="Selected order workspace"] [aria-label="Billing sheet"] td { padding-top:4px; padding-bottom:4px; }
+        .orders-workspace [aria-label="Selected order workspace"] [aria-label="Billing sheet"] tfoot td { font-size:12px; }
+      }
+    `}</style>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <p className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-sf-label"><ReceiptText aria-hidden="true" size={14} />Billing sheet · approved prices before GST</p>
       {sheet?.ready ? <button type="button" onClick={() => void copy()} className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-sf-line px-3 text-sm font-bold text-sf-body hover:bg-sf-soft">{copied ? <CircleCheck aria-hidden="true" size={16} className="text-sf-success" /> : <ClipboardCopy aria-hidden="true" size={16} />}{copied ? 'Copied' : 'Copy for Tally'}</button> : null}

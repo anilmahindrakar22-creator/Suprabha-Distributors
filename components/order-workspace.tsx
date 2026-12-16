@@ -807,7 +807,58 @@ export function OrderWorkspace({ actorEmail, initialStatus = 'open', initialQuer
   };
 
   return (
-    <div ref={workspaceRef} className="h-full overflow-y-auto bg-sf-page">
+    <div ref={workspaceRef} className="orders-workspace h-full overflow-y-auto bg-sf-page">
+      <style>{`
+        @media (min-width:1024px) and (max-height:800px) {
+          .orders-workspace > div > [role=alert] { margin-top:4px; padding-top:6px; padding-bottom:6px; font-size:12px; }
+          .orders-workspace [aria-label="Desktop order queue"] { min-height:0; }
+          .orders-workspace .orders-two-pane { min-height:0; }
+          .orders-workspace .order-strip { display:flex; align-items:center; gap:12px; padding:4px 12px; min-height:44px; }
+          .orders-workspace .order-strip > div:first-child { display:contents; }
+          .orders-workspace .order-strip [aria-live] { white-space:nowrap; }
+          .orders-workspace .order-strip [aria-live] > span { display:none; }
+          .orders-workspace .order-strip > div:first-child > div { order:2; margin-left:auto; }
+          .orders-workspace .order-strip > div:last-child { flex:1; max-width:240px; margin-top:0; }
+          .orders-workspace [aria-label="Selected order workspace"] > article { display:flex; flex-direction:column; min-height:calc(100% - 45px); padding:8px 12px 0; }
+          .orders-workspace [aria-label="Selected order workspace"] > article > div:first-child { display:contents; }
+          .orders-workspace [aria-label="Selected order workspace"] > article > div:first-child > div { margin-bottom:4px; }
+          .orders-workspace [aria-label="Selected order workspace"] > article > div:first-child > div:first-child { display:flex; flex-wrap:wrap; align-items:center; gap:2px 8px; }
+          .orders-workspace [aria-label="Selected order workspace"] > article > div:first-child > div:first-child > p { margin-top:0; font-size:12px; }
+          .orders-workspace [aria-label="Selected order workspace"] .order-customer-row > p { margin-top:0; font-size:12px; }
+          .orders-workspace [aria-label="Selected order workspace"] > article > div:first-child > div:nth-child(2) { display:flex; align-items:center; gap:8px; font-size:12px; }
+          .orders-workspace [aria-label="Selected order workspace"] > article > div:first-child > div:nth-child(2) > p { margin-top:0; }
+          .orders-workspace [aria-label="Selected order workspace"] [aria-label="Order product preview"] { margin-top:4px; }
+          .orders-workspace [aria-label="Selected order workspace"] > article > details { margin-top:4px; padding-top:0; padding-bottom:0; }
+          .orders-workspace [aria-label="Selected order workspace"] > article > details > summary { min-height:36px; display:flex; align-items:center; }
+          .orders-workspace [aria-label="Selected order workspace"] [aria-label="Order next step"] { position:sticky; bottom:0; z-index:10; order:1; flex-shrink:0; margin-top:auto; padding:4px 0; border-top:1px solid var(--color-sf-line-soft); background:white; max-height:none; overflow:visible; display:flex; flex-flow:row wrap; gap:4px 8px; }
+          .orders-workspace [aria-label="Selected order workspace"] [aria-label="Order next step"] > * { flex:1 1 180px; }
+          .orders-workspace [aria-label="Selected order workspace"] [aria-label="Order next step"] button { min-height:36px; font-size:12px; }
+        }
+        @media (min-width:1024px) and (max-height:560px) {
+          .orders-workspace .orders-queue-heading { display:flex; align-items:center; gap:8px; }
+          .orders-workspace .orders-queue-heading > h2 { flex-shrink:0; }
+          .orders-workspace .orders-queue-heading > p { white-space:nowrap; }
+          .orders-workspace .order-strip { padding-top:2px; padding-bottom:2px; min-height:40px; }
+          .orders-workspace [aria-label="Selected order workspace"] > article { flex-direction:row; flex-wrap:wrap; align-content:flex-start; gap:2px 8px; min-height:calc(100% - 41px); }
+          .orders-workspace [aria-label="Selected order workspace"] > article > * { flex-basis:100%; min-width:0; }
+          .orders-workspace [aria-label="Selected order workspace"] > article > div:first-child > div:first-child { display:contents; }
+          .orders-workspace [aria-label="Selected order workspace"] .order-heading { display:contents; }
+          .orders-workspace [aria-label="Selected order workspace"] .order-heading > * { order:-4; }
+          .orders-workspace [aria-label="Selected order workspace"] .order-heading > :last-child { margin-left:auto; }
+          .orders-workspace [aria-label="Selected order workspace"] .order-heading::after { content:''; flex-basis:100%; order:-4; }
+          .orders-workspace [aria-label="Selected order workspace"] .order-customer-row { display:flex; flex-wrap:wrap; align-items:center; gap:2px 8px; flex-basis:auto; order:-3; }
+          .orders-workspace [aria-label="Selected order workspace"] .order-customer-row > p { margin:0; font-size:12px; }
+          .orders-workspace [aria-label="Selected order workspace"] > article > div:first-child > .order-quantity { display:flex; flex-basis:auto; align-items:baseline; gap:4px; order:-3; margin-bottom:0; }
+          .orders-workspace [aria-label="Selected order workspace"] .order-quantity > p { margin:0; font-size:12px; }
+          .orders-workspace [aria-label="Selected order workspace"] .order-quantity::before { content:'·'; }
+          .orders-workspace [aria-label="Selected order workspace"] [aria-label="Order product preview"] { order:-2; flex-basis:100%; flex-wrap:nowrap; overflow-x:auto; margin-top:0; }
+          .orders-workspace [aria-label="Selected order workspace"] [aria-label="Order product preview"] > li { flex-shrink:0; max-width:none; white-space:nowrap; }
+          .orders-workspace [aria-label="Selected order workspace"] [aria-label="Order next step"] { align-self:flex-end; align-items:flex-end; }
+          .orders-workspace [aria-label="Selected order workspace"] [aria-label="Order next step"] > label { display:flex; flex-direction:column; flex:1 1 0; min-width:0; line-height:12px; }
+          .orders-workspace [aria-label="Selected order workspace"] [aria-label="Order next step"] > label > input { margin-top:2px; min-height:36px; line-height:20px; }
+          .orders-workspace [aria-label="Selected order workspace"] [aria-label="Order next step"] > label + button { flex:0 0 auto; width:auto; min-height:36px; }
+        }
+      `}</style>
       <div className="mx-auto max-w-7xl px-3 pb-6 sm:px-6 lg:px-8 lg:flex lg:h-full lg:flex-col lg:overflow-y-auto lg:pb-3">
         <div className="sticky top-0 z-20 -mx-3 border-b border-sf-line-soft bg-sf-page/95 px-3 pb-2 pt-2 backdrop-blur sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 lg:flex lg:flex-wrap lg:items-center lg:gap-x-3 lg:gap-y-2 lg:shrink-0">
         <header className="flex items-center justify-between gap-2 lg:contents">
@@ -915,7 +966,7 @@ export function OrderWorkspace({ actorEmail, initialStatus = 'open', initialQuer
 
         <section className="mt-3 overflow-hidden rounded-2xl border border-sf-line-soft bg-white shadow-[0_1px_3px_rgba(9,47,54,0.06)] lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
           <div className="flex items-center justify-between gap-3 border-b border-sf-line-soft px-4 py-2 lg:shrink-0">
-            <div className="min-w-0">
+            <div className="orders-queue-heading min-w-0">
               <h2 className="truncate text-sm font-extrabold text-sf-strong">{pricesToApprove && status === 'open' ? 'Prices to approve' : <>{queueNames[status] || statusLabel(status)}</>}</h2>
               {data ? <p className="hidden text-[11px] text-sf-subtle lg:block" title={staleText}>Tally stock {snapshotTimeLabel(data.snapshot.fetchedAt).toLocaleLowerCase('en-IN')}</p> : null}
             </div>
@@ -933,7 +984,7 @@ export function OrderWorkspace({ actorEmail, initialStatus = 'open', initialQuer
               <p className="mt-2 text-sm text-sf-subtle">{query ? `No orders match “${query}”. Clear the search to see the full list.` : status === 'history' ? 'Completed and cancelled orders will remain available here.' : status === 'attention' ? 'No active orders are stalled or have unresolved operational issues.' : status === 'billing_attention' ? 'No invoice, customer-ledger, product, quantity, or stale-verification issues need attention.' : status.startsWith('delivery_due_') ? 'No promised deliveries fall in this period.' : status === 'back_ordered' ? 'No prepared orders currently have a quantity shortage.' : status === 'delivery_exception' ? 'No delivery exceptions are currently open.' : 'New orders will appear here immediately.'}</p>
             </div>
           ) : desktopControlCenter ? (
-            <div className="grid items-start lg:items-stretch lg:min-h-[18rem] lg:flex-1 lg:grid-rows-[minmax(0,1fr)] lg:grid-cols-[minmax(360px,440px)_minmax(0,1fr)]">
+            <div className="orders-two-pane grid items-start lg:items-stretch lg:min-h-[18rem] lg:flex-1 lg:grid-rows-[minmax(0,1fr)] lg:grid-cols-[minmax(360px,440px)_minmax(0,1fr)]">
               <aside aria-label="Desktop order queue" className="h-full overflow-y-auto border-r border-sf-line-soft bg-sf-soft-0">
                 {orderGroups.map((group) => <section key={group.id} aria-label={group.label}>
                   <h3 className={`sticky top-0 z-[1] border-b border-sf-soft-2 bg-sf-soft-0/95 px-4 py-1.5 text-[11px] font-extrabold uppercase tracking-wide backdrop-blur ${group.id === 'priority' ? 'text-sf-danger' : 'text-sf-subtle'}`}>{group.label} <span className="font-bold tabular-nums">· {group.orders.length}</span></h3>
@@ -953,7 +1004,7 @@ export function OrderWorkspace({ actorEmail, initialStatus = 'open', initialQuer
                 </section>)}
               </aside>
               <div aria-label="Selected order workspace" className="h-full min-w-0 overflow-y-auto overscroll-contain lg:min-h-0">
-                <div className="sticky top-0 z-10 border-b border-sf-line-soft bg-white/95 px-4 py-2 backdrop-blur">
+                <div className="order-strip sticky top-0 z-10 border-b border-sf-line-soft bg-white/95 px-4 py-2 backdrop-blur">
                   <div className="flex min-h-9 items-center justify-between gap-3">
                     <span aria-live="polite" className="text-xs font-bold text-sf-muted">Order {selectedOrderIndex + 1} of {displayedOrders.length} <span className="ml-2 font-normal text-sf-subtle">↑ ↓ to navigate</span></span>
                     <div className="flex gap-2">
@@ -1145,7 +1196,7 @@ function OrderRow({
     <article className={`${inOrderPage ? 'min-w-0 p-3 pb-36 [overflow-wrap:anywhere]' : 'min-w-0 [overflow-wrap:anywhere] [content-visibility:auto] [contain-intrinsic-size:auto_260px] p-3 sm:p-5'} ${order.priority === 'urgent' ? 'border-l-4 border-l-sf-danger bg-sf-danger-soft' : order.priority === 'high' ? 'border-l-4 border-l-sf-warning' : ''}`}>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_auto] lg:items-center">
       <div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="order-heading flex flex-wrap items-center gap-2">
           <BalanceOrderChips order={order} loadedOrders={loadedOrders} onSelect={onSelectOrder} />
           {challanNumber ? <span className="rounded-full bg-sf-info-soft px-2.5 py-1 text-[11px] font-extrabold text-sf-info">On challan {challanNumber}</span> : null}
           {challanUnbilled ? <span className={`rounded-full px-2.5 py-1 text-[11px] font-extrabold ${(order?.challanOverdue ?? false) ? 'bg-sf-danger-soft text-sf-danger' : 'bg-sf-warning-soft text-sf-warning'}`}>{(order?.challanOverdue ?? false) ? 'Challan not billed' : 'Bill at month end'}</span> : null}
@@ -1161,14 +1212,16 @@ function OrderRow({
           {rateCheckBadge(rateCheck.check) ? <span className="inline-flex items-center gap-1 rounded-full bg-sf-danger-soft px-2.5 py-1 text-[11px] font-extrabold text-sf-danger"><ReceiptText aria-hidden="true" className="shrink-0" size={12} />Rate differs</span> : null}
           <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-extrabold ${order.pricingState === 'approved' ? 'bg-sf-success-soft text-sf-success' : order.pricingState === 'approval_required' ? 'bg-sf-warning-soft text-sf-warning' : 'bg-sf-soft text-sf-muted'}`}>{order.pricingState === 'approved' ? <ShieldCheck aria-hidden="true" className="shrink-0" size={12} /> : order.pricingState === 'approval_required' ? <ShieldAlert aria-hidden="true" className="shrink-0" size={12} /> : <ShieldQuestionMark aria-hidden="true" className="shrink-0" size={12} />}Pricing: {order.pricingState === 'approved' ? 'verified' : order.pricingState === 'approval_required' ? 'approval required' : 'review required'}</span>
         </div>
+        <div className="order-customer-row contents">
         {inOrderPage ? null : <p className="mt-2 font-bold text-sf-strong">{order.customerName}</p>}
         <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-sf-subtle"><span>{order.customerPhone || 'No phone recorded'} · {order.lineCount} line{order.lineCount === 1 ? '' : 's'}<span className="sm:hidden"> · {quantitySummary(order)} qty</span></span>{phoneHref ? <a href={phoneHref} aria-label={`Call ${order.customerName}`} className="rounded-lg border border-sf-line px-2 py-1 font-bold text-sf-body hover:bg-sf-soft">Call</a> : null}</p>
+        </div>
         {order.expectedDeliveryDate ? <p className="mt-1 text-xs font-bold text-sf-label">Promised delivery: {new Date(`${order.expectedDeliveryDate}T00:00:00+05:30`).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric' })}</p> : null}
         {backOrderedQuantity > 0 ? <p className="mt-1 inline-flex items-center gap-1 text-xs font-extrabold text-sf-warning"><PackageX aria-hidden="true" className="shrink-0" size={14} />Short by {formatQuantity(backOrderedQuantity)}</p> : null}
         {attention.length ? <p className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-sf-warning"><TriangleAlert aria-hidden="true" className="shrink-0" size={14} />Needs attention: {attention.join(' · ')}</p> : null}
         <ul aria-label="Order product preview" className="mt-3 flex flex-wrap gap-1.5">{order.lines.slice(0, 4).map((line) => <li key={line.tallyKey} className="max-w-full truncate rounded-lg bg-sf-soft sm:max-w-72 px-2 py-1 text-[11px] font-bold text-sf-label" title={`${line.itemName} · ${formatQuantity(line.quantity)} ${line.baseUnit || ''}`}>{line.itemName} · {formatQuantity(line.quantity)} {line.baseUnit || ''}</li>)}{order.lines.length > 4 ? <li className="rounded-lg bg-sf-soft px-2 py-1 text-[11px] font-bold text-sf-muted">+{order.lines.length - 4} more</li> : null}</ul>
       </div>
-      <div className="hidden sm:block">
+      <div className="order-quantity hidden sm:block">
         <p className="text-xs font-bold text-sf-subtle">Ordered quantity</p>
         <p className="mt-1 font-extrabold text-sf-strong">{formatQuantity(orderedTotal)}</p>
         {orderedTotal !== total ? <p className="mt-1 text-xs font-bold text-sf-subtle">Packed {formatQuantity(total)}</p> : null}
