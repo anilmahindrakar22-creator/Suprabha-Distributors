@@ -483,3 +483,224 @@ test('customer group prices use a gross margin preview and bind one approval to 
   expect(posts[1].payload.idempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
   await expect(page.getByText('1 item price approved at 35.00% gross margin. 1 excluded item was left unchanged.')).toBeVisible();
 });
+
+test('price proposal rows send one proposal per product', async ({ page }) => {
+  const posts: Array<{ action: string; payload: Record<string, unknown> }> = [];
+  await page.route('**/api/orders?customers=1', route => route.fulfill({ json: { customers: [{ id: customerId, name: 'Test Laboratory' }] } }));
+  await page.route('**/api/orders?catalog=1', route => route.fulfill({ json: { catalog: [
+    { tallyKey: 'GLUCOSE', item: 'Glucose reagent', group: 'Reagents', active: true },
+    { tallyKey: 'CRP', item: 'CRP reagent', group: 'Reagents', active: true },
+  ] } }));
+  await page.route('**/api/pricing**', async route => {
+    if (route.request().method() === 'POST') {
+      posts.push(route.request().postDataJSON());
+      await route.fulfill({ json: { ok: true } });
+    } else await route.fulfill({ json: route.request().url().includes('policies=1') ? { policies: [] } : { contracts: [] } });
+  });
+  await page.goto('/?view=workspace');
+  await page.getByText('Pricing administration', { exact: true }).click();
+  await page.getByRole('button', { name: '+ Propose price', exact: true }).click();
+  await page.getByLabel('Customer', { exact: true }).fill('Test');
+  await page.getByRole('button', { name: 'Test Laboratory', exact: true }).click();
+  await page.getByLabel('Product', { exact: true }).fill('Glucose');
+  await page.getByRole('button', { name: 'Glucose reagent Reagents', exact: true }).click();
+  await page.getByLabel('Selling price (₹)', { exact: true }).fill('445');
+  await page.getByRole('button', { name: 'Add another product', exact: true }).click();
+  await page.getByLabel('Product 2', { exact: true }).fill('CRP');
+  await page.getByRole('button', { name: 'CRP reagent Reagents', exact: true }).click();
+  await page.getByLabel('Selling price 2 (₹)', { exact: true }).fill('640');
+  await page.getByLabel('Business reason').fill('Agreed customer rates');
+  await page.locator('select:has(option[value="quotation"])').selectOption('quotation');
+  await page.getByLabel('Source reference', { exact: true }).fill('QUOTE-42');
+  await page.getByLabel('Valid from', { exact: true }).fill('2030-04-01');
+  await page.getByLabel('Valid to', { exact: false }).fill('2031-03-31');
+  await page.getByRole('button', { name: 'Send 2 for approval', exact: true }).click();
+  await expect(page.getByText('Price proposals saved. Administrator or Management can approve them.', { exact: true })).toBeVisible();
+  expect(posts).toHaveLength(2);
+  expect(posts).toMatchObject([
+    { action: 'create_price_contract', payload: { tallyKey: 'GLUCOSE', price: 445 } },
+    { action: 'create_price_contract', payload: { tallyKey: 'CRP', price: 640 } },
+  ]);
+  for (const post of posts) {
+    expect(post.payload).toMatchObject({ customerId, validFrom: '2030-04-01', validTo: '2031-03-31', source: 'quotation', sourceReference: 'QUOTE-42', reason: 'Agreed customer rates' });
+    expect(post.payload.idempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
+  }
+  expect(posts[0].payload.idempotencyKey).not.toBe(posts[1].payload.idempotencyKey);
+  await expect(page.getByLabel('Product', { exact: true })).toHaveValue('');
+  await expect(page.getByLabel('Selling price (₹)', { exact: true })).toHaveValue('');
+  await expect(page.getByLabel('Product 2', { exact: true })).toHaveCount(0);
+});
+
+test('price proposal rows keep saved rows and retry only the failed one', async ({ page }) => {
+  const posts: Array<{ action: string; payload: Record<string, unknown> }> = [];
+  await page.route('**/api/orders?customers=1', route => route.fulfill({ json: { customers: [{ id: customerId, name: 'Test Laboratory' }] } }));
+  await page.route('**/api/orders?catalog=1', route => route.fulfill({ json: { catalog: [
+    { tallyKey: 'GLUCOSE', item: 'Glucose reagent', group: 'Reagents', active: true },
+    { tallyKey: 'CRP', item: 'CRP reagent', group: 'Reagents', active: true },
+  ] } }));
+  await page.route('**/api/pricing**', async route => {
+    if (route.request().method() === 'POST') {
+      posts.push(route.request().postDataJSON());
+      if (posts.length === 2) { await route.fulfill({ status: 400, json: { error: 'Price conflicts with an existing proposal' } }); return; }
+      await route.fulfill({ json: { ok: true } });
+    } else await route.fulfill({ json: route.request().url().includes('policies=1') ? { policies: [] } : { contracts: [] } });
+  });
+  await page.goto('/?view=workspace');
+  await page.getByText('Pricing administration', { exact: true }).click();
+  await page.getByRole('button', { name: '+ Propose price', exact: true }).click();
+  await page.getByLabel('Customer', { exact: true }).fill('Test');
+  await page.getByRole('button', { name: 'Test Laboratory', exact: true }).click();
+  await page.getByLabel('Product', { exact: true }).fill('Glucose');
+  await page.getByRole('button', { name: 'Glucose reagent Reagents', exact: true }).click();
+  await page.getByLabel('Selling price (₹)', { exact: true }).fill('445');
+  await page.getByRole('button', { name: 'Add another product', exact: true }).click();
+  await page.getByLabel('Product 2', { exact: true }).fill('CRP');
+  await page.getByRole('button', { name: 'CRP reagent Reagents', exact: true }).click();
+  await page.getByLabel('Selling price 2 (₹)', { exact: true }).fill('640');
+  await page.getByLabel('Business reason').fill('Agreed customer rates');
+  await page.getByRole('button', { name: 'Send 2 for approval', exact: true }).click();
+  const first = page.getByRole('group', { name: 'Price proposal 1', exact: true });
+  await expect(first.getByText('Saved', { exact: true })).toBeVisible();
+  await expect(first.getByRole('textbox')).toHaveCount(0);
+  await expect(first.getByRole('button', { name: 'Remove', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('alert').filter({ hasText: 'Price conflicts with an existing proposal' })).toBeVisible();
+  await expect(page.getByText('1 of 2 saved. Fix or resend the others.', { exact: true })).toBeVisible();
+  expect(posts).toHaveLength(2);
+  await page.getByRole('button', { name: 'Send for approval', exact: true }).click();
+  await expect(page.getByText('Price proposals saved. Administrator or Management can approve them.', { exact: true })).toBeVisible();
+  expect(posts).toHaveLength(3);
+  expect(posts[2]).toEqual(posts[1]);
+  expect(posts[2]).toMatchObject({ action: 'create_price_contract', payload: { tallyKey: 'CRP', price: 640 } });
+});
+
+test('price proposal rows block a duplicate product', async ({ page }) => {
+  const posts: Array<{ action: string; payload: Record<string, unknown> }> = [];
+  await page.route('**/api/orders?customers=1', route => route.fulfill({ json: { customers: [{ id: customerId, name: 'Test Laboratory' }] } }));
+  await page.route('**/api/orders?catalog=1', route => route.fulfill({ json: { catalog: [
+    { tallyKey: 'GLUCOSE', item: 'Glucose reagent', group: 'Reagents', active: true },
+    { tallyKey: 'CRP', item: 'CRP reagent', group: 'Reagents', active: true },
+  ] } }));
+  await page.route('**/api/pricing**', async route => {
+    if (route.request().method() === 'POST') {
+      posts.push(route.request().postDataJSON());
+      await route.fulfill({ json: { ok: true } });
+    } else await route.fulfill({ json: route.request().url().includes('policies=1') ? { policies: [] } : { contracts: [] } });
+  });
+  await page.goto('/?view=workspace');
+  await page.getByText('Pricing administration', { exact: true }).click();
+  await page.getByRole('button', { name: '+ Propose price', exact: true }).click();
+  await page.getByLabel('Customer', { exact: true }).fill('Test');
+  await page.getByRole('button', { name: 'Test Laboratory', exact: true }).click();
+  await page.getByLabel('Product', { exact: true }).fill('Glucose');
+  await page.getByRole('button', { name: 'Glucose reagent Reagents', exact: true }).click();
+  await page.getByLabel('Selling price (₹)', { exact: true }).fill('445');
+  await page.getByRole('button', { name: 'Add another product', exact: true }).click();
+  await page.getByLabel('Product 2', { exact: true }).fill('Glucose');
+  await page.getByRole('button', { name: 'Glucose reagent Reagents', exact: true }).click();
+  await page.getByLabel('Selling price 2 (₹)', { exact: true }).fill('640');
+  await page.getByLabel('Business reason').fill('Agreed customer rates');
+  await page.getByRole('button', { name: 'Send 2 for approval', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'This product is already in this list.' })).toBeVisible();
+  expect(posts).toHaveLength(0);
+});
+
+test('price proposal rows stay usable on a phone', async ({ page }) => {
+  const posts: Array<{ action: string; payload: Record<string, unknown> }> = [];
+  await page.route('**/api/orders?customers=1', route => route.fulfill({ json: { customers: [{ id: customerId, name: 'Test Laboratory' }] } }));
+  await page.route('**/api/orders?catalog=1', route => route.fulfill({ json: { catalog: [
+    { tallyKey: 'GLUCOSE', item: 'Glucose reagent', group: 'Reagents', active: true },
+    { tallyKey: 'CRP', item: 'CRP reagent', group: 'Reagents', active: true },
+  ] } }));
+  await page.route('**/api/pricing**', async route => {
+    if (route.request().method() === 'POST') {
+      posts.push(route.request().postDataJSON());
+      await route.fulfill({ json: { ok: true } });
+    } else await route.fulfill({ json: route.request().url().includes('policies=1') ? { policies: [] } : { contracts: [] } });
+  });
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('/?view=workspace');
+  await page.getByText('Pricing administration', { exact: true }).click();
+  await page.getByRole('button', { name: '+ Propose price', exact: true }).click();
+  await page.getByLabel('Customer', { exact: true }).fill('Test');
+  await page.getByRole('button', { name: 'Test Laboratory', exact: true }).click();
+  await page.getByLabel('Product', { exact: true }).fill('Glucose');
+  await page.getByRole('button', { name: 'Glucose reagent Reagents', exact: true }).click();
+  await page.getByLabel('Selling price (₹)', { exact: true }).fill('445');
+  await page.getByRole('button', { name: 'Add another product', exact: true }).click();
+  await page.getByLabel('Product 2', { exact: true }).fill('CRP');
+  await page.getByRole('button', { name: 'CRP reagent Reagents', exact: true }).click();
+  await page.getByLabel('Selling price 2 (₹)', { exact: true }).fill('640');
+  await page.getByLabel('Business reason').fill('Agreed customer rates');
+  await expect(page.getByRole('button', { name: 'Test Laboratory', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Glucose reagent Reagents', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'CRP reagent Reagents', exact: true })).toHaveCount(0);
+  for (const label of ['Selling price (₹)', 'Selling price 2 (₹)']) {
+    const input = page.getByLabel(label, { exact: true });
+    await input.scrollIntoViewIfNeeded();
+    await expect(input).toBeVisible();
+    expect(await input.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el;
+    })).toBe(true);
+  }
+  expect(posts).toHaveLength(0);
+});
+
+test('price proposal rows keep every unresolved receipt when a middle row is uncertain', async ({ page }) => {
+  const posts: Array<{ action: string; payload: Record<string, unknown> }> = [];
+  await page.route('**/api/orders?customers=1', route => route.fulfill({ json: { customers: [{ id: customerId, name: 'Test Laboratory' }] } }));
+  await page.route('**/api/orders?catalog=1', route => route.fulfill({ json: { catalog: [
+    { tallyKey: 'GLUCOSE', item: 'Glucose reagent', group: 'Reagents', active: true },
+    { tallyKey: 'CRP', item: 'CRP reagent', group: 'Reagents', active: true },
+    { tallyKey: 'URIC', item: 'Uric reagent', group: 'Reagents', active: true },
+  ] } }));
+  await page.route('**/api/pricing**', async route => {
+    if (route.request().method() === 'POST') {
+      posts.push(route.request().postDataJSON());
+      if (posts.length === 2) { await route.abort('failed'); return; }
+      await route.fulfill({ json: { ok: true } });
+    } else if (route.request().url().includes('recoveryKey=')) await route.fulfill({ json: { status: 'unresolved' } });
+    else await route.fulfill({ json: route.request().url().includes('policies=1') ? { policies: [] } : { contracts: [priceContract({ id: customerId, customerId, customerName: 'Test Laboratory', tallyKey: 'GLUCOSE', price: 445, validFrom: '2026-01-01', status: 'pending_approval', source: 'customer_contract', reason: 'Test', version: 1 })] } });
+  });
+  await page.goto('/?view=workspace');
+  await page.getByText('Pricing administration', { exact: true }).click();
+  await page.getByRole('button', { name: '+ Propose price', exact: true }).click();
+  await page.getByLabel('Customer', { exact: true }).fill('Test');
+  await page.getByRole('button', { name: 'Test Laboratory', exact: true }).click();
+  await page.getByLabel('Product', { exact: true }).fill('Glucose');
+  await page.getByRole('button', { name: 'Glucose reagent Reagents', exact: true }).click();
+  await page.getByLabel('Selling price (₹)', { exact: true }).fill('100');
+  await page.getByRole('button', { name: 'Add another product', exact: true }).click();
+  await page.getByLabel('Product 2', { exact: true }).fill('CRP');
+  await page.getByRole('button', { name: 'CRP reagent Reagents', exact: true }).click();
+  await page.getByLabel('Selling price 2 (₹)', { exact: true }).fill('200');
+  await page.getByRole('button', { name: 'Add another product', exact: true }).click();
+  await page.getByLabel('Product 3', { exact: true }).fill('Uric');
+  await page.getByRole('button', { name: 'Uric reagent Reagents', exact: true }).click();
+  await page.getByLabel('Selling price 3 (₹)', { exact: true }).fill('300');
+  await page.getByLabel('Business reason').fill('Agreed customer rates');
+  await page.getByRole('button', { name: 'Send 3 for approval', exact: true }).click();
+  await expect(page.getByText('2 of 3 saved. Fix or resend the others.', { exact: true })).toBeVisible();
+  expect(posts).toHaveLength(3);
+  expect(posts).toMatchObject([
+    { action: 'create_price_contract', payload: { tallyKey: 'GLUCOSE', price: 100 } },
+    { action: 'create_price_contract', payload: { tallyKey: 'CRP', price: 200 } },
+    { action: 'create_price_contract', payload: { tallyKey: 'URIC', price: 300 } },
+  ]);
+  await expect(page.getByRole('group', { name: 'Price proposal 1', exact: true }).getByText('Saved', { exact: true })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Price proposal 3', exact: true }).getByText('Saved', { exact: true })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Price proposal 2', exact: true }).getByRole('alert')).toBeVisible();
+  const receipts = await page.evaluate(() => {
+    const key = Object.keys(sessionStorage).find(k => k.startsWith('stockflow:pricing-recovery:'));
+    return key ? JSON.parse(sessionStorage.getItem(key) || '[]') : [];
+  });
+  expect(receipts).toHaveLength(1);
+  expect(receipts[0].idempotencyKey).toBe(posts[1].payload.idempotencyKey);
+  expect(receipts[0].idempotencyKey).not.toBe(posts[0].payload.idempotencyKey);
+  expect(receipts[0].idempotencyKey).not.toBe(posts[2].payload.idempotencyKey);
+  await page.getByRole('button', { name: 'Send for approval', exact: true }).click();
+  await expect.poll(() => posts.length).toBe(4);
+  expect(posts[3]).toEqual(posts[1]);
+  await expect(page.getByText('Price proposals saved. Administrator or Management can approve them.', { exact: true })).toBeVisible();
+  expect(posts).toHaveLength(4);
+});
