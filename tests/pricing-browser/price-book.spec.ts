@@ -238,6 +238,32 @@ for (const action of ['approve_price_contract', 'reject_price_contract', 'create
   });
 }
 
+test('price proposal pick-lists close after a choice', async ({ page }) => {
+  await page.route('**/api/orders?customers=1', route => route.fulfill({ json: { customers: [{ id: customerId, name: 'Test Laboratory' }] } }));
+  await page.route('**/api/orders?catalog=1', route => route.fulfill({ json: { catalog: [{ tallyKey: 'GLUCOSE', item: 'Glucose reagent', group: 'Reagents', active: true }] } }));
+  await page.route('**/api/pricing**', route => route.fulfill({ json: route.request().url().includes('policies=1') ? { policies: [] } : { contracts: [] } }));
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('/?view=workspace');
+  await page.getByText('Pricing administration', { exact: true }).click();
+  await page.getByRole('button', { name: '+ Propose price', exact: true }).click();
+  await page.getByLabel('Customer', { exact: true }).fill('Test');
+  await expect(page.getByRole('button', { name: 'Test Laboratory', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Test Laboratory', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Test Laboratory', exact: true })).toHaveCount(0);
+  await expect(page.getByLabel('Customer', { exact: true })).toHaveValue('Test Laboratory');
+  await page.getByLabel('Product', { exact: true }).fill('Glucose');
+  await page.getByRole('button', { name: 'Glucose reagent Reagents', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Glucose reagent Reagents', exact: true })).toHaveCount(0);
+  const sellingPrice = page.getByLabel('Selling price (₹)');
+  await expect(sellingPrice).toBeVisible();
+  expect(await sellingPrice.evaluate(el => {
+    const r = el.getBoundingClientRect();
+    return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el;
+  })).toBe(true);
+  await page.getByLabel('Customer', { exact: true }).fill('Tes');
+  await expect(page.getByRole('button', { name: 'Test Laboratory', exact: true })).toBeVisible();
+});
+
 test('new commercial policy explains fields, prefills current values, and validates target margin', async ({ page }) => {
   const currentPolicy = { id: 'policy-1', policyVersion: 'current', minimumMarginPercent: 25, targetMarginPercent: null, overrideApprovalPercent: 0, roundingIncrement: 1, roundingRuleVersion: 'ceil-rupee-v1', effectiveFrom: '2026-01-01', effectiveTo: null, active: true, createdBy: 'manager@example.com', createdAt: '2026-01-01T00:00:00Z' };
   await page.route('**/api/pricing**', route => route.fulfill({ json: new URL(route.request().url()).searchParams.has('policies') ? { policies: [currentPolicy] } : { contracts: [] } }));
