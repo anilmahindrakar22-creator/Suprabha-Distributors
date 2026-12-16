@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type OrderCommand, validateOrderCommand, orderedQuantityTotal, quantitySummary } from '../../lib/order-types';
+import { type OrderCommand, validateOrderCommand, orderedQuantityTotal, quantitySummary, filterOrders, rootOrderNumber } from '../../lib/order-types';
 import { balanceOfLabel, balanceOrderLabel, balanceWaitingDays, balanceWaitingLabel, isBalanceOrder, isBalanceWaitingForStock, isOrderBackOrdered, isSplitOrder, orderAttentionReasons, type OrderSummary } from '../../lib/order-types';
 import { orderListFlag } from '../../lib/order-list-groups';
 
@@ -15,6 +15,16 @@ const waiting = (days: number): OrderSummary => ({
 });
 
 describe('linked balance orders', () => {
+  it('finds the root number and filters only open balance orders as backlog', () => {
+    const balance = waiting(0);
+    const root = { ...balance, id: 'root', orderNumber: 'SF-001', parentOrderId: null, parentOrderNumber: null };
+    expect(rootOrderNumber(balance)).toBe('SF-001');
+    expect(rootOrderNumber(root)).toBe('SF-001');
+    expect(rootOrderNumber({ ...root, parentOrderNumber: undefined })).toBe('SF-001');
+    const packed = { ...balance, id: 'packed', status: 'packed' };
+    expect(filterOrders([root, balance, packed, { ...balance, status: 'delivered' }, { ...balance, status: 'cancelled' }], '', 'backlog')).toEqual([balance, packed]);
+    expect(filterOrders([root, balance], rootOrderNumber(balance), 'all')).toEqual([root, balance]);
+  });
   it('shows ordered and current quantities for a trimmed parent, including zero lines', () => {
     const line = waiting(0).lines[0];
     const parent = { totalQuantity: 3, lines: [{ ...line, quantity: 3, originalQuantity: 5 }, { ...line, quantity: 0, originalQuantity: 2 }] };
@@ -119,11 +129,14 @@ describe('short-pack command contract', () => {
     const value: Fulfilment = { ...base, payload: { ...base.payload, shortfallAction: 'balance', shortfallReason: 'Stock pending' } };
     expect(validateOrderCommand(value)).toEqual(value);
     expect(validateOrderCommand(command({ shortfallAction: 'balance' }))).not.toBeNull();
+    expect(validateOrderCommand(command({ shortfallAction: 'balance', shortfallReason: '  Stock pending  ' }))).toMatchObject({ payload: { shortfallReason: 'Stock pending' } });
+    expect(validateOrderCommand(command({ shortfallAction: 'balance', shortfallReason: ' ab ' }))).toBeNull();
+    expect(validateOrderCommand(command({ shortfallAction: 'balance', shortfallReason: '' }))).toBeNull();
   });
 
   it('accepts cancel with a reason bounded after trimming', () => {
     const value: Fulfilment = { ...base, payload: { ...base.payload, shortfallAction: 'cancel', shortfallReason: '  Customer declined remainder  ' } };
-    expect(validateOrderCommand(value)).toEqual(value);
+    expect(validateOrderCommand(value)).toEqual({ ...value, payload: { ...value.payload, shortfallReason: 'Customer declined remainder' } });
     for (const length of [3, 300]) {
       expect(validateOrderCommand(command({ shortfallAction: 'cancel', shortfallReason: `  ${'x'.repeat(length)}  ` }))).not.toBeNull();
     }

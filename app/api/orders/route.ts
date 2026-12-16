@@ -163,7 +163,7 @@ async function handleGet(request: Request, timing: Timing) {
           headers: { ...privateHeaders, 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="stockflow-orders-${new Date().toISOString().slice(0, 10)}.csv"` },
         });
       } catch (error) {
-        if (listQuery.captureDateTo || listQuery.query.toLocaleLowerCase('en-IN').startsWith('customer:') || ['challan_unbilled', 'billing_attention', 'delivery_due_today', 'delivery_due_soon', 'back_ordered', 'delivery_exception', 'priority_high', 'priority_urgent'].includes(listQuery.status)) throw error;
+        if (listQuery.captureDateTo || listQuery.query.toLocaleLowerCase('en-IN').startsWith('customer:') || ['challan_unbilled', 'billing_attention', 'delivery_due_today', 'delivery_due_soon', 'back_ordered', 'backlog', 'delivery_exception', 'priority_high', 'priority_urgent'].includes(listQuery.status)) throw error;
         if (!(error instanceof OrderGatewayError) || ![400, 502].includes(error.status)) throw error;
         // Compatibility path while the database migration and edge function roll out.
       }

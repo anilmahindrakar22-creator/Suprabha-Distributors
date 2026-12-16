@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { OrderCommand, OrderSummary } from '../../lib/order-types';
+import { filterOrders } from '../../lib/order-types';
 import { orderBootstrap, orderLine, orderSummary } from '../fixtures/api-builders';
 import { nullMoney, OPERATIONS_MONEY_KEY } from './fixtures/role-no-money';
 
@@ -62,11 +63,12 @@ async function mockOperationsOrders(page: Page, initialOrders: OrderSummary[]) {
     const { searchParams } = new URL(request.url());
     if (searchParams.has('detailsFor')) return route.fulfill({ json: { exceptions: [], installations: [] } });
     if (searchParams.has('eventsFor')) return route.fulfill({ json: { events: [] } });
+    const matching = filterOrders(orders, searchParams.get('query') || '', searchParams.get('status') || 'open');
     return route.fulfill({ json: nullMoney(orderBootstrap({
       actor: { email: 'operations@example.test', role: 'operations', roles: ['operations'] },
       snapshot: { company: 'TEST', fetchedAt: new Date().toISOString(), catalog: [] },
-      orders,
-      pagination: { total: orders.length, page: 1, pageCount: 1, pageSize: 20 },
+      orders: matching,
+      pagination: { total: matching.length, page: 1, pageCount: 1, pageSize: 20 },
     }), OPERATIONS_MONEY_KEY) });
   });
   return commands;
@@ -78,13 +80,14 @@ async function selectOrder(page: Page, orderNumber: string) {
     .or(page.getByLabel('Selected order workspace', { exact: true }));
 }
 
-async function openPackingForm(page: Page) {
-  const commands = await mockOperationsOrders(page, [packingOrder()]);
+async function openPackingForm(page: Page, order = packingOrder()) {
+  const commands = await mockOperationsOrders(page, [order]);
   await page.goto('/?view=orders-workspace');
-  const detail = await selectOrder(page, parentNumber);
+  const detail = await selectOrder(page, order.orderNumber);
   const bar = detail.getByRole('region', { name: 'Order next step', exact: true });
   await bar.getByRole('button', { name: 'Packed with shortage…', exact: true }).click();
   return {
+    detail,
     commands,
     quantity: bar.getByLabel(/Packed quantity for Glucose/),
     decision: bar.getByRole('group', { name: 'What happens to the rest?', exact: true }),
@@ -109,6 +112,80 @@ test('short pack defaults to a balance order and saves that choice', async ({ pa
   expect(commands[1]).toMatchObject({ action: 'transition_order', payload: { orderId: parentId, expectedVersion: 2, toStatus: 'packed' } });
   await expect(page.getByText('SF-BAL-001 packed. Balance order SF-BAL-001-B1 created.', { exact: true }).first()).toBeVisible();
   await expect(page.getByRole('button', { name: 'Balance order SF-BAL-001-B1 · Waiting for stock', exact: true })).toBeVisible();
+});
+
+for (const balanceSeq of [undefined, 1, 2, 3]) {
+  test(`balance follow-up reason at sequence ${balanceSeq ?? 'root'}`, async ({ page, isMobile }) => {
+    await page.setViewportSize({ width: isMobile ? 375 : 1280, height: 800 });
+    const order = balanceSeq === undefined ? packingOrder() : packingOrder({ id: balanceId, orderNumber: `${parentNumber}-B${balanceSeq}`, parentOrderId: parentId, parentOrderNumber: parentNumber, balanceSeq });
+    const { commands, quantity, decision, save } = await openPackingForm(page, order);
+    await quantity.fill('3');
+    const reason = decision.getByLabel('Why is this short again?', { exact: true });
+    if (balanceSeq === undefined || balanceSeq < 2) {
+      await expect(decision.getByRole('textbox')).toHaveCount(0);
+      await expect(save).toBeEnabled();
+      return;
+    }
+    await expect(reason).toBeVisible();
+    await expect(reason).toHaveAttribute('required', '');
+    await expect(reason).toHaveAttribute('maxlength', '300');
+    await expect(save).toBeDisabled();
+    await reason.fill(' ab ');
+    await expect(save).toBeDisabled();
+    await reason.fill('  Stock pending  ');
+    await expect(save).toBeEnabled();
+    await decision.getByRole('radio', { name: /^Cancel the rest/ }).check();
+    await expect(decision.getByLabel('Reason', { exact: true })).toBeVisible();
+    await decision.getByRole('radio', { name: /^Balance to follow/ }).check();
+    await save.click();
+    await expect.poll(() => commands.length).toBe(2);
+    expect(commands[0]).toMatchObject({ action: 'save_fulfilment', payload: { shortfallAction: 'balance', shortfallReason: 'Stock pending' } });
+  });
+}
+
+test('packing surfaces the server third-split reason error', async ({ page, isMobile }) => {
+  await page.setViewportSize({ width: isMobile ? 375 : 1280, height: 800 });
+  const { quantity, save } = await openPackingForm(page);
+  await page.route('**/api/orders**', route => route.request().method() === 'POST'
+    ? route.fulfill({ status: 400, json: { error: 'A reason is needed from the third split', code: '22023' } })
+    : route.fallback());
+  await quantity.fill('3');
+  await save.click();
+  await expect(page.getByText('A reason is needed from the third split', { exact: true }).first()).toBeVisible();
+});
+
+test('original and balances search, split history and backlog filter', async ({ page, isMobile }) => {
+  await page.setViewportSize({ width: isMobile ? 375 : 1280, height: 800 });
+  const parent = packingOrder({ status: 'delivered', totalQuantity: 3,
+    lines: [orderLine({ tallyKey: 'GLUCOSE', itemName: 'Glucose', quantity: 3, fulfilledQuantity: 3, originalQuantity: 5 })],
+    balanceOrders: [{ id: balanceId, orderNumber: balanceNumber, status: 'confirmed' }],
+  });
+  const balance = packingOrder({ id: balanceId, orderNumber: balanceNumber, parentOrderId: parentId, parentOrderNumber: parentNumber, balanceSeq: 1 });
+  await mockOperationsOrders(page, [parent, balance]);
+  await page.goto('/?view=orders-workspace');
+  await page.getByRole('button', { name: /^Filters/ }).click();
+  const status = page.locator('#order-status');
+  await expect(status.locator('option[value="backlog"]')).toHaveText('Backlog (balance orders)');
+  await status.selectOption('backlog');
+  await expect(page.getByRole('button', { name: new RegExp(`^${parentNumber},`) })).toHaveCount(0);
+  const balanceDetail = await selectOrder(page, balanceNumber);
+  await balanceDetail.getByText('View order details', { exact: true }).click();
+  await expect(balanceDetail.locator('details').filter({ hasText: 'View order details' }).getByText(`Balance of ${parentNumber}`, { exact: true })).toBeVisible();
+  await balanceDetail.getByRole('button', { name: 'Show original and balances', exact: true }).click();
+  await expect(page.getByPlaceholder('Search orders', { exact: true })).toHaveValue(parentNumber);
+  await expect(status).toHaveValue('all');
+  await expect(page.getByRole('button', { name: new RegExp(`^${balanceNumber},`) })).toBeVisible();
+  const parentDetail = await selectOrder(page, parentNumber);
+  await parentDetail.getByText('View order details', { exact: true }).click();
+  const history = parentDetail.getByRole('table', { name: 'Split history', exact: true });
+  await expect(history.getByRole('columnheader')).toHaveText(['Product', 'Ordered', 'Packed', 'Balance']);
+  await expect(history.getByRole('cell')).toHaveText(['5', '3', '2']);
+  expect(await history.innerText()).not.toMatch(moneyText);
+  await parentDetail.getByRole('button', { name: 'Show original and balances', exact: true }).click();
+  await expect(page.getByPlaceholder('Search orders', { exact: true })).toHaveValue(parentNumber);
+  await expect(status).toHaveValue('all');
+  await expect(page.getByRole('button', { name: new RegExp(`^${parentNumber},`) })).toBeVisible();
+  await expect(page.getByRole('button', { name: new RegExp(`^${balanceNumber},`) })).toBeVisible();
 });
 
 test('cancelling the rest requires a trimmed reason of 3 to 300 characters', async ({ page }) => {

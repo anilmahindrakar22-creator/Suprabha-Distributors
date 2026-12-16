@@ -15,7 +15,7 @@ import type {
 } from '@/lib/order-types';
 import { billingHandoffText, customerBalanceFreshness, customerDeliveryAddresses, customerPhoneHref, filterOrders, orderAttentionReasons, orderBackOrderedQuantity, orderDeliveryReminder, orderEventDescription, orderFollowUpReminder, orderMatchesCaptureDateRange, orderNextOwnerLabel, orderOperationsText, orderStage, repeatOrderTemplate, searchCatalog, searchCustomers, tallyInvoiceLineReconciliation, tallyInvoiceReconciliationDetail } from '@/lib/order-types';
 import { nextStatus, nextStepFor } from '@/lib/order-next-step';
-import { balanceOfLabel, balanceOrderLabel, balanceWaitingLabel, isBalanceWaitingForStock, isSplitOrder, orderedQuantityTotal, quantitySummary } from '@/lib/order-types';
+import { balanceOfLabel, balanceOrderLabel, balanceWaitingLabel, isBalanceOrder, isBalanceWaitingForStock, isSplitOrder, orderedQuantityTotal, quantitySummary, rootOrderNumber } from '@/lib/order-types';
 import { orderListUrl } from '@/lib/order-list-query';
 import { offlineDraftRecoveryError, pinProtectedOfflineDevice, readOfflineDraftConsent, readOfflineOrderDraft, removeOfflineOrderDraft, restoreOfflineDraftLines, updateOfflineDraftState, writeOfflineDraftConsent, writeOfflineOrderDraft, type OfflineDraftState } from '@/lib/offline-order-drafts';
 import { readCatalogCache, removeCatalogCache, writeCatalogCache } from '@/lib/catalog-cache';
@@ -171,7 +171,7 @@ const queueNames: Record<string, string> = {
   open: 'Active orders', history: 'Old orders', attention: 'Orders needing attention', billing: 'Tally billing queue', billing_attention: 'Billing attention',
   awaiting_confirmation: 'Orders awaiting confirmation', awaiting_approval: 'Orders awaiting approval', confirmed: 'Confirmed orders', picking: 'Pick & pack queue', packed: 'Packed orders',
   awaiting_tally_billing: 'Orders awaiting Tally billing', dispatch_ready: 'Ready for dispatch', dispatched: 'Dispatched orders', follow_up_due: 'Follow-ups due', follow_up_upcoming: 'Upcoming follow-ups',
-  delivery_attention: 'Delivery attention', delivery_due_today: 'Deliveries due today', delivery_due_soon: 'Deliveries due in 7 days', back_ordered: 'Partial fulfilment / back-orders',
+  delivery_attention: 'Delivery attention', delivery_due_today: 'Deliveries due today', delivery_due_soon: 'Deliveries due in 7 days', back_ordered: 'Partial fulfilment / back-orders', backlog: 'Backlog',
   delivery_exception: 'Open delivery exceptions', priority_urgent: 'Urgent orders', priority_high: 'High-priority orders', overdue: 'Overdue deliveries', cancelled: 'Cancelled orders', all: 'All orders',
 };
 
@@ -800,6 +800,7 @@ export function OrderWorkspace({ actorEmail, initialStatus = 'open', initialQuer
     onAddNote: addOrderNote,
     onRepeat: (order: OrderSummary) => { setOpenOrderId(''); void openNewOrder(order); },
     onFindCustomer: (order: OrderSummary) => { setFocusNotice(''); setOpenOrderId(''); setQuery(`customer:${order.customerName}`); setStatus('all'); setCaptureDate(''); setCaptureDateTo(''); setPage(1); },
+    onFindBalances: (order: OrderSummary) => { setFocusNotice(''); setOpenOrderId(''); setPricesToApprove(false); setQuery(rootOrderNumber(order)); setStatus('all'); setCaptureDate(''); setCaptureDateTo(''); setPage(1); },
     onSetPriority: setOrderPriority,
     onSetAssignee: setOrderAssignee,
     onFollowUp: updateOrderFollowUp,
@@ -935,6 +936,7 @@ export function OrderWorkspace({ actorEmail, initialStatus = 'open', initialQuer
             <option value="delivery_due_today">Delivery due today</option>
             <option value="delivery_due_soon">Delivery due in 7 days</option>
             <option value="back_ordered">Partial fulfilment / back-orders</option>
+            <option value="backlog">Backlog (balance orders)</option>
             <option value="delivery_exception">Open delivery exceptions</option>
             <option value="priority_urgent">Urgent orders</option>
             <option value="priority_high">High &amp; urgent orders</option>
@@ -1114,6 +1116,7 @@ function OrderRow({
   onAddNote,
   onRepeat,
   onFindCustomer,
+  onFindBalances,
   onSetPriority,
   onSetAssignee,
   onFollowUp,
@@ -1140,6 +1143,7 @@ function OrderRow({
   onAddNote: (order: OrderSummary, note: string) => Promise<void>;
   onRepeat: (order: OrderSummary) => void;
   onFindCustomer: (order: OrderSummary) => void;
+  onFindBalances: (order: OrderSummary) => void;
   onSetPriority: (order: OrderSummary, priority: 'normal' | 'high' | 'urgent') => Promise<void>;
   onSetAssignee: (order: OrderSummary, assignedToEmail?: string) => Promise<void>;
   onFollowUp: (order: OrderSummary, command: Extract<OrderCommand, { action: 'set_order_follow_up' | 'complete_order_follow_up' }>) => Promise<void>;
@@ -1198,6 +1202,7 @@ function OrderRow({
       <div>
         <div className="order-heading flex flex-wrap items-center gap-2">
           <BalanceOrderChips order={order} loadedOrders={loadedOrders} onSelect={onSelectOrder} />
+          {isSplitOrder(order) || isBalanceOrder(order) || order.balanceOrders?.length ? <button type="button" onClick={() => onFindBalances(order)} className="min-h-9 rounded-full border border-sf-line px-2.5 py-1 text-[11px] font-bold text-sf-muted hover:bg-sf-soft">Show original and balances</button> : null}
           {challanNumber ? <span className="rounded-full bg-sf-info-soft px-2.5 py-1 text-[11px] font-extrabold text-sf-info">On challan {challanNumber}</span> : null}
           {challanUnbilled ? <span className={`rounded-full px-2.5 py-1 text-[11px] font-extrabold ${(order?.challanOverdue ?? false) ? 'bg-sf-danger-soft text-sf-danger' : 'bg-sf-warning-soft text-sf-warning'}`}>{(order?.challanOverdue ?? false) ? 'Challan not billed' : 'Bill at month end'}</span> : null}
           {ageDays >= 7 ? <span className={`rounded-full px-2.5 py-1 text-[11px] font-extrabold ${ageDays >= 14 ? 'bg-sf-warning-soft text-sf-warning' : 'bg-sf-soft text-sf-muted'}`}>Open {ageDays} days</span> : null}
@@ -1252,6 +1257,15 @@ function OrderRow({
         <div className="mt-3 grid gap-4 border-t border-sf-line-soft pt-3 sm:grid-cols-2">
           <div>
             <p className="text-xs font-bold uppercase tracking-wide text-sf-subtle">Products</p>
+            {isBalanceOrder(order) ? <p className="mt-2 text-xs text-sf-subtle">{balanceOfLabel(order)}</p> : null}
+            {isSplitOrder(order) ? <table aria-label="Split history" className="mt-2 w-full text-left text-xs text-sf-subtle">
+              <thead><tr><th scope="col" className="py-1">Product</th><th scope="col" className="px-1 text-right">Ordered</th><th scope="col" className="px-1 text-right">Packed</th><th scope="col" className="pl-1 text-right">Balance</th></tr></thead>
+              <tbody>{order.lines.map((line) => {
+                const ordered = Number(line.originalQuantity ?? line.quantity);
+                const balance = ordered - Number(line.quantity);
+                return <tr key={line.tallyKey} className="border-t border-sf-line-soft"><th scope="row" className="py-1 font-normal">{line.itemName}</th><td className="px-1 text-right tabular-nums">{formatQuantity(ordered)}</td><td className="px-1 text-right tabular-nums">{formatQuantity(Number(line.quantity))}</td><td className="pl-1 text-right tabular-nums">{balance > 0 ? formatQuantity(balance) : null}</td></tr>;
+              })}</tbody>
+            </table> : null}
             <ul className="mt-2 space-y-2">{(order.lines || []).map((line) => <li key={line.tallyKey} className="flex justify-between gap-4"><span><strong className="block text-sf-strong">{line.itemName}</strong><small className="text-sf-subtle">{line.itemGroup || 'Tally stock item'}</small></span><span className="shrink-0 font-bold text-sf-strong">{formatQuantity(line.quantity)} {line.baseUnit || ''}{Number(line.originalQuantity) > Number(line.quantity) ? <small className="ml-2 text-xs font-bold text-sf-warning">ordered {formatQuantity(Number(line.originalQuantity))}</small> : null}</span></li>)}</ul>
           </div>
           <dl className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] content-start gap-x-3 gap-y-2 text-xs">
@@ -1801,6 +1815,7 @@ function useFulfilmentDraft(order: OrderSummary) {
 function PackQuantitiesForm({ order, busy, onSave }: { order: OrderSummary; busy: boolean; onSave: (lines: Array<{ tallyKey: string; fulfilledQuantity: number }>, shortfall?: PackingShortfall) => void }) {
   const [shortfallAction, setShortfallAction] = useState<'balance' | 'cancel'>('balance');
   const [shortfallReason, setShortfallReason] = useState('');
+  const reasonRequired = shortfallAction === 'cancel' || (isBalanceOrder(order) && Number(order.balanceSeq) >= 2);
   const [packed, setPacked] = useState<Record<string, string>>(() => Object.fromEntries(order.lines.map((line) => [line.tallyKey, String(Number(line.fulfilledQuantity) > 0 ? Number(line.fulfilledQuantity) : Number(line.quantity))])));
   const values = order.lines.map((line) => ({ line, value: Number(packed[line.tallyKey]) }));
   const valid = values.every(({ line, value }) => Number.isInteger(value) && value >= 0 && value <= Number(line.quantity));
@@ -1816,10 +1831,10 @@ function PackQuantitiesForm({ order, busy, onSave }: { order: OrderSummary; busy
       <p className="text-xs font-bold text-sf-warning">Short by {formatQuantity(short)}</p>
       <label aria-label="Balance to follow" className="flex min-h-11 items-center gap-2"><input type="radio" name={`shortfall-${order.id}`} checked={shortfallAction === 'balance'} onChange={() => setShortfallAction('balance')} /><span><strong className="block">Balance to follow</strong><span className="text-sf-subtle">The rest becomes a linked balance order, billed in Tally when stock arrives.</span></span></label>
       <label aria-label="Cancel the rest" className="flex min-h-11 items-center gap-2"><input type="radio" name={`shortfall-${order.id}`} checked={shortfallAction === 'cancel'} onChange={() => setShortfallAction('cancel')} /><span><strong className="block">Cancel the rest</strong><span className="text-sf-subtle">The rest is closed. Give a reason.</span></span></label>
-      {shortfallAction === 'cancel' ? <label className="block font-bold">Reason<input required minLength={3} maxLength={300} value={shortfallReason} onChange={(event) => setShortfallReason(event.target.value)} className="mt-1 min-h-11 w-full rounded-lg border border-sf-line px-3 text-xs font-normal" /></label> : null}
+      {reasonRequired ? <label className="block font-bold">{shortfallAction === 'cancel' ? 'Reason' : 'Why is this short again?'}<input required minLength={3} maxLength={300} value={shortfallReason} onChange={(event) => setShortfallReason(event.target.value)} className="mt-1 min-h-11 w-full rounded-lg border border-sf-line px-3 text-xs font-normal" /></label> : null}
     </fieldset> : null}
     {!valid ? <p className="text-xs font-bold text-sf-danger">Packed quantity must be a whole number between 0 and the ordered quantity.</p> : null}
-    <button type="button" disabled={busy || !valid || (short > 0 && shortfallAction === 'cancel' && (shortfallReason.trim().length < 3 || shortfallReason.trim().length > 300))} onClick={() => onSave(values.map(({ line, value }) => ({ tallyKey: line.tallyKey, fulfilledQuantity: value })), short > 0 ? { shortfallAction, ...(shortfallAction === 'cancel' ? { shortfallReason: shortfallReason.trim() } : {}) } : undefined)} className="min-h-12 w-full rounded-xl bg-sf-ink px-4 text-sm font-bold text-white hover:bg-sf-ink-hover disabled:opacity-50">{busy ? 'Saving…' : 'Save and mark packed'}</button>
+    <button type="button" disabled={busy || !valid || (short > 0 && reasonRequired && (shortfallReason.trim().length < 3 || shortfallReason.trim().length > 300))} onClick={() => onSave(values.map(({ line, value }) => ({ tallyKey: line.tallyKey, fulfilledQuantity: value })), short > 0 ? { shortfallAction, ...(reasonRequired ? { shortfallReason: shortfallReason.trim() } : {}) } : undefined)} className="min-h-12 w-full rounded-xl bg-sf-ink px-4 text-sm font-bold text-white hover:bg-sf-ink-hover disabled:opacity-50">{busy ? 'Saving…' : 'Save and mark packed'}</button>
   </div>;
 }
 

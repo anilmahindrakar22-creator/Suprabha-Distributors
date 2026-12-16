@@ -384,7 +384,7 @@ begin
     end;
 
     -- A later root split shares the sequence and gets B3; demand stays 10, not 6.
-    result:=pg_temp.balance_command(parent,'save_fulfilment',jsonb_build_object('shortfallAction','balance',
+    result:=pg_temp.balance_command(parent,'save_fulfilment',jsonb_build_object('shortfallAction','balance','shortfallReason','Awaiting more stock',
       'lines','[{"tallyKey":"BALANCE-A","fulfilledQuantity":5}]'::jsonb),'balance-warehouse@test.local');
     second_child:=(result->'balanceOrder'->>'id')::uuid;
     perform pg_temp.balance_assert(result->'balanceOrder'->>'orderNumber'=old_number||'-B3'

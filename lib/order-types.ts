@@ -504,6 +504,7 @@ export function filterOrders(orders: OrderSummary[], query: string, status: stri
       (status === 'delivery_attention' && !['delivered', 'cancelled'].includes(order.status) && (isOrderDeliveryOverdue(order) || isOrderDeliveryDue(order) || (order.exceptions || []).some((item) => item.status === 'open' && ['delayed', 'failed_delivery'].includes(item.category)))) ||
       (status === 'delivery_due_soon' && isOrderDeliveryDue(order, 6)) ||
       (status === 'back_ordered' && isOrderBackOrdered(order)) ||
+      (status === 'backlog' && isBalanceOrder(order) && !['delivered', 'cancelled'].includes(order.status)) ||
       (status === 'delivery_exception' && (order.exceptions || []).some((item) => item.status === 'open')) ||
       (status === 'priority_urgent' && order.priority === 'urgent' && !['delivered', 'cancelled'].includes(order.status)) ||
       (status === 'priority_high' && ['high', 'urgent'].includes(order.priority || 'normal') && !['delivered', 'cancelled'].includes(order.status)) ||
@@ -530,6 +531,10 @@ export function pageItems<T>(items: T[], requestedPage: number, pageSize: number
 
 export function isBalanceOrder(order: OrderSummary) {
   return Boolean(order.parentOrderId);
+}
+
+export function rootOrderNumber(order: OrderSummary) {
+  return order.parentOrderNumber ?? order.orderNumber;
 }
 
 export function isSplitOrder(order: OrderSummary) {
@@ -822,7 +827,9 @@ export function validateOrderCommand(value: unknown): OrderCommand | null {
     if (payload.shortfallAction !== undefined && payload.shortfallAction !== 'balance' && payload.shortfallAction !== 'cancel') return null;
     if (payload.shortfallReason !== undefined && (typeof payload.shortfallReason !== 'string' || payload.shortfallReason.trim().length > 300)) return null;
     if (payload.shortfallAction === 'cancel' && (typeof payload.shortfallReason !== 'string' || payload.shortfallReason.trim().length < 3)) return null;
+    if (payload.shortfallAction === 'balance' && typeof payload.shortfallReason === 'string' && payload.shortfallReason.trim().length < 3) return null;
     if (!validMutationIdentity() || lines.length < 1 || lines.length > 50 || !lines.every((line) => validQuantityLine(line, 'fulfilledQuantity', true)) || !boundedOptionalText('deliveryAddress', 1000) || (payload.expectedDeliveryDate !== undefined && !isValidCalendarDate(payload.expectedDeliveryDate))) return null;
+    if (typeof payload.shortfallReason === 'string' && (payload.shortfallAction === 'balance' || payload.shortfallAction === 'cancel')) return { ...command, payload: { ...payload, shortfallReason: payload.shortfallReason.trim() } } as OrderCommand;
   } else if (command.action === 'save_dispatch') {
     if (!validMutationIdentity() || typeof payload.courierName !== 'string' || payload.courierName.trim().length < 2 || payload.courierName.length > 160 || typeof payload.trackingNumber !== 'string' || payload.trackingNumber.trim().length < 2 || payload.trackingNumber.length > 160 || !isValidCalendarDate(payload.dispatchDate) || !boundedOptionalText('vehicleNumber', 40)) return null;
   } else if (command.action === 'confirm_delivery') {
