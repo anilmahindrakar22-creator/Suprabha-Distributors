@@ -68,6 +68,7 @@ test('price sheet upload keeps saved rows and resends only the failed one', asyn
   await expect(page.getByText('1 of 2 saved. Fix or resend the others.', { exact: true })).toBeVisible();
   await expect(page.getByRole('group', { name: 'Sheet line 2', exact: true }).getByText('Saved', { exact: true })).toBeVisible();
   await expect(page.getByRole('group', { name: 'Sheet line 3', exact: true }).getByRole('alert')).toHaveText('Price conflicts with an existing proposal');
+  await expect(page.getByRole('group', { name: 'Sheet line 3' }).getByText('Not saved', { exact: true })).toBeVisible();
   expect(posts).toHaveLength(2);
   await page.getByRole('button', { name: 'Send 1 for approval', exact: true }).click();
   await expect(page.getByText('All 2 price proposals saved. Administrator or Management can approve them.', { exact: true })).toBeVisible();

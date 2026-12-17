@@ -86,7 +86,7 @@ export function PriceSheetUpload({ customers, catalog, ensureMasters, items, sen
     {rows.length ? <div className="space-y-3"><p className="text-sm font-bold">{ready.length} {ready.length === 1 ? 'row' : 'rows'} ready, {rows.length - ready.length} {rows.length - ready.length === 1 ? 'needs' : 'need'} fixing.</p>{rows.map(row => <div key={row.line} role="group" aria-label={`Sheet line ${row.line}`} className="rounded-lg border border-sf-line-soft bg-white p-3 text-sm">
       <p className="font-bold">Line {row.line} · {row.customerName || row.typed.customer}</p>
       <p>{row.productName || row.typed.product} · ₹{row.price ?? row.typed.price} · from {row.validFrom || row.typed.validFrom}{row.validTo ? ` to ${row.validTo}` : ''}</p>
-      <p role={row.error ? 'alert' : undefined} className={row.error ? 'text-sf-danger' : 'text-sf-success'}>{row.error ? `Fix: ${row.error}` : row.status === 'sending' ? 'Sending…' : row.status === 'saved' ? 'Saved' : 'Ready'}</p>
+      <p role={row.error ? 'alert' : undefined} className={row.error || row.status === 'failed' ? 'text-sf-danger' : 'text-sf-success'}>{row.error ? `Fix: ${row.error}` : row.status === 'sending' ? 'Sending…' : row.status === 'saved' ? 'Saved' : row.status === 'failed' ? 'Not saved' : 'Ready'}</p>
       {row.serverError ? <p role="alert" className="rounded-lg bg-sf-danger-soft p-3 text-sf-danger">{row.serverError}</p> : null}
     </div>)}</div> : null}
     {message ? <output className="block rounded-lg bg-sf-accent-soft p-3 text-sm">{message}</output> : null}
