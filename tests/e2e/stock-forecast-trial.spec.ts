@@ -83,6 +83,7 @@ async function expectForecast(stock: FrameLocator) {
   await expect(panel.locator('.levels-caption')).toHaveText("Two ways to read sales, shown next to today's 90-day average. Nothing changes in Stock until the owner chooses. Today uses the last 90 days; the trial uses complete months to Dec 2026. New items can carry a manager's expected use until they have 6 months of sales.");
   await expect(panel.locator('.forecast-check')).toBeVisible();
   await expect(panel.locator('td').filter({ hasText: '63.9% off · +2.7%' })).toHaveCount(1);
+  await expect(panel.getByText('Each figure: how far the forecast was off on past months (lower is better), then + if it ran high or − if it ran low.', { exact: true })).toBeVisible();
   await expect(panel.locator('td').filter({ hasText: '57.9% off · +1.2%' })).toHaveCount(1);
   await expect(panel.locator('td').filter({ hasText: '52.0% off · +0.0%' })).toHaveCount(1);
   await expect(panel.locator('td').filter({ hasText: '60.0% off · −3.5%' })).toHaveCount(1);
