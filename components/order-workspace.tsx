@@ -1452,7 +1452,7 @@ function OrderNextStepBar({ order, roles, pricing, inOrderPage, onAdvance, onDel
   const primary = 'min-h-12 w-full rounded-xl bg-sf-ink px-4 text-base font-bold text-white hover:bg-sf-ink-hover disabled:opacity-50';
   const exceptionLine = pricing.workspace?.lines.find(line => line.lineId === step.exception?.lineId);
   const savePriceCheckbox = <div>
-    <label aria-label="Cancel the rest" className="flex min-h-11 items-center gap-3 text-sm font-bold text-sf-body">
+    <label className="flex min-h-11 items-center gap-3 text-sm font-bold text-sf-body">
       <input type="checkbox" checked={saveAsCustomerPrice} disabled={busy || stale || pricing.state === 'loading'} onChange={event => setSaveChoice({ key: saveKey, value: event.target.checked })} className="size-4 shrink-0 accent-sf-accent" />
       {pricing.workspace?.exceptions.length === 1 ? `Save as ${pricing.workspace.customerName}'s price for ${exceptionLine?.itemName ?? 'this item'}` : "Save as this customer's price for these items"}
     </label>
